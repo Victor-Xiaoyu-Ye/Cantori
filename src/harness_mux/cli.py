@@ -13,7 +13,8 @@ import sys
 import uuid
 
 from . import __version__, codex_queue, delivery, fork_boundary, handoff, history_search, queue_cli, ui
-from .compat import REMOTE_COMMAND_FLAGS, env_get, external_message, main_cpr_compat
+from .attribution import Attribution, add_parser as add_prefix_argument, fingerprint_fields, validate_override
+from .compat import REMOTE_COMMAND_FLAGS, env_get, main_cpr_compat
 from .config import (
     ConfigError,
     ConfigUsageError,
@@ -22,6 +23,7 @@ from .config import (
     VALID_DRIVER_PERMISSION_MODES,
     clear_config_fields,
     clear_state_dir,
+    edit_setting,
     format_config_text,
     normalize_harness_name,
     redact_drivers_config,
@@ -76,7 +78,9 @@ from .rpc import (
     SshTransport,
     build_local_inventory,
     probe_node,
+    prefix_requirements,
     protected_codex_send,
+    strict_request,
     run_rpc_stdio,
     wait_across_nodes,
 )
@@ -161,6 +165,9 @@ def parser():
 
     def message(q, required=False):
         # Allow combining `--message-file <path|->` with `--message "<extra instruction>"` (concatenated cleanly).
+        add_prefix_argument(q)
+        if not required:
+            q.add_argument("--mode", choices=["queue"], default=argparse.SUPPRESS)
         q.add_argument("--message")
         q.add_argument("--message-file", help="Read prompt from file path, or '-' for stdin")
         q.add_argument("--wait", action="store_true")
@@ -392,6 +399,8 @@ def parser():
     cfg_show = cfg.add_parser("show")
     cfg_show.add_argument("--format", choices=["json", "text"], default="json")
     cfg_set = cfg.add_parser("set")
+    cfg_set.add_argument("setting", nargs="?")
+    cfg_set.add_argument("value", nargs="?")
     cfg_set.add_argument("--state-dir", dest="config_state_dir", help="Persistent custom state directory")
     cfg_set.add_argument("--bus-dir", dest="config_bus_dir", help="Persistent Layer 2 bus directory (shareable on CephFS/NFSv4)")
     cfg_set.add_argument("--bus", dest="config_bus", help="Logical shared bus name")
@@ -431,6 +440,7 @@ def parser():
         help="Log retention days for a Layer 1 harness driver",
     )
     cfg_unset = cfg.add_parser("unset")
+    cfg_unset.add_argument("setting", nargs="?")
     cfg_unset.add_argument("--state-dir", dest="unset_state_dir", action="store_true", help="Remove configured stateDir")
     cfg_unset.add_argument("--bus-dir", dest="unset_bus_dir", action="store_true", help="Remove configured busDir")
     cfg_unset.add_argument("--bus", dest="unset_bus", action="store_true", help="Remove configured bus name")
@@ -1062,11 +1072,16 @@ async def _run_local_driver_command(
     acp_kwargs = acp_v1.driver_kwargs(acp_v1.run(args, harness=canonical, message=body))
     if "mcp_profile" in acp_kwargs:
         acp_kwargs["mcp_config_path"] = resolved["configSource"]
-    tier_kwargs = {"service_tier": service_tier} if service_tier is not None else {}
+    write_kwargs = {"service_tier": service_tier} if service_tier is not None else {}
+    if args.external and command in {"create", "fork", "send"}:
+        write_kwargs["attribution"] = Attribution(
+            actor, resolved["effectiveNodeId"], getattr(args, "message_prefix", None),
+            resolved["attribution"]["messagePrefix"],
+        )
     if getattr(args, "service_tier_for_turn", None) is not None:
         codex_queue.validate_send_options(mode=args.mode, message=body, harness=canonical,
                                           service_tier_for_turn=args.service_tier_for_turn, service_tier=service_tier)
-        tier_kwargs["service_tier_for_turn"] = args.service_tier_for_turn
+        write_kwargs["service_tier_for_turn"] = args.service_tier_for_turn
 
     if command == "list":
         return await drv_registry.list_all_sessions(
@@ -1129,7 +1144,7 @@ async def _run_local_driver_command(
         }
         if canonical == "acp":
             create_kwargs["agent"] = getattr(args, "agent", None)
-        res = await driver.create(**create_kwargs, **tier_kwargs, **acp_kwargs)
+        res = await driver.create(**create_kwargs, **write_kwargs, **acp_kwargs)
         if res.get("sessionId") and not res.get("purged"):
             # Initialize missing anchor at 0 so consumer sees turn 1 events even with --wait,
             # while idempotent request-id replays never reset already-consumed progress.
@@ -1170,7 +1185,7 @@ async def _run_local_driver_command(
             body,
             **({"mode": send_mode} if canonical == "codex" else {}),
             **acp_kwargs,
-            **tier_kwargs,
+            **write_kwargs,
             provider=getattr(args, "provider", None),
             model=getattr(args, "model", None),
             effort=getattr(args, "effort", None),
@@ -1199,7 +1214,7 @@ async def _run_local_driver_command(
     if command == "fork":
         res = await driver.fork(
             str(resolved_sid),
-            **tier_kwargs,
+            **write_kwargs,
             title=getattr(args, "title", None),
             cwd=getattr(args, "cwd", None),
             provider=getattr(args, "provider", None),
@@ -1261,7 +1276,9 @@ async def _dispatch_remote_command(args, registry: NodeRegistry, spec, *, actor:
     _validate_target_options(args, eff_harness, explicit_actor if args.external else actor)
     acp_fields = acp_v1.run(args, harness=eff_harness, message=body)
     exact_fork = command == "fork" and hasattr(args, "last_turn")
-    if exact_fork and not spec.remote_command:
+    prefix = getattr(args, "message_prefix", None)
+    protected = getattr(args, "mode", None) == "queue" or hasattr(args, "service_tier_for_turn")
+    if (exact_fork or prefix is not None) and not spec.remote_command:
         spec = replace(spec, remote_command="hmux")
     transport = SshTransport(spec)
     qualified_sender = registry.qualify_sender(explicit_actor if args.external else actor)
@@ -1312,9 +1329,14 @@ async def _dispatch_remote_command(args, registry: NodeRegistry, spec, *, actor:
             command, params, request_id=request_id, sender=qualified_sender,
             origin_node=registry.local_node_id, external=args.external, mutating=True, timeout=60.0,
         )
-    if service_tier is not None or exact_fork:
+    required = set()
+    ping = None
+    check_prefix = args.external and command in {"create", "fork", "resume", "send"} and not protected
+    if service_tier is not None or exact_fork or check_prefix:
         ping = await transport.call("ping", {}, origin_node=registry.local_node_id, timeout=30.0)
         caps = ping.get("capabilities")
+        if check_prefix:
+            required = prefix_requirements(ping, spec.name, True, prefix)
         if exact_fork and (not isinstance(caps, dict) or caps.get(fork_boundary.CAPABILITY) is not True):
             raise RemoteRpcError(f"Remote node '{spec.name}' lacks {fork_boundary.CAPABILITY}",
                                  exit_code=2, error_type="UnsupportedRemoteCapability", node=spec.name)
@@ -1352,6 +1374,7 @@ async def _dispatch_remote_command(args, registry: NodeRegistry, spec, *, actor:
             remote_drv_consumer = registry.qualify_sender(remote_drv_consumer)
         drv_args: dict = {
             **acp_fields,
+            **({"messagePrefix": prefix} if prefix is not None else {}),
             **({"serviceTier": service_tier} if service_tier is not None else {}),
             "harness": canonical_harness,
             "agent": getattr(args, "agent", None),
@@ -1380,18 +1403,19 @@ async def _dispatch_remote_command(args, registry: NodeRegistry, spec, *, actor:
         if drv_args.get("wait"):
             call_timeout = drv_args["timeout"] + 30.0 if drv_args["timeout"] else None
         if eff_harness in ("acp", "__session_auto__") and command in ("create", "send"):
-            required = acp_v1.required_features(drv_args)
-            if required:
-                ping = await transport.call("ping", {}, origin_node=registry.local_node_id, timeout=30.0)
+            features = acp_v1.required_features(drv_args)
+            if features:
+                required.update(features)
+                if ping is None:
+                    ping = await transport.call("ping", {}, origin_node=registry.local_node_id, timeout=30.0)
                 caps = ping.get("capabilities")
-                for key in sorted(required):
+                for key in sorted(features):
                     if not isinstance(caps, dict) or caps.get(key) is not True:
                         raise RemoteRpcError(
                             f"Remote node '{spec.name}' lacks {key}. Upgrade harness-mux to v0.10.0+.",
                             exit_code=2, error_type="UnsupportedRemoteCapability", node=spec.name,
                         )
-                drv_args = {"op": rpc_op, "args": drv_args, "requires": sorted(required)}
-                rpc_op = "v1.strict"
+        rpc_op, drv_args = strict_request(rpc_op, drv_args, required)
         try:
             result = await transport.call(
                 rpc_op,
@@ -1475,11 +1499,13 @@ async def _dispatch_remote_command(args, registry: NodeRegistry, spec, *, actor:
         call_timeout = 60.0
         if rpc_args["wait"]:
             call_timeout = rpc_args["timeout"] + 30.0 if rpc_args["timeout"] else None
-        if command == "send" and (args.mode == "queue" or hasattr(args, "service_tier_for_turn")):
+        if prefix is not None:
+            rpc_args["messagePrefix"] = prefix
+        if protected:
             if hasattr(args, "service_tier_for_turn"):
                 rpc_args["serviceTierForTurn"] = args.service_tier_for_turn
-            op = "send"
-            if args.session:
+            op = command
+            if getattr(args, "session", None) and command == "send":
                 op = "driver.send"
                 rpc_args.update(harness="codex", sessionId=rpc_args.pop("thread"))
             return await protected_codex_send(
@@ -1492,7 +1518,7 @@ async def _dispatch_remote_command(args, registry: NodeRegistry, spec, *, actor:
             if args.session:
                 op = "driver.fork"
                 rpc_args.update(harness="codex", sessionId=rpc_args.pop("thread"))
-            rpc_args = {"op": op, "args": rpc_args, "requires": [fork_boundary.CAPABILITY]}
+            _, rpc_args = strict_request(op, rpc_args, required | {fork_boundary.CAPABILITY})
             try:
                 result = await transport.call(
                     "v1.strict", rpc_args, request_id=request_id, sender=qualified_sender,
@@ -1508,8 +1534,9 @@ async def _dispatch_remote_command(args, registry: NodeRegistry, spec, *, actor:
                 result, request_id, args.last_turn, expected_source_id=None if source_id == "last" else source_id,
                 first_turn_requested=body is not None,
             )
+        rpc_op, rpc_args = strict_request(command, rpc_args, required)
         result = await transport.call(
-            command, rpc_args, request_id=request_id, sender=qualified_sender,
+            rpc_op, rpc_args, request_id=request_id, sender=qualified_sender,
             origin_node=registry.local_node_id, external=args.external, mutating=True, timeout=call_timeout,
         )
         return decorate_fork_result(result, "codex", body) if command == "fork" else result
@@ -1801,6 +1828,18 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
         return await _run_tunnel_command(args)
 
     if command == "config":
+        if getattr(args, "setting", None) is not None:
+            unset = args.config_command == "unset"
+            named = (args.unset_state_dir or args.unset_bus_dir or args.unset_bus or args.unset_node_id
+                     or args.clear_driver is not None) if unset else (
+                any(x is not None for x in (args.config_state_dir, args.config_bus_dir, args.config_bus,
+                                            args.config_node_id)) or args.driver_binary
+                or args.driver_permission_mode or args.driver_log_retention_days)
+            if named or any(x is not None and x is not False for x in (
+                args.socket_dir, args.doorbell_mode, args.default_provider_mode, args.allow_tunnel_registration
+            )):
+                raise ConfigUsageError("Dotted config keys cannot be combined with named options")
+            return edit_setting(args.setting, getattr(args, "value", None), unset=unset, config_path=args.config_file)
         if args.config_command == "set":
             driver_updates = _parse_driver_config_updates(args)
             allow_tun = (
@@ -1892,6 +1931,8 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
             "defaultProviderMode": resolved["defaultProviderMode"],
             "allowTunnelRegistration": bool(resolved.get("allowTunnelRegistration", False)),
             "drivers": redact_drivers_config(resolved.get("drivers")),
+            "organization": resolved["organization"],
+            "attribution": resolved["attribution"],
         }
         return out
 
@@ -1969,6 +2010,8 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
         or (command == "mail" and args.mail_command in {"send", "ack"})
     )
     if args.external and mutating and not explicit_actor:
+        if hasattr(args, "message_prefix"):
+            raise UsageFailure("--message-prefix requires --external with --as or --sender")
         raise RuntimeFailure("External writes require --as or --sender attribution")
     if getattr(args, "timeout", 0) < 0:
         raise RuntimeFailure("Timeout must be nonnegative")
@@ -2043,9 +2086,13 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
         _validate_target_options(args, _infer_effective_harness(args), explicit_actor if args.external else actor)
 
     body = _read_text_input(getattr(args, "message", None), getattr(args, "message_file", None))
+    if hasattr(args, "message_prefix"):
+        validate_override(args.message_prefix, args.external, body)
     if command == "send" and body is None:
         raise UsageFailure("send requires --message or --message-file")
-    if command == "send":
+    if command == "send" or getattr(args, "mode", None) == "queue":
+        if hasattr(args, "last_turn") and args.mode == "queue":
+            raise UsageFailure("--last-turn requires followup delivery")
         if ((args.mode == "queue" or hasattr(args, "service_tier_for_turn"))
                 and args.request_id is not None and not codex_queue.nonempty(args.request_id)):
             raise UsageFailure("--request-id must not be empty")
@@ -2055,9 +2102,6 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
             model=args.model, effort=args.effort, wait=args.wait, reply_to=args.reply_to)
     if command in {"create", "send"}:
         acp_v1.run(args, harness=_infer_effective_harness(args), message=body)
-    raw_body = body
-    if args.external and body is not None:
-        body = external_message(explicit_actor, body)
     if command == "create":
         eff_h_check = _infer_effective_harness(args)
         if getattr(args, "agent", None) is not None and eff_h_check != "acp":
@@ -2098,7 +2142,7 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
         async def _remote_fanout(spec):
             try:
                 res = await _dispatch_remote_command(
-                    args, registry, spec, actor=actor, explicit_actor=explicit_actor, body=raw_body, request_id=request_id
+                    args, registry, spec, actor=actor, explicit_actor=explicit_actor, body=body, request_id=request_id
                 )
                 return {"node": spec.name, "ok": True, **res, "requestedNode": spec.name}
             except Exception as error:
@@ -2132,7 +2176,7 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
         remote_spec = registry.resolve_layer2(node_arg) if is_layer2 else registry.resolve_layer1(node_arg)
         if remote_spec is not None:
             result = await _dispatch_remote_command(
-                args, registry, remote_spec, actor=actor, explicit_actor=explicit_actor, body=raw_body, request_id=request_id
+                args, registry, remote_spec, actor=actor, explicit_actor=explicit_actor, body=body, request_id=request_id
             )
             return _mail_result(args, result, remote_spec.name) if command == "mail" else result
 
@@ -2560,6 +2604,9 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
             delivery_checks=delivery_checks,
             doorbell_mode=args.doorbell,
         )
+    external_task = args.external and command in {"create", "fork", "resume", "send"}
+    if external_task:
+        tasks.check_external_receipts(request_id, first_turn=command != "send" and body is not None)
     source = None
     codex_thread = getattr(args, "thread", None) or getattr(args, "session", None)
     if command == "fork":
@@ -2572,6 +2619,16 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
             ensure_catalog=(command in {"resume", "send"}),
         )
     destination = await tasks.resolve(thread=args.reply_to) if getattr(args, "reply_to", None) else None
+    attribution = None
+    if external_task:
+        attribution = Attribution(explicit_actor, runtime.node_id, getattr(args, "message_prefix", None),
+                                  getattr(runtime, "message_prefix", "none"), args.reply_to,
+                                  destination["id"] if destination else None)
+        description.update(fingerprint_fields(attribution))
+        for field in ("message_prefix", "message_file", "sender", "as_agent"):
+            description.pop(field, None)
+        if command in {"fork", "resume"}:
+            description["thread"] = source["id"] if command == "fork" else row["id"]
     context = {}
     for attr, field in [("context_window", "model_context_window"), ("auto_compact_token_limit", "model_auto_compact_token_limit")]:
         if getattr(args, attr, None) is not None:
@@ -2624,7 +2681,8 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
         receipt = await delivery.send_with_receipt(
             tasks, row, body, request_id=send_id, mode=getattr(args, "mode", "followup"),
             model=args.model, effort=args.effort, service_tier=args.service_tier,
-            service_tier_for_turn=getattr(args, "service_tier_for_turn", None), consumer=consumer, local=True)
+            service_tier_for_turn=getattr(args, "service_tier_for_turn", None), consumer=consumer, local=True,
+            attribution=attribution)
         result = {**result, **receipt}
         if receipt.get("status") == "delivery_unknown":
             return result
@@ -2678,7 +2736,8 @@ def main(argv=None):
         print(json.dumps(error.to_dict(), ensure_ascii=True), file=sys.stderr)
         return 7
     except RemoteRpcError as error:
-        print(json.dumps({"error": str(error), "errorType": error.error_type, "node": error.node}, ensure_ascii=True), file=sys.stderr)
+        print(json.dumps({"error": str(error), "errorType": error.error_type, "node": error.node,
+                          **error.recovery}, ensure_ascii=True), file=sys.stderr)
         return error.exit_code
     except TunnelUsageError as error:
         payload = {"error": str(error), "errorType": type(error).__name__}

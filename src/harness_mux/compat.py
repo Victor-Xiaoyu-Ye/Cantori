@@ -49,8 +49,3 @@ def main_cpr_compat(argv=None):
     from .cli import main
 
     return main(argv)
-
-
-def external_message(sender: str, body: str) -> str:
-    # Keep the attribution in task messages and request receipts stable.
-    return f"[From {sender}, an external agent, via {LEGACY_INSTALL_NAME}.]\n\n{body}"

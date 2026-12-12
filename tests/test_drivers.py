@@ -637,3 +637,25 @@ print("PLAIN_TEXT_FALLBACK_OK", flush=True)
     assert r_plain["status"] == "completed"
     assert r_plain["lastAssistantPreview"] == "PLAIN_TEXT_FALLBACK_OK"
     assert reg.store.read_session("dsh", r_plain["sessionId"]).get("schemaFallback") is True
+
+
+@pytest.mark.parametrize("harness,command", [
+    ("claude", "send"), ("claude", "fork"), ("claude", "create"), ("acp", "send"), ("acp", "create"),
+])
+def test_external_legacy_receipt_precedes_deferred_flush(tmp_path, harness, command, monkeypatch, capsys):
+    from harness_mux.drivers import acp, detached, runner
+
+    store = SessionOverlayStore(tmp_path)
+    store.create_session(harness, session_id="sid", native_session_id="native", extra={
+        "deferredReceipts": [{"requestId": "old", "state": "finished", "result": {"status": "completed"}}]})
+    store.begin_receipt("old", harness=harness, op=command, session_id="sid", fingerprint_payload={})
+    paths = [store.receipt_path("old"), store.meta_path(harness, "sid")]
+    before = [p.read_bytes() for p in paths]
+    for module in (detached, acp, runner):
+        monkeypatch.setattr(module, "reconcile_session_liveness", lambda *a, **kw: pytest.fail("reconciled"))
+        monkeypatch.setattr(module, "spawn_detached_turn", lambda *a, **kw: pytest.fail("spawned"))
+    target = ["--harness", harness] if command == "create" else ["--session", f"{harness}:sid"]
+    assert cli.main(["--config-file", str(tmp_path / "config.json"), "--state-dir", str(tmp_path),
+                     "--external", "--as", "alice", command, *target, "--request-id", "old", "--message", "x"]) == 2
+    assert "legacy 0.x external receipt" in capsys.readouterr().err
+    assert before == [p.read_bytes() for p in paths]

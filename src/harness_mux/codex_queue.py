@@ -13,6 +13,7 @@ from .transport import RpcError, TransportError
 
 
 QUEUE = "thread/queue/"
+COMPOUND_OPS = frozenset({"create", "fork", "resume", "driver.create", "driver.fork"})
 MANAGEMENT_OPS = frozenset({"queue.update", "queue.delete", "queue.reorder"})
 CAPABILITIES = {
     "queue.list": "codexQueueListV1",
@@ -68,7 +69,7 @@ def validate_send_options(*, mode, message, service_tier_for_turn=None, service_
 
 def send_feature(op, args):
     """Validate the logical RPC before selecting a guarded wire operation."""
-    if op not in ("send", "driver.send"):
+    if op not in ("send", "driver.send") and op not in COMPOUND_OPS:
         raise ConfigUsageError("Expected send or driver.send")
     tier = args.get("serviceTierForTurn")
     mode = args.get("mode", "followup")

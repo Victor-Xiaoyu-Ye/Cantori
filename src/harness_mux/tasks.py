@@ -14,6 +14,7 @@ import time
 import uuid
 
 from . import codex_queue
+from .attribution import check_legacy, receipt_fields
 from .config import ConfigUsageError
 from .inbox import CursorStore, InboxDoorbell, InboxStore, InboxUsageError, match_markers, validate_name
 from .mail import MailStore
@@ -1485,6 +1486,12 @@ class Tasks:
         else:
             check_status(await _thread_with_turns(c, tid, metadata=metadata))
 
+    def check_external_receipts(self, request_id, *, first_turn=False):
+        # Check before resolving mutable selectors or creating a thread. A child receipt may
+        # outlive its parent after GC. mutate() checks again under the corresponding lock.
+        for rid in (request_id, request_id + ":send") if first_turn else (request_id,):
+            check_legacy(read_json(self.runtime.state / "receipts" / (key(rid) + ".json")), True)
+
     async def mutate(self, request_id, description, operation, *, bus_only=False, receipt_meta=None):
         request_id = request_id or str(uuid.uuid4())
         protected = receipt_meta is not None or description.get("op") in codex_queue.MANAGEMENT_OPS
@@ -1496,6 +1503,7 @@ class Tasks:
                           legacy_flock=True):
             previous = read_json(path)
             if previous:
+                check_legacy(previous, "attribution" in description)
                 if previous["fingerprint"] != fingerprint:
                     raise RuntimeFailure("Request ID already belongs to a different operation")
                 if previous["state"] == "succeeded":
@@ -1504,7 +1512,10 @@ class Tasks:
                     raise TransportError("Delivery unconfirmed. Check the retained request ID.")
                 raise RuntimeFailure(f"Request {request_id} is {previous['state']}; inspect thread/history and receipt {path}, do not blindly resend")
             record = {"requestId": request_id, "fingerprint": fingerprint, "state": "pending", "started": time.time()}
+            record.update(receipt_fields(description))
             if receipt_meta is not None:
+                if callable(receipt_meta):
+                    receipt_meta = receipt_meta()
                 record["deliveryMeta"] = {k: receipt_meta[k] for k in (
                     "v", "threadId", "provider", "mode", "clientUserMessageId", "inputDigest")}
             if bus_only:

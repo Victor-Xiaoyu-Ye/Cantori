@@ -503,6 +503,69 @@ def _read_user_config(path: Path, *, config_path: str | Path | None, normalize_n
     return {}, None
 
 
+DOTTED_DEFAULTS = {
+    "organization.enabled": False,
+    "organization.codexSection": "Agent Tasks",
+    "organization.nativeTitlePrefix": "",
+    "attribution.messagePrefix": "none",
+}
+_PINNED_ID = "01984de2-8f74-7c91-a3b2-5c5e937cf318"
+
+
+def _resolve_settings(data):
+    from .attribution import validate_template
+
+    settings = {"organization": {}, "attribution": {}}
+    for path, default in DOTTED_DEFAULTS.items():
+        group, field = path.split(".")
+        section = data.get(group, {})
+        if not isinstance(section, dict):
+            raise ConfigUsageError(f"{group} must be a JSON object")
+        value = section.get(field, default)
+        if field == "enabled":
+            if type(value) is not bool:
+                raise ConfigUsageError(f"{path} must be a JSON boolean")
+        elif field == "codexSection":
+            if value is not None and value != "":
+                if not isinstance(value, str) or not value.strip():
+                    raise ConfigUsageError(f"{path} requires a section name or id:<UUID>")
+                if value.startswith("id:") and not re.fullmatch(
+                    r"id:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", value, re.IGNORECASE
+                ):
+                    raise ConfigUsageError(f"Invalid UUID for {path}")
+                if value.removeprefix("id:").lower() == _PINNED_ID:
+                    raise ConfigUsageError(f"{path} cannot target Pinned")
+        else:
+            validate_template(value, title=field == "nativeTitlePrefix")
+        settings[group][field] = value
+    return settings
+
+
+def edit_setting(path, value=None, *, unset=False, config_path=None):
+    if path not in DOTTED_DEFAULTS:
+        raise ConfigUsageError(f"Unsupported config key: {path}")
+    group, field = path.split(".")
+    if not unset:
+        if value is None:
+            raise ConfigUsageError("config set requires a value")
+        if path == "organization.enabled":
+            if value not in ("true", "false"):
+                raise ConfigUsageError(f"{path} must be true or false")
+            value = value == "true"
+        elif path == "organization.codexSection" and value == "null":
+            value = None
+    with _edit_user_config(config_path) as (file, data):
+        if unset:
+            section = data.get(group, {})
+            section.pop(field, None)
+            if not section:
+                data.pop(group, None)
+        else:
+            data.setdefault(group, {})[field] = value
+        settings = _resolve_settings(data)
+    return {"configFile": str(file), "updated": True, group: settings[group]}
+
+
 def _load_config_file(path: Path, *, normalize_nodes: bool) -> tuple[dict, bool]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -512,6 +575,7 @@ def _load_config_file(path: Path, *, normalize_nodes: bool) -> tuple[dict, bool]
         raise ConfigError(f"Invalid Harness Mux config file {path}: {error}") from error
     if not isinstance(data, dict):
         raise ConfigError(f"Invalid Harness Mux config file {path}: expected a JSON object")
+    _resolve_settings(data)
     for dir_key in ("stateDir", "busDir", "socketDir"):
         if dir_key in data and data[dir_key] is not None:
             if not isinstance(data[dir_key], str) or not data[dir_key].strip():
@@ -787,6 +851,7 @@ def resolve_state_dir(
     configured_allow_tunnel_registration: bool = False
     configured_tunnel_slots: dict[str, dict] = {}
     configured_drivers: dict[str, dict] = {}
+    settings = _resolve_settings({})
     cfg_loaded = False
 
     def _read_config_once() -> None:
@@ -798,6 +863,7 @@ def resolve_state_dir(
             return
         cfg_loaded = True
         data, cfg_source = _read_user_config(cfg_path, config_path=config_path, normalize_nodes=True)
+        settings.update(_resolve_settings(data))
         raw_cfg = data.get("stateDir")
         if raw_cfg is not None:
             if bus_only and (bus_dir is not None or env_bus is not None or
@@ -956,6 +1022,7 @@ def resolve_state_dir(
         "allowTunnelRegistration": configured_allow_tunnel_registration,
         "tunnelAuthorizedSlots": configured_tunnel_slots,
         "drivers": configured_drivers,
+        **settings,
     }
 
 
@@ -1011,6 +1078,10 @@ def format_config_text(result: dict) -> str:
     lines.append(f"defaultProviderMode: {result.get('defaultProviderMode', 'managed')}")
     if result.get("allowTunnelRegistration"):
         lines.append("allowTunnelRegistration: true")
+    for path in DOTTED_DEFAULTS:
+        group, field = path.split(".")
+        if group in result:
+            lines.append(f"{path}: {json.dumps(result[group][field], ensure_ascii=False)}")
     if result.get("drivers"):
         lines.append(f"drivers: {', '.join(sorted(result['drivers']))}")
     return "\n".join(lines)

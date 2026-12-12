@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import Any, Protocol
 
+from ..attribution import Attribution
 from ..config import CANONICAL_HARNESSES, ConfigUsageError, normalize_harness_name
 
 
@@ -226,6 +227,7 @@ class SessionDriver(Protocol):
         timeout: float = 3600.0,
         request_id: str | None = None,
         actor: str | None = None,
+        attribution: Attribution | None = None,
     ) -> dict[str, Any]: ...
 
     async def send(
@@ -241,6 +243,7 @@ class SessionDriver(Protocol):
         timeout: float = 3600.0,
         request_id: str | None = None,
         actor: str | None = None,
+        attribution: Attribution | None = None,
     ) -> dict[str, Any]: ...
 
     async def list_sessions(
@@ -279,6 +282,7 @@ class SessionDriver(Protocol):
         timeout: float = 3600.0,
         request_id: str | None = None,
         actor: str | None = None,
+        attribution: Attribution | None = None,
     ) -> dict[str, Any]: ...
 
 

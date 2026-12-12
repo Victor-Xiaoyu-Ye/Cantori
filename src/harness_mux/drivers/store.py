@@ -15,6 +15,7 @@ import time
 from typing import Any
 import uuid
 
+from ..attribution import check_legacy, receipt_fields
 from ..config import CANONICAL_HARNESSES, ConfigUsageError, normalize_harness_name
 from ..state import FileLock, atomic_json, key, private_dir, read_json
 from .acp_profiles import BUILTIN_ACP_PROFILES
@@ -880,6 +881,11 @@ class SessionOverlayStore:
     def receipt_path(self, request_id: str) -> Path:
         return self.receipts_root / f"drv-{key(request_id)}.json"
 
+    def check_external_receipt(self, request_id, attribution):
+        # Reconciliation can flush deferred receipts even for an idle session.
+        if request_id:
+            check_legacy(read_json(self.receipt_path(request_id)), attribution is not None)
+
     def receipt_lock_path(self, request_id: str) -> Path:
         return self.receipts_root / f"drv-{key(request_id)}.lock"
 
@@ -1016,6 +1022,7 @@ class SessionOverlayStore:
             with FileLock(self.receipt_lock_path(request_id), timeout=15):
                 existing = read_json(rpath)
                 if isinstance(existing, dict):
+                    check_legacy(existing, "attribution" in fingerprint_payload)
                     if matched_existing is not None and not self._same_receipt_reservation(matched_existing, existing):
                         return (
                             self._replay_from_disappeared_receipt(
@@ -1093,6 +1100,7 @@ class SessionOverlayStore:
             with FileLock(self.receipt_lock_path(request_id), timeout=15):
                 existing = read_json(rpath)
                 if isinstance(existing, dict):
+                    check_legacy(existing, "attribution" in fingerprint_payload)
                     if matched_existing is not None and not self._same_receipt_reservation(matched_existing, existing):
                         return (
                             self._replay_from_disappeared_receipt(
@@ -1142,6 +1150,7 @@ class SessionOverlayStore:
                         "op": op,
                         "sessionId": session_id,
                         "fingerprint": fp,
+                        **receipt_fields(fingerprint_payload),
                         "state": "pending",
                         "createdAt": time.time(),
                         "updatedAt": time.time(),

@@ -181,3 +181,29 @@ def test_unconfirmed_merged_turn_cannot_complete_a_new_submission_by_id_alone():
     result = delivery.reconcile(receipt, [], [turn("completed", client="old")], OBS)
     assert result["state"] == "unknown"
     assert delivery.reconcile(receipt, [], [turn("completed")], OBS)["state"] == "completed"
+
+
+async def test_external_queue_digest_uses_rendered_input_once(tmp_path, monkeypatch):
+    from harness_mux.attribution import Attribution
+
+    calls = []
+    render = delivery.wire_text
+
+    def track(message, policy):
+        calls.append(message)
+        return render(message, policy)
+
+    monkeypatch.setattr(delivery, "wire_text", track)
+    tasks = Tasks(SimpleNamespace(state=tmp_path, node_id="here"))
+    tasks.send = AsyncMock(return_value=ACK["result"])
+    for default in ("minimal", "none"):
+        await delivery.send_with_receipt(tasks, ROW, "private message", request_id="R", mode="queue",
+                                         model=None, effort=None, service_tier=None,
+                                         attribution=Attribution("alice", "here", None, default))
+    assert calls == ["private message"]
+    prompt = "[From alice]\n\nprivate message"
+    tasks.send.assert_awaited_once()
+    assert tasks.send.await_args.args[1] == prompt
+    receipt = read_json(tmp_path / "receipts" / (key("R") + ".json"))
+    assert receipt["deliveryMeta"]["inputDigest"] == codex_queue.input_digest(text_input(prompt))
+    assert "private message" not in str(receipt)

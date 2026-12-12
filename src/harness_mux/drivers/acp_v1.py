@@ -76,7 +76,7 @@ def handle_rpc(op: str, args: dict, *, harness: str, trusted_defaults: dict | No
     allowed = {
         "harness", "agent", "ephemeral", "sessionId", "session", "thread", "name", "provider",
         "archived", "title", "cwd", "model", "effort", "permissionMode", "mode", "consumer",
-        "message", "wait", "timeout", "limit", "cursor", "turn", "stateDir", "busDir", "home",
+        "message", "messagePrefix", "wait", "timeout", "limit", "cursor", "turn", "stateDir", "busDir", "home",
         "configFile", "binary", "appSocket", "serviceTier", *_FIELDS.values(),
     }
     if args.keys() - allowed or args.get("harness") not in (None, "acp"):

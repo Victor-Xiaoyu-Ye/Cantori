@@ -448,3 +448,64 @@ def test_existing_symlinked_state_keeps_legacy_runtime_socket_identity(neutral_h
     assert default.run == explicit_home.run
     assert default.doorbell_dir == explicit_home.doorbell_dir
     assert default.custom_state is None
+
+
+@pytest.mark.parametrize("key,default,value,expected", [
+    ("organization.enabled", False, "true", True),
+    ("organization.enabled", False, "false", False),
+    ("organization.codexSection", "Agent Tasks", "", ""),
+    ("organization.codexSection", "Agent Tasks", "null", None),
+    ("organization.codexSection", "Agent Tasks", "  Team ", "  Team "),
+    ("organization.codexSection", "Agent Tasks", "id:01984de2-8f74-7c91-a3b2-5c5e937cf319",
+     "id:01984de2-8f74-7c91-a3b2-5c5e937cf319"),
+    ("organization.nativeTitlePrefix", "", "[{sender}/{tag}] ", "[{sender}/{tag}] "),
+    ("attribution.messagePrefix", "none", "{sender} says", "{sender} says"),
+])
+def test_dotted_config_round_trip(tmp_path, capsys, key, default, value, expected):
+    path = tmp_path / "config.json"
+    group, field = key.split(".")
+    original = {"other": 7, group: {"unknown": "keep"}}
+    path.write_text(json.dumps(original))
+    base = ["--config-file", str(path), "config"]
+    assert _run_cli([*base, "set", key, value], capsys)[0] == 0
+    assert json.loads(path.read_text())[group][field] == expected
+    assert resolve_state_dir(config_path=path, home=tmp_path)[group][field] == expected
+    assert json.loads(_run_cli([*base, "show"], capsys)[1])[group][field] == expected
+    assert key in _run_cli([*base, "show", "--format", "text"], capsys)[1]
+    assert _run_cli([*base, "unset", key], capsys)[0] == 0
+    assert json.loads(path.read_text()) == original
+    assert resolve_state_dir(config_path=path)[group][field] == default
+
+
+@pytest.mark.parametrize("args", [
+    ["set", "organization.enabled", "True"], ["set", "organization.enabled", "1"],
+    ["set", "organization.codexSection", "   "], ["set", "organization.codexSection", "id:bad"],
+    ["set", "organization.codexSection", "id:01984de2-8f74-7c91-a3b2-5c5e937cf318"],
+    ["set", "organization.nativeTitlePrefix", "x\ny"], ["set", "organization.nativeTitlePrefix", "{other}"],
+    ["set", "organization.nativeTitlePrefix", "{ta{sender}g}"],
+    ["set", "organization.nativeTitlePrefix", "a"*65], ["set", "attribution.messagePrefix", "x"],
+    ["set", "organization.enabled", "true", "--node-id", "other"],
+    ["unset", "organization.enabled", "--state-dir"], ["set", "organization.unknown", "true"],
+    ["unset", "other.key"], ["set", "organization.enabled"],
+])
+def test_invalid_dotted_changes_are_atomic(tmp_path, capsys, args):
+    path = tmp_path / "config.json"
+    assert _run_cli(["--config-file", str(path), "config", *args], capsys)[0] == 2
+    assert not path.exists()
+
+
+@pytest.mark.parametrize("invalid", [
+    {"attribution": None}, {"organization": []}, {"organization": {"enabled": 1}},
+    {"organization": {"codexSection": False}}, {"organization": {"nativeTitlePrefix": None}},
+    {"attribution": {"messagePrefix": "{sender!r}"}},
+])
+def test_invalid_settings_never_silently_default(tmp_path, invalid):
+    from harness_mux.config import save_config_fields
+
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(invalid))
+    with pytest.raises(ConfigUsageError):
+        resolve_state_dir(config_path=path, state_dir=tmp_path / "state")
+    with pytest.raises(ConfigUsageError):
+        save_config_fields(config_path=path, node_id="node")
+    assert json.loads(path.read_text()) == invalid

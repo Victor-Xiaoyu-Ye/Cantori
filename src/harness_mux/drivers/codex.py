@@ -8,6 +8,7 @@ from typing import Any
 import uuid
 
 from .. import codex_queue, delivery, fork_boundary
+from ..attribution import Attribution, fingerprint_fields
 from ..config import ConfigUsageError
 from ..runtime import Runtime, discover_binary
 from ..tasks import Tasks, active_turn, validate_send_mode
@@ -25,10 +26,11 @@ def validate_service_tier(harness: str, service_tier: str | None) -> None:
 
 
 async def _send(tasks, row, message, *, mode, model, effort, service_tier, wait, timeout, request_id,
-                service_tier_for_turn=None, consumer=None):
+                service_tier_for_turn=None, consumer=None, attribution=None):
     receipt = await delivery.send_with_receipt(
         tasks, row, message, request_id=request_id, mode=mode, model=model, effort=effort,
-        service_tier=service_tier, service_tier_for_turn=service_tier_for_turn, consumer=consumer)
+        service_tier=service_tier, service_tier_for_turn=service_tier_for_turn, consumer=consumer,
+        attribution=attribution)
     if wait and receipt.get("status") != "delivery_unknown":
         receipt.update(await tasks.wait(row, receipt["turnId"], timeout))
     return receipt
@@ -36,7 +38,7 @@ async def _send(tasks, row, message, *, mode, model, effort, service_tier, wait,
 
 async def _create_thread(tasks, *, source, provider, title, cwd, model, effort, service_tier,
                          message, mode, wait, timeout, request_id, actor, last_turn_id=None,
-                         context=None, consumer=None):
+                         context=None, consumer=None, attribution=None):
     async def create():
         return await tasks.create(provider=provider, source=source, title=title, cwd=cwd, model=model,
                                   effort=effort, service_tier=service_tier, context=context or {},
@@ -46,7 +48,7 @@ async def _create_thread(tasks, *, source, provider, title, cwd, model, effort, 
         description = {
             "op": "driver.fork" if source else "driver.create", "source": source["id"] if source else None,
             "provider": provider, "title": title, "cwd": cwd, "model": model, "effort": effort,
-            "message": message, "actor": actor,
+            "message": message, "actor": actor, **fingerprint_fields(attribution),
         }
         if message is not None and mode != "followup":
             description["mode"] = mode
@@ -71,7 +73,8 @@ async def _create_thread(tasks, *, source, provider, title, cwd, model, effort, 
         row = {"id": res["threadId"], "modelProvider": res["provider"]}
         res.update(await _send(tasks, row, message, mode=mode, model=model, effort=effort,
                                service_tier=service_tier, wait=wait, timeout=timeout,
-                               request_id=request_id + ":send" if request_id else None, consumer=consumer))
+                               request_id=request_id + ":send" if request_id else None, consumer=consumer,
+                               attribution=attribution))
     return decorate_fork_result(res, "codex", message) if source is not None else res
 
 
@@ -202,6 +205,7 @@ class CodexDriver:
         timeout: float = 3600.0,
         request_id: str | None = None,
         actor: str | None = None,
+        attribution: Attribution | None = None,
     ) -> dict[str, Any]:
         validate_permission_mode(self.name, permission_mode)
         if ephemeral:
@@ -218,7 +222,7 @@ class CodexDriver:
         return await _create_thread(
             self._ensure_tasks(), source=None, provider=provider, title=title, cwd=cwd, model=model,
             effort=effort, service_tier=service_tier, message=message, mode=mode, wait=wait, timeout=timeout,
-            request_id=request_id, actor=actor,
+            request_id=request_id, actor=actor, attribution=attribution,
         )
 
     async def send(
@@ -238,6 +242,7 @@ class CodexDriver:
         timeout: float = 3600.0,
         request_id: str | None = None,
         actor: str | None = None,
+        attribution: Attribution | None = None,
     ) -> dict[str, Any]:
         validate_permission_mode(self.name, permission_mode)
         validate_send_mode(mode, wait=wait, model=model, effort=effort, service_tier=service_tier)
@@ -247,7 +252,7 @@ class CodexDriver:
         row = await tasks.resolve(thread=session_id, provider=provider, ensure_catalog=True)
         res = await _send(tasks, row, message, mode=mode, model=model, effort=effort,
                           service_tier=service_tier, wait=wait, timeout=timeout, request_id=request_id,
-                          service_tier_for_turn=service_tier_for_turn, consumer=consumer)
+                          service_tier_for_turn=service_tier_for_turn, consumer=consumer, attribution=attribution)
         res["harness"] = "codex"
         res["sessionId"] = row["id"]
         return res
@@ -341,6 +346,7 @@ class CodexDriver:
         timeout: float = 3600.0,
         request_id: str | None = None,
         actor: str | None = None,
+        attribution: Attribution | None = None,
     ) -> dict[str, Any]:
         validate_permission_mode(self.name, permission_mode)
         if mode == "queue":
@@ -359,5 +365,6 @@ class CodexDriver:
         return await _create_thread(
             tasks, source=source, provider=provider, title=title, cwd=cwd, model=model,
             effort=effort, service_tier=service_tier, message=message, mode=mode, wait=wait, timeout=timeout,
-            request_id=request_id, actor=actor, last_turn_id=last_turn_id, context=context, consumer=consumer,
+            request_id=request_id, actor=actor, attribution=attribution, last_turn_id=last_turn_id,
+            context=context, consumer=consumer,
         )

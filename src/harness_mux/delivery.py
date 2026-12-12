@@ -1,9 +1,11 @@
 """Send receipt creation and pure, read-only reconciliation of delivery evidence."""
 from __future__ import annotations
 
+from functools import cache
 import shlex
 import uuid
 
+from .attribution import fingerprint_fields, wire_text
 from .codex_queue import input_digest, nonempty, validate_send_options
 from .config import ConfigUsageError
 from .transport import TransportError
@@ -27,13 +29,13 @@ def unknown_delivery(request_id, thread_id, node, *, management=False):
 
 
 async def send_with_receipt(tasks, row, message, *, request_id, mode, model, effort, service_tier,
-                            service_tier_for_turn=None, consumer=None, local=False):
+                            service_tier_for_turn=None, consumer=None, local=False, attribution=None):
     """Share the write boundary without changing historical local and RPC fingerprints."""
     validate_send_options(mode=mode, message=message, service_tier_for_turn=service_tier_for_turn,
                           service_tier=service_tier, model=model, effort=effort)
     protected = mode == "queue" or service_tier_for_turn is not None
     description = {"command": "send", "thread": row["id"], "body": message, "mode": mode,
-                   "model": model, "effort": effort}
+                   "model": model, "effort": effort, **fingerprint_fields(attribution)}
     if service_tier is not None:
         description["service_tier" if local else "serviceTier"] = service_tier
     kwargs = {}
@@ -43,8 +45,13 @@ async def send_with_receipt(tasks, row, message, *, request_id, mode, model, eff
     if consumer is not None:
         kwargs["consumer"] = consumer
 
+    # Both the pending delivery digest and the send need the same text, only on a cache miss.
+    @cache
+    def prompt():
+        return wire_text(message, attribution)
+
     async def deliver():
-        return await tasks.send(row, message, mode=mode, model=model, effort=effort,
+        return await tasks.send(row, prompt(), mode=mode, model=model, effort=effort,
                                 service_tier=service_tier, message_id=request_id, **kwargs)
 
     if not protected:
@@ -53,7 +60,10 @@ async def send_with_receipt(tasks, row, message, *, request_id, mode, model, eff
         request_id = str(uuid.uuid4())
     elif not nonempty(request_id):
         raise ConfigUsageError("Protected sends require a nonempty request ID")
-    meta = receipt_meta(row, request_id, message, mode=mode)
+
+    def meta():
+        return receipt_meta(row, request_id, prompt(), mode=mode)
+
     try:
         result = await tasks.mutate(request_id, description, deliver, receipt_meta=meta)
     except (TransportError, OSError):

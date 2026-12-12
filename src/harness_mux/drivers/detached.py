@@ -11,6 +11,7 @@ import time
 from typing import Any
 import uuid
 
+from ..attribution import Attribution, fingerprint_fields, wire_text
 from ..config import ConfigUsageError, VALID_DRIVER_PERMISSION_MODES
 from .base import (
     ACTIVE_SESSION_STATUSES,
@@ -247,7 +248,9 @@ class DetachedCliDriver:
         timeout: float = 3600.0,
         request_id: str | None = None,
         actor: str | None = None,
+        attribution: Attribution | None = None,
     ) -> dict[str, Any]:
+        self.store.check_external_receipt(request_id, attribution)
         binary = self.require_binary()
         effective_perm = self._validate_options(
             provider=provider, model=model, effort=effort, permission_mode=permission_mode
@@ -271,6 +274,7 @@ class DetachedCliDriver:
                 **({"ephemeral": True} if ephemeral else {}),
                 "message": message,
                 "actor": actor,
+                **fingerprint_fields(attribution),
             },
         )
         if replayed is not None:
@@ -331,7 +335,7 @@ class DetachedCliDriver:
                 turn_id=turn_id,
                 binary=binary,
                 cli_args=cli_args,
-                prompt=message,
+                prompt=wire_text(message, attribution),
                 prompt_delivery=self.prompt_delivery,
                 prompt_flag=self.prompt_flag,
                 cwd=session["cwd"],
@@ -386,7 +390,9 @@ class DetachedCliDriver:
         timeout: float = 3600.0,
         request_id: str | None = None,
         actor: str | None = None,
+        attribution: Attribution | None = None,
     ) -> dict[str, Any]:
+        self.store.check_external_receipt(request_id, attribution)
         binary = self.require_binary()
         session = reconcile_session_liveness(self.store, self.name, session_id)
         if session is None:
@@ -417,6 +423,7 @@ class DetachedCliDriver:
                 "permissionMode": eff_perm,
                 "message": message,
                 "actor": actor,
+                **fingerprint_fields(attribution),
             },
             extra={"preSeq": pre_seq, "preLogGeneration": pre_gen},
         )
@@ -441,7 +448,7 @@ class DetachedCliDriver:
                 turn_id=turn_id,
                 binary=binary,
                 cli_args=cli_args,
-                prompt=message,
+                prompt=wire_text(message, attribution),
                 prompt_delivery=self.prompt_delivery,
                 prompt_flag=self.prompt_flag,
                 cwd=session["cwd"],
@@ -492,7 +499,9 @@ class DetachedCliDriver:
         timeout: float = 3600.0,
         request_id: str | None = None,
         actor: str | None = None,
+        attribution: Attribution | None = None,
     ) -> dict[str, Any]:
+        self.store.check_external_receipt(request_id, attribution)
         require_driver_capability(self.capabilities, "fork")
         binary = self.require_binary()
         source = reconcile_session_liveness(self.store, self.name, source_session_id)
@@ -526,6 +535,7 @@ class DetachedCliDriver:
                 "permissionMode": effective_perm,
                 "message": message,
                 "actor": actor,
+                **fingerprint_fields(attribution),
             },
         )
         if replayed is not None:
@@ -560,7 +570,7 @@ class DetachedCliDriver:
             "forked": True,
             "status": "idle",
         }
-        fork_prompt = message if message is not None else IMPLICIT_FORK_PROMPT
+        fork_prompt = wire_text(message, attribution) if message is not None else IMPLICIT_FORK_PROMPT
         turn_id = f"turn-{uuid.uuid4().hex[:12]}"
         cli_args = self.build_cli_args(
             session=session,

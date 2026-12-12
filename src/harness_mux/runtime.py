@@ -291,6 +291,7 @@ class Runtime:
         self.shared_bus = bool(resolved["sharedBus"])
         self.node_id = resolved["effectiveNodeId"]
         self.nodes_config = resolved["nodes"]
+        self.message_prefix = resolved["attribution"]["messagePrefix"]
         self.drivers_config = dict(resolved.get("drivers") or {})
         self.socket_dir = resolved["effectiveSocketDir"]
         self.doorbell_mode = resolved["doorbellMode"]

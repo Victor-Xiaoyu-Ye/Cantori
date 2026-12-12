@@ -228,7 +228,8 @@ def test_native_disconnect_interrupt_and_auto_ensure_external(native):
     started = native.call('send', '--thread', thread['threadId'], '--message', 'SHORT EXTERNAL',
                           '--request-id', 'native-external', '--wait', '--timeout', '10', external=True)
     assert started['status'] == 'completed' and started['provider'] == 'fixture-b'
-    assert '[From pytest, an external agent, via codex-provider-runtime.]' in json.dumps(native.mock.last_body)
+    assert 'SHORT EXTERNAL' in json.dumps(native.mock.last_body)
+    assert '[From pytest' not in json.dumps(native.mock.last_body)
     before_conflict = len(native.mock.requests)
     sender_conflict = native.call('--external', '--sender', 'different sender', 'send',
                                   '--thread', thread['threadId'], '--message', 'SHORT EXTERNAL',

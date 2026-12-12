@@ -17,7 +17,8 @@ from typing import Any
 import uuid
 
 from . import __version__, codex_queue, delivery, fork_boundary, queue_cli
-from .compat import LEGACY_REMOTE_COMMAND, RUNTIME_PREFIX, env_get, external_message, hmux_command_missing
+from .attribution import Attribution, fingerprint_fields, validate_override
+from .compat import LEGACY_REMOTE_COMMAND, RUNTIME_PREFIX, env_get, hmux_command_missing
 from .config import ConfigUsageError, normalize_harness_name, resolve_state_dir
 from .drivers import (
     DriverDeliveryUnknownError,
@@ -59,7 +60,35 @@ TUNNEL_RPC_OPS = (
     "tunnel.register",
     "tunnel.deregister",
 )
-STRICT_LOGICAL_OPS = frozenset({"send", "fork", "driver.create", "driver.send", "driver.fork"})
+STRICT_LOGICAL_OPS = frozenset({"create", "resume", "send", "fork", "driver.create", "driver.send",
+                                "driver.fork", "queue.update"})
+ORGANIZATION = "sessionOrganizationV1"
+
+
+def supports_v1(ping):
+    caps = ping.get("capabilities")
+    version = ping.get("version")
+    major = version.removeprefix("v").partition(".")[0] if isinstance(version, str) else ""
+    return ((major.isdecimal() and major.strip("0") != "")
+            or isinstance(caps, dict) and caps.get(ORGANIZATION) is True)
+
+
+def prefix_requirements(ping, node, external, override):
+    if not external:
+        return set()
+    if supports_v1(ping):
+        return {ORGANIZATION} if override is not None else set()
+    if override is not None:
+        raise ConfigUsageError(f"--message-prefix requires remote node '{node}' to run 1.0+")
+    print(f"Warning: remote node '{node}' is running 0.x and will apply the legacy prompt prefix; "
+          "upgrade the remote node to 1.0+.", file=sys.stderr)
+    return set()
+
+
+def strict_request(op, args, required):
+    if not required:
+        return op, args
+    return "v1.strict", {"op": op, "args": args, "requires": sorted(required)}
 
 
 def ping_capabilities() -> dict[str, Any]:
@@ -68,6 +97,9 @@ def ping_capabilities() -> dict[str, Any]:
 
     return {
         "driverOps": list(DRIVER_RPC_OPS),
+        ORGANIZATION: True,
+        "codexSectionsV1": True,
+        "sessionOrgFiltersV1": True,
         "tunnelOps": list(TUNNEL_RPC_OPS),
         "readOnlyWatch": True,
         "driverReadCursor": True,
@@ -140,6 +172,26 @@ class DeliveryUnknownError(RuntimeError):
         return out
 
 
+def _recovery_fields(payload, request_id):
+    """Only forward typed recovery data correlated to this mutation."""
+    if (not codex_queue.nonempty(request_id) or payload.get("requestId") != request_id
+            or payload.get("status") != "delivery_unknown"):
+        return {}
+    out = {"status": "delivery_unknown", "requestId": request_id}
+    if type(payload.get("retryable")) is bool:
+        out["retryable"] = payload["retryable"]
+    for key in ("threadId", "sessionId", "harness", "batchRequestId", "manifest", "recoveryHint"):
+        value = payload.get(key)
+        if not codex_queue.nonempty(value) or not value.isprintable():
+            continue
+        if key in ("threadId", "sessionId", "harness") and (
+            value.startswith("-") or value == "last" or any(c.isspace() for c in value)
+        ):
+            continue
+        out[key] = value
+    return out
+
+
 class RemoteRpcError(RuntimeFailure):
     """Structured error returned from a remote CPR node."""
 
@@ -152,13 +204,15 @@ class RemoteRpcError(RuntimeFailure):
         error_code: str | None = None,
         node: str | None = None,
         thread_id: str | None = None,
+        recovery: dict | None = None,
     ):
         super().__init__(message)
         self.exit_code = exit_code
         self.error_type = error_type
         self.error_code = error_code
         self.node = node
-        self.thread_id = thread_id
+        self.recovery = recovery or {}
+        self.thread_id = thread_id or self.recovery.get("threadId")
 
 
 def _format_remote_command(spec: NodeSpec) -> str:
@@ -290,18 +344,17 @@ class SshTransport:
                     if payload.get("ok"):
                         return payload.get("result") or {}
                     err_msg = payload.get("error") or f"Remote error on node '{self.spec.name}'"
-                    thread_id = None
-                    if (mutating and payload.get("ok") is False and request_id == payload.get("requestId")
-                            and request_id and payload.get("status") == "delivery_unknown" and payload.get("exitCode") == 7
-                            and codex_queue.nonempty(payload.get("threadId"))):
-                        thread_id = payload["threadId"]
+                    recovery = {}
+                    if (mutating and payload["ok"] is False and type(payload.get("exitCode")) is int
+                            and payload["exitCode"] == 7):
+                        recovery = _recovery_fields(payload, request_id)
                     raise RemoteRpcError(
                         err_msg,
                         exit_code=int(payload.get("exitCode") or 1),
                         error_type=str(payload.get("errorType") or "RemoteRpcError"),
                         error_code=payload.get("errorCode"),
                         node=self.spec.name,
-                        thread_id=thread_id,
+                        recovery=recovery,
                     )
         if returncode == 255:
             detail = stderr_text[-500:] if stderr_text else "SSH transport disconnected (exit 255)"
@@ -399,6 +452,10 @@ class SshTransport:
                     ) from error
                 raise TransportError(f"RPC '{op}' timed out on node '{self.spec.name}'") from error
 
+        logical = args["op"] if op == "v1.strict" else op
+        params = args["args"] if op == "v1.strict" else args
+        if logical in codex_queue.COMPOUND_OPS and params.get("mode") == "queue" and request_id:
+            request_id += ":send"
         return await self._invoke(exchange, mutating=mutating, request_id=request_id)
 
     async def call_wait(
@@ -551,8 +608,14 @@ async def protected_codex_send(spec, op, args, *, request_id, sender, origin_nod
     transport = SshTransport(spec if spec.remote_command else replace(spec, remote_command="hmux"))
     ping = await transport.call("ping", {}, origin_node=origin_node, timeout=30.0)
     codex_queue.require_capability(ping, feature)
-    payload = {"op": op, "args": args, "requires": [codex_queue.CAPABILITIES[feature]]}
-    thread = args.get("thread") or args.get("sessionId")
+    required = prefix_requirements(ping, spec.name, external, args.get("messagePrefix"))
+    compound = op in codex_queue.COMPOUND_OPS
+    if not compound or supports_v1(ping):
+        required.add(codex_queue.CAPABILITIES[feature])
+    wire_op, payload = strict_request(op, args, required)
+    send_id = request_id + ":send" if compound else request_id
+    thread = None if op in {"create", "fork", "driver.create", "driver.fork"} else (
+        args.get("thread") or args.get("sessionId"))
 
     def matches_target(reported):
         return (codex_queue.nonempty(reported) and reported != "last" and not reported.startswith("-")
@@ -560,13 +623,13 @@ async def protected_codex_send(spec, op, args, *, request_id, sender, origin_nod
                 and (not thread or thread == "last" or reported.startswith(thread)))
 
     try:
-        result = await transport.call("v1.strict", payload, request_id=request_id, sender=sender,
+        result = await transport.call(wire_op, payload, request_id=request_id, sender=sender,
                                       origin_node=origin_node, external=external, mutating=True, timeout=timeout)
-        if not isinstance(result, dict) or result.get("requestId") != request_id:
+        if not isinstance(result, dict) or result.get("requestId") != send_id:
             raise TransportError("Unverified send response")
         if result.get("status") == "delivery_unknown":
             reported = result.get("threadId")
-            return delivery.unknown_delivery(request_id, reported if matches_target(reported) else thread, spec.name)
+            return delivery.unknown_delivery(send_id, reported if matches_target(reported) else thread, spec.name)
         if (result.get("accepted") is not True or not matches_target(result.get("threadId"))
                 or result.get("delivery") != args["mode"]
                 or (args.get("provider") and args["provider"] != result.get("provider"))):
@@ -579,7 +642,7 @@ async def protected_codex_send(spec, op, args, *, request_id, sender, origin_nod
         elif (not codex_queue.nonempty(result.get("turnId"))
               or result.get("requestedServiceTierForTurn") != args["serviceTierForTurn"]):
             raise TransportError("Invalid single-turn acknowledgement")
-        if result.get("clientUserMessageId") != request_id:
+        if result.get("clientUserMessageId") != send_id:
             raise TransportError("Mismatched client ID")
         return result
     except (TransportError, DeliveryUnknownError, RemoteRpcError, OSError) as error:
@@ -588,7 +651,7 @@ async def protected_codex_send(spec, op, args, *, request_id, sender, origin_nod
         ):
             raise
         reported = error.thread_id if isinstance(error, RemoteRpcError) else None
-        return delivery.unknown_delivery(request_id, reported if matches_target(reported) else thread, spec.name)
+        return delivery.unknown_delivery(send_id, reported if matches_target(reported) else thread, spec.name)
 
 
 async def _dispatch_driver_rpc(
@@ -598,6 +661,7 @@ async def _dispatch_driver_rpc(
     request_id: str,
     sender: str | None,
     external: bool,
+    origin_node: str | None,
     cancel_event: asyncio.Event | None,
     commit_callbacks: list | None,
     delivery_checks: list | None,
@@ -690,15 +754,15 @@ async def _dispatch_driver_rpc(
 
     body = args.get("message")
     service_tier = args.get("serviceTier")
-    codex_kwargs = {"service_tier": service_tier} if service_tier is not None else {}
+    write_kwargs = {"service_tier": service_tier} if service_tier is not None else {}
     if args.get("serviceTierForTurn") is not None:
-        codex_kwargs["service_tier_for_turn"] = args["serviceTierForTurn"]
+        write_kwargs["service_tier_for_turn"] = args["serviceTierForTurn"]
     if op == "driver.send" and harness == "codex" and args.get("consumer"):
-        codex_kwargs["consumer"] = args["consumer"]
+        write_kwargs["consumer"] = args["consumer"]
     if op == "driver.fork" and "lastTurnId" in args:
-        codex_kwargs["last_turn_id"] = args["lastTurnId"]
-        codex_kwargs["consumer"] = args.get("consumer")
-        codex_kwargs["context"] = {
+        write_kwargs["last_turn_id"] = args["lastTurnId"]
+        write_kwargs["consumer"] = args.get("consumer")
+        write_kwargs["context"] = {
             key: int(args[field]) for field, key in (("contextWindow", "model_context_window"),
                 ("autoCompactTokenLimit", "model_auto_compact_token_limit")) if args.get(field) is not None
         }
@@ -712,11 +776,14 @@ async def _dispatch_driver_rpc(
                 validate_send_mode(mode, wait=args.get("wait"), model=args.get("model"),
                                    effort=args.get("effort"), service_tier=service_tier,
                                    allow_steer=op == "driver.send")
-                codex_kwargs["mode"] = mode
-        if external and not sender:
-            raise RuntimeFailure("External writes require --as or --sender attribution")
-        if external and body is not None:
-            body = external_message(sender, body)
+                write_kwargs["mode"] = mode
+        if external:
+            if harness == "codex":
+                registry.get("codex")._ensure_tasks().check_external_receipts(
+                    request_id, first_turn=op != "driver.send" and body is not None)
+            write_kwargs["attribution"] = Attribution(
+                sender, origin_node, args.get("messagePrefix"), resolved["attribution"]["messagePrefix"],
+            )
 
     consumer_anchor = args.get("consumer")
 
@@ -768,7 +835,7 @@ async def _dispatch_driver_rpc(
                 create_kwargs["mcp_config_path"] = resolved["configSource"]
         elif args.get("agent") is not None:
             raise ConfigUsageError("--agent is only supported with --harness acp")
-        res = await drv.create(**create_kwargs, **codex_kwargs)
+        res = await drv.create(**create_kwargs, **write_kwargs)
         if res.get("sessionId") and not res.get("purged"):
             await _anchor_remote_consumer(harness, str(res["sessionId"]), last_seq=0, log_gen=1, only_if_missing=True)
         res["node"] = node_id
@@ -812,7 +879,7 @@ async def _dispatch_driver_rpc(
         res = await drv.send(
             str(sid),
             str(body),
-            **codex_kwargs,
+            **write_kwargs,
             **acp_kwargs,
             provider=args.get("provider"),
             model=args.get("model"),
@@ -840,7 +907,7 @@ async def _dispatch_driver_rpc(
     elif op == "driver.fork":
         res = await drv.fork(
             str(sid),
-            **codex_kwargs,
+            **write_kwargs,
             title=args.get("title"),
             cwd=args.get("cwd"),
             provider=args.get("provider"),
@@ -911,13 +978,33 @@ async def dispatch_rpc_request(
                 args[k] = v
     if op.startswith("handoff."):
         raise ConfigUsageError(f"Unsupported RPC op: {op}")
+    if "message_prefix" in args or ("messagePrefix" in args) != (ORGANIZATION in required):
+        raise ConfigUsageError("--message-prefix requires matching v1.strict requirements")
+    if "messagePrefix" in args:
+        validate_override(args["messagePrefix"], envelope.get("external"), args.get("message"))
+        if not codex_queue.nonempty(envelope.get("requestId")):
+            raise ConfigUsageError("A strict prefix requires requestId")
+        required.remove(ORGANIZATION)
+    if required - set(acp_v1.FEATURES) - set(codex_queue.CAPABILITIES.values()) - {fork_boundary.CAPABILITY}:
+        raise ConfigUsageError("Unexpected v1.strict requirements")
+    if op in STRICT_LOGICAL_OPS and type(envelope.get("external", False)) is not bool:
+        raise ConfigUsageError("external must be a boolean")
+    if op in STRICT_LOGICAL_OPS and envelope.get("external"):
+        if not codex_queue.nonempty(envelope.get("sender")):
+            raise ConfigUsageError("External writes require --as or --sender attribution")
+        if envelope.get("originNode") is not None and not codex_queue.nonempty(envelope["originNode"]):
+            raise ConfigUsageError("Invalid originNode")
+    if op in STRICT_LOGICAL_OPS and (args.get("replyTo") is not None or args.get("reply_to") is not None):
+        raise ConfigUsageError("Cross-node --reply-to is disabled")
+    if required.intersection(acp_v1.FEATURES) and (
+        op not in {"driver.create", "driver.send"} or args.get("harness") not in ("acp", None)
+    ):
+        raise ConfigUsageError("Unexpected ACP capabilities")
     if ({"last_turn_id", "last_turn", "lastTurnId"} & args.keys() or fork_boundary.CAPABILITY in required
-            or (required and op in ("fork", "driver.fork"))):
+            or (required and op in ("fork", "driver.fork") and args.get("mode") != "queue")):
         if (op not in ("fork", "driver.fork") or required != {fork_boundary.CAPABILITY}
                 or {"last_turn_id", "last_turn"} & args.keys() or not codex_queue.nonempty(envelope.get("requestId"))):
             raise ConfigUsageError("A lastTurnId fork requires matching v1.strict requirements and requestId")
-        if envelope.get("external") and not codex_queue.nonempty(envelope.get("sender")):
-            raise ConfigUsageError("External writes require --as or --sender attribution")
         fork_boundary.check_request(args.get("lastTurnId"), params=args,
                                     harness=args.get("harness", "codex" if op == "fork" else None))
         target_key = "thread" if op == "fork" else "sessionId"
@@ -947,13 +1034,16 @@ async def dispatch_rpc_request(
     if op.startswith("queue."):
         if op not in queue_cli.OPS:
             raise ConfigUsageError(f"Unsupported RPC op: {op}")
+        if required and required != {codex_queue.CAPABILITIES[op]}:
+            raise ConfigUsageError("Unexpected queue capabilities")
         codex_queue.require_capability({"capabilities": ping_capabilities()}, op)
         return await queue_cli.handle_rpc(op, args, request_id=envelope.get("requestId"),
-                                          sender=envelope.get("sender"), external=bool(envelope.get("external")))
+                                          sender=envelope.get("sender"), external=bool(envelope.get("external")),
+                                          origin_node=envelope.get("originNode"))
     if "service_tier_for_turn" in args or ("serviceTierForTurn" in args and op not in {"send", "driver.send"}):
         raise ConfigUsageError("serviceTierForTurn requires Codex send")
     protected = required.intersection(codex_queue.CAPABILITIES.values())
-    if protected or "serviceTierForTurn" in args or (op in ("send", "driver.send") and args.get("mode") == "queue"):
+    if protected or "serviceTierForTurn" in args or (op in STRICT_LOGICAL_OPS and args.get("mode") == "queue"):
         if "serviceTierForTurn" in args and not codex_queue.nonempty(args["serviceTierForTurn"]):
             raise ConfigUsageError("serviceTierForTurn must be a non-empty string")
         if {"reply_to", "service_tier"}.intersection(args):
@@ -961,12 +1051,13 @@ async def dispatch_rpc_request(
         if op == "driver.send" and args.get("harness") != "codex":
             raise ConfigUsageError("Protected driver.send requires an explicit Codex target")
         feature = codex_queue.send_feature(op, args)
-        if not feature or required != {codex_queue.CAPABILITIES[feature]}:
+        # 0.10 clients sent compound first turns bare. Recheck local support before creating a thread.
+        if feature == "queue.add" and op in codex_queue.COMPOUND_OPS and envelope["op"] != "v1.strict":
+            codex_queue.require_capability({"capabilities": ping_capabilities()}, feature)
+        elif not feature or required != {codex_queue.CAPABILITIES[feature]}:
             raise ConfigUsageError("Missing or mismatched v1.strict requirements for Codex send")
         if not codex_queue.nonempty(envelope.get("requestId")):
             raise ConfigUsageError("Protected Codex send requires requestId")
-        if envelope.get("external") and not codex_queue.nonempty(envelope.get("sender")):
-            raise ConfigUsageError("External writes require --as or --sender attribution")
     if op in {"snapshot.get", "snapshot.tail"}:
         from . import snapshot
         return await snapshot.handle_rpc(op, args, cancel_event=cancel_event)
@@ -1028,10 +1119,6 @@ async def dispatch_rpc_request(
                 route, _, _ = resolve_driver_route(op, harness)
                 if route != op:
                     raise ConfigUsageError(f"Native RPC '{op}' is Codex-only. Use '{route}' for harness '{harness}'.")
-            if args.get("mode") == "queue" and op != "send":
-                codex_queue.validate_send_options(mode="queue", message=args.get("message"), wait=args.get("wait"),
-                                                  reply_to=args.get("replyTo"), model=args.get("model"),
-                                                  effort=args.get("effort"), service_tier=args.get("serviceTier"))
             if args.get("message") is not None:
                 validate_send_mode(args.get("mode", "followup"), wait=args.get("wait"), model=args.get("model"),
                                    effort=args.get("effort"), service_tier=args.get("serviceTier"),
@@ -1087,6 +1174,7 @@ async def dispatch_rpc_request(
             request_id=request_id,
             sender=sender,
             external=external,
+            origin_node=envelope.get("originNode"),
             cancel_event=cancel_event,
             commit_callbacks=commit_callbacks,
             delivery_checks=delivery_checks,
@@ -1230,11 +1318,13 @@ async def dispatch_rpc_request(
 
     if op in {"create", "fork", "resume", "send"}:
         service_tier = args.get("serviceTier")
-        if external and not sender:
-            raise RuntimeFailure("External writes require --as or --sender attribution")
         body = args.get("message")
-        if external and body is not None:
-            body = external_message(sender, body)
+        attribution = None
+        if external:
+            tasks.check_external_receipts(request_id, first_turn=op != "send" and body is not None)
+            attribution = Attribution(sender, envelope.get("originNode"), args.pop("messagePrefix", None),
+                                      getattr(runtime, "message_prefix", "none"))
+        intent = fingerprint_fields(attribution)
         context = {}
         if args.get("contextWindow") is not None:
             context["model_context_window"] = int(args["contextWindow"])
@@ -1250,7 +1340,8 @@ async def dispatch_rpc_request(
             )
             result = await tasks.mutate(
                 request_id,
-                {"op": op, "args": args, "actor": sender},
+                {"op": op, "args": args, "actor": sender, **intent,
+                 **({"source": source["id"]} if source and external else {})},
                 lambda: tasks.create(
                     provider=args.get("provider"),
                     source=source,
@@ -1275,7 +1366,7 @@ async def dispatch_rpc_request(
             if op == "resume":
                 result = await tasks.mutate(
                     request_id,
-                    {"op": op, "thread": row["id"], "args": args, "actor": sender},
+                    {"op": op, "thread": row["id"], "args": args, "actor": sender, **intent},
                     lambda: tasks.resume(row, model=args.get("model"), effort=args.get("effort"),
                                          service_tier=service_tier, context=context, with_message=body is not None),
                 )
@@ -1285,7 +1376,8 @@ async def dispatch_rpc_request(
             receipt = await delivery.send_with_receipt(
                 tasks, row, body, request_id=send_id, mode=args.get("mode", "followup"),
                 model=args.get("model"), effort=args.get("effort"), service_tier=service_tier,
-                service_tier_for_turn=args.get("serviceTierForTurn"), consumer=args.get("consumer"))
+                service_tier_for_turn=args.get("serviceTierForTurn"), consumer=args.get("consumer"),
+                attribution=attribution)
             result = {**result, **receipt}
             if args.get("wait") and receipt.get("status") != "delivery_unknown":
                 result.update(await tasks.wait(row, receipt["turnId"], float(args.get("timeout", 3600))))
@@ -1513,8 +1605,12 @@ async def run_rpc_stdio(*, defaults: dict[str, Any] | None = None) -> int:
             defaults=defaults,
         )
         if (isinstance(result, dict) and result.get("status") == "delivery_unknown"
-                and result.get("recoveryHint") and result.get("retryable") is False):
-            print(json.dumps({**result, "ok": False, "errorType": "CodexDeliveryUnknown",
+                and (result.get("recoveryHint") or result.get("manifest")) and result.get("retryable") is not True):
+            result.setdefault("requestId", envelope.get("requestId"))
+            recovery = _recovery_fields(result, result["requestId"])
+            if codex_queue.nonempty(result.get("node")):
+                recovery["node"] = result["node"]
+            print(json.dumps({**recovery, "ok": False, "errorType": "CodexDeliveryUnknown",
                               "error": "Check delivery before acting", "exitCode": 7}, ensure_ascii=True), flush=True)
             return 7
         output = json.dumps({"ok": True, "protoVersion": PROTO_VERSION, "result": result}, ensure_ascii=True)

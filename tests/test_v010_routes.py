@@ -37,7 +37,8 @@ def strict(op, args, *keys):
     {"requires": ["acpResumeV1", "missing"]}, {"requires": ["driverOps"]}, {"extra": True},
 ])
 async def test_bad_strict_envelopes_fail_before_runtime_or_receipt(monkeypatch, patch):
-    assert rpc.STRICT_LOGICAL_OPS == {"send", "fork", "driver.create", "driver.send", "driver.fork"}
+    assert rpc.STRICT_LOGICAL_OPS == {"create", "send", "resume", "fork", "driver.create", "driver.send",
+                                      "driver.fork", "queue.update"}
     monkeypatch.setattr(rpc, "Runtime", lambda *_a, **_k: pytest.fail("started runtime"))
     monkeypatch.setattr(rpc, "resolve_state_dir", lambda **_k: pytest.fail("read config"))
     envelope = strict("driver.create", {"harness": "acp"}, "acpResumeV1")
@@ -106,7 +107,7 @@ async def test_remote_strict_and_legacy_envelopes(remote, session):
     for extra in ([], ["--effort", "high"], ["--model", "old"]):
         remote.reset_mock()
         await cli.run(cli.parser().parse_args([*base, *extra]))
-        assert remote.await_count == 1 and remote.await_args.args[0] == "driver.send"
+        assert [call.args[0] for call in remote.await_args_list] == ["ping", "driver.send"]
         assert not {"acpMode", "acpSpeed", "mcpProfile"}.intersection(remote.await_args.args[1])
     remote.reset_mock()
     await cli.run(cli.parser().parse_args([*base, "--effort", "custom"]))
@@ -196,11 +197,12 @@ for line in sys.stdin:
     return state, path, trace
 
 
-async def test_strict_and_direct_same_legacy_fingerprint(adapter):
+@pytest.mark.parametrize("external", [False, True])
+async def test_strict_and_direct_same_legacy_fingerprint(adapter, external):
     state, _, trace = adapter
     args = {"harness": "acp", "agent": "demo"}
     envelope = strict("driver.create", args, "acpResumeV1")
-    envelope.update(requestId="same", sender="agent@other", originNode="other", external=True)
+    envelope.update(requestId="same", sender="agent@other", originNode="other", external=external)
     created = await rpc.dispatch_rpc_request(envelope)
     replay = await rpc.dispatch_rpc_request({**envelope, "op": "driver.create", "args": args})
     assert created["sessionId"] == replay["sessionId"] and replay["idempotent"]
@@ -208,6 +210,12 @@ async def test_strict_and_direct_same_legacy_fingerprint(adapter):
     receipt = json.loads(DriverRegistry(state).store.receipt_path("same").read_text())
     legacy = {"harness": "acp", "op": "create", "agent": "demo", "title": None, "cwd": None,
               "model": None, "permissionPolicy": "deny", "ephemeral": False, "message": None, "actor": "agent@other"}
+    if external:
+        legacy["attribution"] = {"v": 1, "external": True, "actor": "agent@other",
+                                 "originNode": "other", "prefixMode": None}
+        assert receipt["receiptVersion"] == 1
+    else:
+        assert receipt["fingerprint"] == "4839e566470589031430c0a051d1d0b591ad10af03980c83814795557f9a1b5c"
     digest = hashlib.sha256(json.dumps(legacy, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     assert receipt["fingerprint"] == digest and receipt["op"] == "create"
 
@@ -224,7 +232,8 @@ async def test_bare_session_options_resume_mcp_and_receipts(adapter, monkeypatch
 
     monkeypatch.setattr(runner, "write_private_temp_file", capture)
     ping = await rpc.dispatch_rpc_request({"protoVersion": 1, "op": "ping"})
-    expected = set(FEATURES) | {"readOnlySnapshotV1", "readOnlyTailV1",
+    expected = set(FEATURES) | {"sessionOrganizationV1", "codexSectionsV1", "sessionOrgFiltersV1",
+                                "readOnlySnapshotV1", "readOnlyTailV1",
                                 "codexQueueListV1", "codexQueueAddV1", "codexDeliveryCheckV1",
                                 "codexQueueUpdateV1", "codexQueueDeleteV1", "codexQueueReorderV1",
                                 "codexServiceTierForTurnV1", "handoffRefsV1", "historySearchV1",
@@ -242,7 +251,7 @@ async def test_bare_session_options_resume_mcp_and_receipts(adapter, monkeypatch
     env.update(requestId="first", external=True, sender="agent@other")
     result = await rpc.dispatch_rpc_request(env)
     assert result["status"] == "completed" and result["nativeSessionId"] == "native"
-    assert result["lastAssistantPreview"].count("agent@other") == 1
+    assert result["lastAssistantPreview"] == "fresh"
     assert (await rpc.dispatch_rpc_request(env))["idempotent"]
     with pytest.raises(config.ConfigUsageError):
         await rpc.dispatch_rpc_request(strict("driver.send", dict(args, acpSpeed="true"),
@@ -673,8 +682,8 @@ async def test_queue_through_cli_and_rpc(codex_route, remote_node, target):
     assert [q["clientUserMessageId"] for q in listed["data"]] == ["R", "S"]
     updated = await t2_run(*node, "--external", "--as", "alice", "queue", "update", *target, "--id", "QR",
                            "--message", "changed", "--request-id", "edit", "--if-revision", listed["revision"])
-    assert updated["verified"] and s.queue[0]["input"][0]["text"].count("[From alice") == 1
-    assert ("alice@here" in s.queue[0]["input"][0]["text"]) == remote_node
+    assert updated["verified"] and s.queue[0]["input"][0]["text"] == "changed"
+    assert read_json(s.receipt("edit"))["attribution"]["actor"] == ("alice@here" if remote_node else "alice")
     check = await t2_run(*args, "check", *target, "--request-id", "R")
     assert check["state"] == "queued" and check["inputChanged"]
     reordered = await t2_run(*args, "reorder", *target, "--id", "QS", "--id", "QR",
@@ -1444,3 +1453,100 @@ def test_t4_remote_occurrence_rejects_unrelated_or_invalid_match(remote, history
     assert cli.main(["--node", "other", "search", "Result", "--occurrences", "T"]) == 4
     result = json.loads(capsys.readouterr().out)
     assert result["status"] == "incomplete" and not result["items"]
+
+
+@pytest.mark.parametrize("command", [
+    ["send", "--thread", "T"], ["create", "--harness", "claude"], ["fork", "--thread", "T"],
+    ["resume", "--thread", "T"], ["send", "--thread", "T", "--mode", "queue"],
+    ["queue", "update", "--thread", "T", "--id", "Q", "--if-revision", "rev"],
+])
+async def test_remote_legacy_prefix_fence(remote, command, capsys):
+    remote.return_value = {"version": "0.10.3", "capabilities": {"codexQueueUpdateV1": True,
+                                                                 "codexQueueAddV1": True}}
+    args = ["--node", "other", "--external", "--as", "alice", *command, "--request-id", "R", "--message", "raw"]
+    with pytest.raises(config.ConfigUsageError, match="--message-prefix"):
+        await t2_run(*args, "--message-prefix", "none")
+    assert [c.args[0] for c in remote.await_args_list] == ["ping"]
+    remote.reset_mock()
+    await t2_run(*args)
+    assert remote.await_count == 2
+    op, payload = remote.await_args.args
+    assert (payload["args"] if op == "v1.strict" else payload)["message"] == "raw"
+    assert capsys.readouterr().err == ("Warning: remote node 'other' is running 0.x and will apply the legacy "
+                                      "prompt prefix; upgrade the remote node to 1.0+.\n")
+
+
+@pytest.mark.parametrize("op", ["create", "fork", "resume"])
+@pytest.mark.parametrize("remote_node", [False, True])
+async def test_compound_queue_receipt_and_replay(codex_route, op, remote_node):
+    s = codex_route
+    s.tasks.create = AsyncMock(return_value={"threadId": "T", "provider": "p"})
+    s.tasks.resume = AsyncMock(return_value={"threadId": "T", "provider": "p"})
+    node = ["--node", "lab"] if remote_node else []
+    target = ["--thread", "T"] if op != "create" else []
+    argv = [*node, "--external", "--as", "alice", op, *target, "--message", "raw", "--request-id", "R",
+            "--mode", "queue", "--message-prefix", "minimal"]
+    result = await t2_run(*argv)
+    assert result["requestId"] == result["clientUserMessageId"] == "R:send"
+    assert (await t2_run(*argv))["reusedReceipt"]
+    assert len(s.queue) == 1
+    actor = "alice@here" if remote_node else "alice"
+    assert s.queue[0]["input"][0]["text"] == f"[From {actor}]\n\nraw"
+    for rid in ("R", "R:send"):
+        assert read_json(s.receipt(rid))["receiptVersion"] == 1
+    if remote_node:
+        assert s.wire[-1]["op"] == "v1.strict"
+        assert s.wire[-1]["args"]["requires"] == ["codexQueueAddV1", "sessionOrganizationV1"]
+        assert s.wire[-1]["args"]["args"]["message"] == "raw"
+    checked = await t2_run(*node, "queue", "check", "--thread", "T", "--request-id", "R:send")
+    assert checked["state"] == "queued" and not checked["inputChanged"]
+
+
+@pytest.mark.parametrize("op", ["create", "fork", "resume", "driver.create", "driver.fork"])
+async def test_compound_queue_rechecks_capability_before_mutation(codex_route, op, monkeypatch):
+    monkeypatch.setattr(rpc, "ping_capabilities", lambda: {"codexQueueAddV1": 1})
+    args = {"harness": "codex", "mode": "queue", "message": "hi", "thread": "T"}
+    for env in ({"protoVersion": 1, "op": op, "args": args}, strict(op, args, "codexQueueAddV1")):
+        with pytest.raises(config.ConfigUsageError):
+            await rpc.dispatch_rpc_request({**env, "requestId": "R"})
+    assert not codex_route.calls and not (codex_route.state / "receipts").exists()
+
+
+@pytest.mark.parametrize("default,override,header", [
+    ("none", None, ""), ("minimal", None, "[From alice@here]\n\n"),
+    ("<{sender}>", None, "<alice@here>\n\n"), ("minimal", "none", ""),
+    ("minimal", "via {sender}", "via alice@here\n\n"),
+])
+async def test_remote_queue_update_prefix_and_replay(codex_route, default, override, header):
+    from harness_mux.codex_queue import revision
+
+    s = codex_route
+    s.tasks.runtime.message_prefix = default
+    s.queue.append({"id": "Q", "clientUserMessageId": "R", "input": [{"type": "text", "text": "old"}]})
+    raw = "[From alice@here]\n\nnew"
+    args = ["--node", "lab", "--external", "--as", "alice", "queue", "update", "--thread", "T", "--id", "Q",
+            "--message", raw, "--if-revision", revision(s.queue), "--request-id", "edit"]
+    if override is not None:
+        args.extend(["--message-prefix", override])
+    assert (await t2_run(*args))["verified"]
+    s.tasks.runtime.message_prefix = "changed {sender}"
+    assert (await t2_run(*args))["reusedReceipt"]
+    assert sum(method == "thread/queue/update" for method, _ in s.calls) == 1
+    assert s.queue[0]["input"][0]["text"] == header + raw
+    assert read_json(s.receipt("edit"))["attribution"]["originNode"] == "here"
+    if override is not None:
+        assert s.wire[-1]["args"]["args"]["message"] == raw
+
+
+@pytest.mark.parametrize("driver", [False, True])
+async def test_remote_prefix_strict_with_legacy_features(remote, driver):
+    remote.return_value = {"version": "1.0.0", "capabilities": {"acpConfigOptionsV1": True}}
+    target = ["--harness", "acp", "--acp-mode", "edit"] if driver else []
+    await t2_run("--node", "other", "--external", "--as", "alice", "create", *target,
+                 "--message", "raw", "--message-prefix", "minimal")
+    ping, write = remote.await_args_list
+    assert ping.args[0] == "ping" and write.args[0] == "v1.strict"
+    payload = write.args[1]
+    assert payload["op"] == ("driver.create" if driver else "create")
+    assert payload["requires"] == (["acpConfigOptionsV1"] if driver else []) + ["sessionOrganizationV1"]
+    assert payload["args"]["message"] == "raw" and payload["args"]["messagePrefix"] == "minimal"

@@ -29,6 +29,7 @@ import uuid
 
 import psutil
 
+from ..attribution import Attribution, fingerprint_fields, wire_text
 from ..config import ConfigUsageError, default_config_path
 from ..runtime import RuntimeFailure
 from . import acp_v1
@@ -978,7 +979,9 @@ class AcpDriver(DetachedCliDriver):
         timeout: float = 3600.0,
         request_id: str | None = None,
         actor: str | None = None,
+        attribution: Attribution | None = None,
     ) -> dict[str, Any]:
+        self.store.check_external_receipt(request_id, attribution)
         self._validate_options(provider=provider, model=model, effort=effort, permission_mode=permission_mode)
         if message is None and mcp_profile is not None:
             raise ConfigUsageError("Choose --mcp-profile on the first send or create with a message")
@@ -1007,6 +1010,7 @@ class AcpDriver(DetachedCliDriver):
                 "ephemeral": bool(ephemeral),
                 "message": message,
                 "actor": actor,
+                **fingerprint_fields(attribution),
                 **acp_v1.fingerprint_fields(spec),
             },
         )
@@ -1104,7 +1108,7 @@ class AcpDriver(DetachedCliDriver):
                 turn_id=turn_id,
                 binary=profile["binary"],
                 cli_args=list(profile["args"]),
-                prompt=message,
+                prompt=wire_text(message, attribution),
                 prompt_delivery="stdin",
                 cwd=session["cwd"],
                 env_overrides=dict(profile.get("env") or {}),
@@ -1215,7 +1219,9 @@ class AcpDriver(DetachedCliDriver):
         timeout: float = 3600.0,
         request_id: str | None = None,
         actor: str | None = None,
+        attribution: Attribution | None = None,
     ) -> dict[str, Any]:
+        self.store.check_external_receipt(request_id, attribution)
         self._validate_options(provider=provider, model=model, effort=effort, permission_mode=permission_mode)
         session = reconcile_session_liveness(self.store, self.name, session_id)
         if session is None:
@@ -1240,6 +1246,7 @@ class AcpDriver(DetachedCliDriver):
             "permissionPolicy": eff_policy,
             "message": message,
             "actor": actor,
+            **fingerprint_fields(attribution),
             **acp_v1.fingerprint_fields({**explicit, "mcpProfile": mcp_profile}),
         }
         # Locked, lookup-only replay check BEFORE resolving the executable or applying the singleTurnOnly
@@ -1324,7 +1331,7 @@ class AcpDriver(DetachedCliDriver):
                 turn_id=turn_id,
                 binary=profile["binary"],
                 cli_args=list(profile["args"]),
-                prompt=message,
+                prompt=wire_text(message, attribution),
                 prompt_delivery="stdin",
                 cwd=session["cwd"],
                 env_overrides=dict(profile.get("env") or {}),

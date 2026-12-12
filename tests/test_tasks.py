@@ -1583,3 +1583,19 @@ def test_management_duplicate_exact_names_exit_two(codex_server, capsys, op):
     assert cli.main([op, "--name", "Alpha"]) == 2
     assert "Ambiguous" in capsys.readouterr().err
     assert not s.calls
+
+
+@pytest.mark.parametrize("op", ["create", "fork", "resume", "driver.create", "driver.fork"])
+async def test_legacy_external_child_receipt_blocks_before_thread_creation(codex_server, op):
+    s = codex_server
+    root = s.tasks.runtime.state / "receipts"
+    child = root / (key("R:send") + ".json")
+    atomic_json(child, {"requestId": "R:send", "state": "pending", "fingerprint": "legacy"})
+    before = child.read_bytes()
+    env = {"protoVersion": 1, "op": op, "requestId": "R", "external": True, "sender": "alice",
+           "args": {"harness": "codex", "thread": "t", "sessionId": "t", "message": "raw"}}
+    with pytest.raises(ConfigUsageError, match="legacy 0.x external receipt"):
+        await rpc.dispatch_rpc_request(env)
+    assert child.read_bytes() == before and not (root / (key("R") + ".json")).exists()
+    assert not s.calls
+    s.tasks.resolve.assert_not_awaited()

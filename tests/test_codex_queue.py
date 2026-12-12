@@ -166,7 +166,7 @@ async def test_local_parser_manage_readback_and_replay(tmp_path, action, monkeyp
     assert first["verified"] and first["revision"] == queue.revision(c.rows)
     if action == "update":
         text = c.rows[0]["input"][0]["text"]
-        assert text.count("[From alice,") == 1 and text.endswith("new")
+        assert text == "new"
         assert first["inputChanged"] and first["clientUserMessageId"] == "R"
     if action == "delete":
         assert first["disposition"] == "deleted"

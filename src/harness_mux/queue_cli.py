@@ -7,7 +7,7 @@ import time
 import uuid
 
 from . import codex_queue as native
-from .compat import external_message
+from .attribution import Attribution, add_parser as add_prefix_argument, fingerprint_fields, validate_override, wire_text
 from .config import ConfigUsageError, normalize_harness_name, resolve_state_dir
 from .delivery import reconcile, unknown_delivery
 from .drivers.base import resolve_driver_route
@@ -41,6 +41,7 @@ def add_parser(commands):
             parser.add_argument("--if-revision", required=True)
             parser.add_argument("--id", required=True, action="append" if action == "reorder" else "store")
         if action == "update":
+            add_prefix_argument(parser)
             parser.add_argument("--message")
             parser.add_argument("--message-file")
     return queue
@@ -77,6 +78,9 @@ def _validate(op, args, request_id, sender, external):
             required.append("queuedSubmissionId")
         if op == "queue.update":
             required.append("message")
+            if "messagePrefix" in args:
+                validate_override(args["messagePrefix"], external, args.get("message"))
+                fields.add("messagePrefix")
     if set(args) - fields - set(required) or any(not native.nonempty(args.get(k)) for k in required):
         raise ConfigUsageError(f"Invalid or missing arguments for {op}")
     if args["thread"] == "last":
@@ -171,7 +175,7 @@ def _validate_reply(op, payload, request_id, result):
         raise TransportError("Invalid queue write acknowledgement")
 
 
-async def handle_rpc(op, args, *, request_id=None, sender=None, external=False, tasks=None):
+async def handle_rpc(op, args, *, request_id=None, sender=None, external=False, origin_node=None, tasks=None):
     """Validate again at the receiver. Reads use existing endpoints without initializing Runtime."""
     _validate(op, args, request_id, sender, external)
     options = dict(home=args.get("home"), state_dir=args.get("stateDir"),
@@ -189,18 +193,23 @@ async def handle_rpc(op, args, *, request_id=None, sender=None, external=False, 
 
     if tasks is None:
         tasks = Tasks(Runtime(binary=args.get("binary"), app_socket=args.get("appSocket"), **options))
+    if external:
+        tasks.check_external_receipts(request_id)
     row = await _resolve(tasks, args)
     base = {"threadId": row["id"], "node": tasks.runtime.node_id, "provider": row["modelProvider"]}
     ids = args["queuedSubmissionIds"] if op == "queue.reorder" else [args["queuedSubmissionId"]]
     body = args.get("message")
-    if body is not None and external:
-        body = external_message(sender, body)
+    attribution = None
+    if external:
+        attribution = Attribution(sender, origin_node or tasks.runtime.node_id, args.get("messagePrefix"),
+                                  getattr(tasks.runtime, "message_prefix", "none"))
     description = {"op": op, "thread": row["id"], "provider": row["modelProvider"], "actor": sender,
-                   "ids": ids, "message": body, "ifRevision": args["ifRevision"]}
+                   "ids": ids, "message": body, "ifRevision": args["ifRevision"], **fingerprint_fields(attribution)}
 
     async def edit():
         async with tasks.connection(row, start=False) as (_, c):
-            return await native.manage(c, row["id"], op.split(".")[1], ids, args["ifRevision"], message=body)
+            return await native.manage(c, row["id"], op.split(".")[1], ids, args["ifRevision"],
+                                       message=wire_text(body, attribution))
 
     try:
         return {**base, **await tasks.mutate(request_id, description, edit)}
@@ -210,7 +219,7 @@ async def handle_rpc(op, args, *, request_id=None, sender=None, external=False, 
 
 async def run(args, *, registry=None, tasks=None, node_arg=None):
     from .cli import _read_text_input, _resolve_actor, _resolve_node_arg
-    from .rpc import DeliveryUnknownError, RemoteRpcError, SshTransport
+    from .rpc import DeliveryUnknownError, RemoteRpcError, SshTransport, prefix_requirements, strict_request
 
     op = "queue." + args.queue_command
     actor, explicit = _resolve_actor(args)
@@ -238,6 +247,8 @@ async def run(args, *, registry=None, tasks=None, node_arg=None):
         payload["queuedSubmissionIds" if op == "queue.reorder" else "queuedSubmissionId"] = args.id
         if op == "queue.update":
             payload["message"] = _read_text_input(args.message, args.message_file)
+            if hasattr(args, "message_prefix"):
+                payload["messagePrefix"] = args.message_prefix
     _validate(op, payload, request_id, sender, external)
     options = {key: getattr(args, name, None) for key, name in (
         ("home", "home"), ("binary", "binary"), ("appSocket", "app_socket"), ("configFile", "config_file"),
@@ -256,8 +267,12 @@ async def run(args, *, registry=None, tasks=None, node_arg=None):
     ping = await transport.call("ping", {}, timeout=10)
     native.require_capability(ping, op)
     write = op in WRITES
+    required = prefix_requirements(ping, spec.name, external and write, payload.get("messagePrefix"))
+    if required:
+        required.add(native.CAPABILITIES[op])
+    wire_op, wire_args = strict_request(op, payload, required)
     try:
-        result = await transport.call(op, payload, request_id=request_id, mutating=write,
+        result = await transport.call(wire_op, wire_args, request_id=request_id, mutating=write,
                                       sender=registry.qualify_sender(sender), origin_node=registry.local_node_id,
                                       external=external)
         _validate_reply(op, payload, request_id, result)
