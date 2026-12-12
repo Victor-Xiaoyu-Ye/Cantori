@@ -7,7 +7,7 @@ import shutil
 from typing import Any
 import uuid
 
-from .. import codex_queue, delivery, fork_boundary
+from .. import codex_queue, delivery, fork_boundary, organization
 from ..attribution import Attribution, fingerprint_fields
 from ..config import ConfigUsageError
 from ..runtime import Runtime, discover_binary
@@ -38,10 +38,16 @@ async def _send(tasks, row, message, *, mode, model, effort, service_tier, wait,
 
 async def _create_thread(tasks, *, source, provider, title, cwd, model, effort, service_tier,
                          message, mode, wait, timeout, request_id, actor, last_turn_id=None,
-                         context=None, consumer=None, attribution=None):
+                         context=None, consumer=None, attribution=None, origin=None, tags=None, section=None,
+                         organization_config=None):
+    tags = organization.normalize_tags(tags)
+
     async def create():
         return await tasks.create(provider=provider, source=source, title=title, cwd=cwd, model=model,
                                   effort=effort, service_tier=service_tier, context=context or {},
+                                  origin=origin if origin is not None else ("external" if attribution else "hmux"),
+                                  tags=tags, section=section, organization_config=organization_config,
+                                  sender=attribution.actor if attribution else actor,
                                   **({"last_turn_id": last_turn_id} if last_turn_id is not None else {}))
 
     if request_id:
@@ -50,6 +56,15 @@ async def _create_thread(tasks, *, source, provider, title, cwd, model, effort, 
             "provider": provider, "title": title, "cwd": cwd, "model": model, "effort": effort,
             "message": message, "actor": actor, **fingerprint_fields(attribution),
         }
+        explicit = {}
+        if tags:
+            explicit["tags"] = tags
+        if section is not None:
+            explicit["section"] = section
+        if origin is not None:
+            explicit["origin"] = origin
+        if explicit:
+            description["organization"] = explicit
         if message is not None and mode != "followup":
             description["mode"] = mode
         if service_tier is not None:
@@ -185,6 +200,8 @@ class CodexDriver:
             "status": row.get("status"),
             "updatedAt": row.get("updatedAt"),
             "archived": archived,
+            "origin": row.get("origin", "unknown"),
+            "tags": row.get("tags", []),
             "ssot": "app-server",
         }
 
@@ -206,6 +223,10 @@ class CodexDriver:
         request_id: str | None = None,
         actor: str | None = None,
         attribution: Attribution | None = None,
+        origin: str | None = None,
+        tags: list[str] | None = None,
+        section: str | None = None,
+        organization_config: dict | None = None,
     ) -> dict[str, Any]:
         validate_permission_mode(self.name, permission_mode)
         if ephemeral:
@@ -223,6 +244,7 @@ class CodexDriver:
             self._ensure_tasks(), source=None, provider=provider, title=title, cwd=cwd, model=model,
             effort=effort, service_tier=service_tier, message=message, mode=mode, wait=wait, timeout=timeout,
             request_id=request_id, actor=actor, attribution=attribution,
+            origin=origin, tags=tags, section=section, organization_config=organization_config,
         )
 
     async def send(
@@ -264,13 +286,30 @@ class CodexDriver:
         provider: str | None = None,
         archived: bool = False,
         limit: int | None = None,
+        tags: list[str] | None = None,
+        origin: str | None = None,
     ) -> list[dict[str, Any]]:
         tasks = self._ensure_tasks()
-        if name is None and limit is None:
+        if tags is not None or origin is not None:
+            rows = await tasks.list(provider, archived, name=name, limit=limit, tags=tags, origin=origin)
+        elif name is None and limit is None:
             rows = await tasks.list(provider, archived)
         else:
             rows = await tasks.list(provider, archived, name=name, limit=limit)
-        return [self._thread_to_session(r, archived=archived) for r in rows]
+        sessions = []
+        for row in rows:
+            session = self._thread_to_session(row, archived=archived)
+            if organization.is_thread_id(session["threadId"]):
+                record = organization.read_codex_record(tasks.runtime.state, tasks.runtime.home, session["threadId"])
+                if record:
+                    session.update(origin=record["origin"], tags=record["tags"])
+            sessions.append(session)
+        return sessions
+
+    async def rename(self, session_id: str, title: str, *, provider: str | None = None,
+                     request_id: str | None = None) -> dict[str, Any]:
+        result = await self._ensure_tasks().rename(session_id, title, provider=provider, request_id=request_id)
+        return {**result, "sessionId": session_id, "nativeSessionId": session_id}
 
     async def read(
         self,
@@ -347,6 +386,10 @@ class CodexDriver:
         request_id: str | None = None,
         actor: str | None = None,
         attribution: Attribution | None = None,
+        origin: str | None = None,
+        tags: list[str] | None = None,
+        section: str | None = None,
+        organization_config: dict | None = None,
     ) -> dict[str, Any]:
         validate_permission_mode(self.name, permission_mode)
         if mode == "queue":
@@ -366,5 +409,6 @@ class CodexDriver:
             tasks, source=source, provider=provider, title=title, cwd=cwd, model=model,
             effort=effort, service_tier=service_tier, message=message, mode=mode, wait=wait, timeout=timeout,
             request_id=request_id, actor=actor, attribution=attribution, last_turn_id=last_turn_id,
+            origin=origin, tags=tags, section=section, organization_config=organization_config,
             context=context, consumer=consumer,
         )

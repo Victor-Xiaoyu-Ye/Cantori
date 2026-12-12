@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager, suppress
+from contextvars import ContextVar
 import asyncio
 import copy
 import hashlib
@@ -13,9 +14,9 @@ import sys
 import time
 import uuid
 
-from . import codex_queue
+from . import codex_queue, organization, sections
 from .attribution import check_legacy, receipt_fields
-from .config import ConfigUsageError
+from .config import ConfigUsageError, load_user_config
 from .inbox import CursorStore, InboxDoorbell, InboxStore, InboxUsageError, match_markers, validate_name
 from .mail import MailStore
 from .presence import PresenceStore
@@ -39,11 +40,21 @@ def name_of(thread):
     return thread.get("name") or ""
 
 
+class _ThreadRows(list):
+    """Defer reading raw titles until a caller actually performs a name lookup."""
+    def __init__(self, rows, runtime):
+        super().__init__(rows)
+        self.runtime = runtime
+
+
 def select_name(rows, name, *, exact_only=False):
-    exact = [x for x in rows if name_of(x) == name]
+    index = (organization.scan_codex_index(rows.runtime.state, rows.runtime.home)
+             if isinstance(rows, _ThreadRows) else {})
+    exact = {x["id"]: x for x in rows if name_of(x) == name
+             or index.get(x["id"], x).get("rawTitle") == name}
     if exact_only and not exact:
         raise RuntimeFailure(f"No exact Codex thread name match in the selected catalog: {name}")
-    candidates = exact or [x for x in rows if name.casefold() in name_of(x).casefold()]
+    candidates = list(exact.values()) or [x for x in rows if name.casefold() in name_of(x).casefold()]
     if len(candidates) != 1:
         values = [{"id": x["id"], "name": name_of(x), "provider": x.get("modelProvider")} for x in candidates]
         detail = json.dumps(values, ensure_ascii=False)
@@ -172,6 +183,15 @@ async def _pages(c, method, params):
             return
 
 
+async def _candidate_pages(c, params, candidates):
+    ids = sorted(candidates)
+    for start in range(0, len(ids), 100):
+        batch = ids[start:start+100]
+        async for rows, cursor in _pages(c, "thread/list", {**params, "includedThreadIds": batch}):
+            # Older servers can silently ignore includedThreadIds.
+            yield [row for row in rows if row["id"] in batch], cursor
+
+
 async def _read_turn_window(c, thread_id, limit, *, metadata=None):
     """Fetch complete turns newest first, reversing only the final window."""
     method = "thread/turns/list"
@@ -231,6 +251,7 @@ def _snapshot_fields(result, service_tier):
 class Tasks:
     def __init__(self, runtime: Runtime):
         self.runtime = runtime
+        self._mutation = ContextVar("codex_mutation", default=(None, {}))
 
     @property
     def _doorbell_dir(self) -> Path:
@@ -307,12 +328,14 @@ class Tasks:
             rows.extend(data)
         return rows
 
-    async def _loaded_rows(self, endpoints, provider, lookup_errors):
+    async def _loaded_rows(self, endpoints, provider, lookup_errors, include):
         loaded, seen = {}, set()
         for endpoint in endpoints:
             try:
                 async with endpoint.rpc(timeout=3) as c:
                     for thread_id in dict.fromkeys(await self.loaded_ids(c)):
+                        if not include(thread_id):
+                            continue
                         try:
                             row = (await c.request("thread/read", {"threadId": thread_id, "includeTurns": False}))["thread"]
                         except RpcError as error:
@@ -354,15 +377,41 @@ class Tasks:
                 raise
         return old
 
-    async def list(self, provider=None, archived=False, *, name=None, limit=None, lookup_errors=None):
+    async def list(self, provider=None, archived=False, *, name=None, limit=None, lookup_errors=None,
+                   tags=None, origin=None):
         if limit is not None and (type(limit) is not int or limit < 0):
             raise ConfigUsageError("--limit must be a nonnegative integer")
-        if limit == 0:
+        tags = organization.normalize_tags(tags)
+        if origin is not None and origin not in organization.VALID_ORIGINS:
+            raise ConfigUsageError("Invalid organization origin")
+        if limit == 0 or (origin == "unknown" and tags):
             return []
         needle = (name or "").casefold()
+        candidates = None
+        index = {}
+        if needle or origin == "unknown":
+            index = organization.scan_codex_index(self.runtime.state, self.runtime.home)
+        if tags or origin in ("external", "hmux"):
+            if needle:
+                candidates = {tid for tid, record in index.items()
+                              if organization.matches_org_filter(record, tags=tags, origin=origin)}
+            else:
+                candidates = organization.candidate_codex_ids(self.runtime.state, self.runtime.home,
+                                                               tags=tags, origin=origin)
+            if not candidates:
+                return []
+
+        def include(tid):
+            if candidates is not None:
+                return tid in candidates
+            return origin != "unknown" or tid not in index
 
         def matches(row):
-            return not needle or needle in name_of(row).casefold()
+            if not include(row["id"]):
+                return False
+            if not needle or needle in name_of(row).casefold():
+                return True
+            return needle in (index.get(row["id"], {}).get("rawTitle") or "").casefold()
 
         def updated(row):
             value = row.get("updatedAt")
@@ -372,21 +421,24 @@ class Tasks:
         params = {"modelProviders": [provider] if provider else [], "archived": archived,
                   "sourceKinds": SOURCE_KINDS, "sortKey": "updated_at"}
         async with endpoints[0].rpc() as c:
-            pages = _pages(c, "thread/list", params)
+            pages = (_pages(c, "thread/list", params) if candidates is None
+                     else _candidate_pages(c, params, candidates))
             if archived:
                 rows = []
                 async for data, _ in pages:
                     rows.extend(row for row in data if matches(row))
-                    if limit is not None and len(rows) >= limit:
+                    if candidates is None and limit is not None and len(rows) >= limit:
                         break
-                return rows[:limit]
+                if candidates is not None:
+                    rows.sort(key=updated, reverse=True)
+                return _ThreadRows(rows[:limit], self.runtime)
 
             catalog, loaded = {}, None
             tail, cutoff = None, None
-            ordered = True
+            ordered = candidates is None
             async for data, cursor in pages:
                 if loaded is None:
-                    loaded, loaded_ids = await self._loaded_rows(endpoints, provider, lookup_errors)
+                    loaded, loaded_ids = await self._loaded_rows(endpoints, provider, lookup_errors, include)
                 for row in data:
                     stamp = row.get("updatedAt")
                     if not isinstance(stamp, (int, float)) or (ordered and tail is not None and stamp > tail):
@@ -414,7 +466,7 @@ class Tasks:
             initial = {}
             for path in (self.runtime.state/"initial").glob("*.json"):
                 tid = read_json(path).get("threadId")
-                if isinstance(tid, str) and tid and tid not in catalog and tid not in loaded_ids:
+                if isinstance(tid, str) and tid and include(tid) and tid not in catalog and tid not in loaded_ids:
                     initial[tid] = None
             if cutoff is not None and len(initial) > 8:
                 old = await self._indexed_old_ids(c, params, initial, cutoff)
@@ -453,7 +505,8 @@ class Tasks:
             catalog.update(loaded)
             for tid, row in extras.items():
                 catalog.setdefault(tid, row)
-        return sorted((row for row in catalog.values() if matches(row)), key=updated, reverse=True)[:limit]
+        rows = sorted((row for row in catalog.values() if matches(row)), key=updated, reverse=True)
+        return _ThreadRows(rows[:limit], self.runtime)
 
     async def resolve(self, thread=None, name=None, provider=None, *, ensure_catalog: bool = False):
         if ensure_catalog:
@@ -643,7 +696,29 @@ class Tasks:
                 "context": self.context(row["id"]), "resumed": True, **_snapshot_fields(result, service_tier)}
 
     async def create(self, *, provider=None, source=None, title=None, cwd=None, model=None, effort=None,
-                     service_tier=None, context=None, last_turn_id=None):
+                     service_tier=None, context=None, last_turn_id=None, origin=None, tags=None, section=None,
+                     organization_config=None, sender=None):
+        save_created, attribution = self._mutation.get()
+        if origin is None:
+            origin = "external" if attribution else "hmux"
+        if origin not in ("external", "hmux"):
+            raise ConfigUsageError("Expected creation origin external or hmux")
+        tags = organization.normalize_tags(tags)
+        if section is not None and (not isinstance(section, str) or not section.strip()):
+            raise ConfigUsageError("Expected a section name, id:<UUID> or none")
+        if section is not None:
+            section = section.strip()
+        if organization_config is None and not source and origin == "external":
+            organization_config = getattr(self.runtime, "organization", None)
+            if organization_config is None and getattr(self.runtime, "config_file", None):
+                organization_config = load_user_config(self.runtime.config_file)[1].get("organization")
+        settings = organization_config or {}
+        automatic = not source and origin == "external" and settings.get("enabled") is True
+        if section is None and automatic:
+            section = settings.get("codexSection", "Agent Tasks")
+        native_title = organization.render_native_title(
+            title, settings.get("nativeTitlePrefix") if automatic else None,
+            sender=sender or attribution.get("actor"), first_tag=tags[0] if tags else None)
         if last_turn_id is not None:
             from . import fork_boundary
             fork_boundary.check_request(last_turn_id)
@@ -652,6 +727,11 @@ class Tasks:
         requested = provider or (source.get("modelProvider") if source else None)
         ep = await self.runtime.endpoint(requested)
         provider = ep.provider
+
+        def checkpoint(tid):
+            if save_created is not None:
+                save_created(tid, provider)
+
         config = dict(self.context(source["id"]) if source else {})
         config.update(context or {})
         if effort:
@@ -679,32 +759,84 @@ class Tasks:
                     config["model_reasoning_effort"] = settings["reasoningEffort"]
                     params["config"] = config
             params.update({"threadId": source["id"], "excludeTurns": True})
-        boundary = {}
+        boundary, details = {}, {}
         async with ep.rpc() as c:
             if last_turn_id is not None:
                 async with self.connection(source) as (_, sc):
-                    boundary = await fork_boundary.fork(sc, c, source["id"], last_turn_id, params=params)
+                    boundary = await fork_boundary.fork(sc, c, source["id"], last_turn_id, params=params,
+                                                        checkpoint=checkpoint)
                 if not fork_boundary.may_continue(boundary):
                     return boundary
-                row = {"id": boundary["childId"]}
+                row = {"id": boundary["childId"], "modelProvider": boundary.get("provider") or provider}
                 result = {**boundary, "reasoningEffort": boundary.get("effort")}
             else:
                 result = await c.request("thread/fork" if source else "thread/start", params)
-                row = result["thread"]
-            if title:
+                row = result.get("thread") if isinstance(result, dict) else None
+                if (not isinstance(row, dict) or not organization.is_thread_id(row.get("id"))
+                        or (source and row["id"] == source["id"])):
+                    raise TransportError("Cannot verify new Codex thread ID")
+                checkpoint(row["id"])
+            tid = row["id"]
+            if (row.get("modelProvider", provider) != provider or row.get("ephemeral", False) is not False
+                    or (source and row.get("forkedFromId") not in (None, source["id"]))):
+                raise TransportError("Cannot verify new Codex thread provider, persistence or source")
+            if organization.is_thread_id(tid):
                 try:
-                    await c.request("thread/name/set", {"threadId": row["id"], "name": title})
-                except (RpcError, TransportError) as error:
-                    if last_turn_id is None:
-                        raise
-                    reason = "renameUnknown" if isinstance(error, TransportError) else "renameFailed"
-                    return dict(boundary, status="incomplete", partial=True, blocked=True, reason=reason)
+                    organization.create_codex_record(self.runtime.state, self.runtime.home, tid,
+                                                     origin=origin, tags=tags, raw_title=title)
+                except (OSError, ValueError, RecursionError) as error:
+                    details["organizationWarning"] = {"stage": "index", "code": type(error).__name__,
+                                                       "retryable": False}
+            if native_title:
+                try:
+                    await self._set_name(c, tid, native_title)
+                except (RpcError, TransportError, OSError) as error:
+                    reason = "renameFailed" if isinstance(error, RpcError) else "renameUnknown"
+                    details["sectionMoveWarning"] = {"stage": "rename", "code": reason, "retryable": False}
+                    if last_turn_id is not None:
+                        return dict(boundary, **details, status="incomplete", partial=True, blocked=True, reason=reason)
+            if section and section != "none":
+                move = await sections.organize_created_thread(
+                    c, tid, section, provider=provider, lock_dir=getattr(self.runtime, "run", None))
+                if "sectionMoveWarning" in details and "sectionMoveWarning" in move:
+                    details["renameWarning"] = details.pop("sectionMoveWarning")
+                details.update(move)
         self.save_context(row["id"], {k:v for k,v in config.items() if k in {"model_context_window", "model_auto_compact_token_limit"}})
         initial = {"threadId": row["id"], "model": result.get("model"),
             "effort": result.get("reasoningEffort"), "serviceTier": result.get("serviceTier")}
         atomic_json(self.initial_path(row["id"]), initial)
         return {**boundary, **initial, "provider": ep.provider, "context": self.context(row["id"]), "created": True,
-            **_snapshot_fields(result, service_tier)}
+            **_snapshot_fields(result, service_tier), **details}
+
+    @staticmethod
+    async def _set_name(c, tid, title):
+        if await c.request("thread/name/set", {"threadId": tid, "name": title}) != {}:
+            raise TransportError("Unexpected thread/name/set response. Verify the thread name.")
+
+    async def rename(self, thread_id, title, *, provider=None, request_id=None):
+        if not organization.is_thread_id(thread_id):
+            raise ConfigUsageError("Rename requires a complete Codex thread UUID")
+        if not isinstance(title, str) or not title.strip() or not title.isprintable():
+            raise ConfigUsageError("Rename requires a non-empty printable title")
+        if request_id is not None and not codex_queue.nonempty(request_id):
+            raise ConfigUsageError("Expected a non-empty request ID")
+
+        async def operation():
+            row = await self.resolve(thread=thread_id, provider=provider)
+            if row.get("id") != thread_id:
+                raise RuntimeFailure("Cannot confirm exact Codex thread ID")
+            async with self.connection(row) as (_, c):
+                await self._set_name(c, thread_id, title)
+            result = dict(harness="codex", operation="rename", threadId=thread_id,
+                          provider=row["modelProvider"], title=title)
+            try:
+                organization.rename_codex_record(self.runtime.state, self.runtime.home, thread_id, title)
+            except (OSError, ValueError, RecursionError) as error:
+                result["organizationWarning"] = {"stage": "index", "code": type(error).__name__, "retryable": False}
+            return result
+
+        return await self.mutate(request_id, dict(op="rename", thread=thread_id, title=title, provider=provider),
+                                 operation)
 
     async def _anchor_consumer_before_send(self, c, thread_id, current, *, delivery, consumer):
         if not consumer:
@@ -747,7 +879,7 @@ class Tasks:
                 if consumer:
                     current = await _thread_with_turns(c, row["id"])
                     await self._anchor_consumer_before_send(c, row["id"], current, delivery="queue", consumer=consumer)
-                return await self._queue(c, ep, row, message, message_id)
+                return self._record_send(await self._queue(c, ep, row, message, message_id))
             current = await _thread_with_turns(c, row["id"])
             active = active_turn(current)
             if service_tier_for_turn is not None and _has_active_status(resumed["thread"]):
@@ -791,7 +923,16 @@ class Tasks:
                     result["effectiveServiceTierForTurn"] = effective
             if consumer:
                 result["consumerAnchored"] = consumer
-            return result
+            return self._record_send(result)
+
+    def _record_send(self, result):
+        client_id = result.get("clientUserMessageId")
+        if result.get("accepted") is True and client_id and organization.is_thread_id(result["threadId"]):
+            try:
+                organization.append_codex_client_id(self.runtime.state, self.runtime.home, result["threadId"], client_id)
+            except (OSError, ValueError, RecursionError) as error:
+                result["organizationWarning"] = {"stage": "clientId", "code": type(error).__name__, "retryable": False}
+        return result
 
     async def _queue(self, c, ep, row, message, message_id):
         return await codex_queue.add(c, row, message, message_id,
@@ -1528,6 +1669,18 @@ class Tasks:
             if bus_only:
                 record["storage"] = "bus"
             atomic_json(path, record)
+
+            # The existing CLI and RPC operations are zero-argument closures.
+            # Bind the callback to this task only, while its receipt lock is held.
+            owner = asyncio.current_task()
+
+            def checkpoint(thread_id, provider):
+                if asyncio.current_task() is not owner:
+                    raise RuntimeFailure("Creation checkpoint outside the mutation task")
+                record.update(threadId=thread_id, provider=provider, phase="created")
+                atomic_json(path, record)
+
+            token = self._mutation.set((checkpoint, description.get("attribution") or {}))
             try:
                 result = await operation()
             except BaseException as error:
@@ -1544,6 +1697,8 @@ class Tasks:
                 if connection_error:
                     raise TransportError("Native write connection failed") from error
                 raise
+            finally:
+                self._mutation.reset(token)
             # A completed operation may report partial success or blocked=True. Replay it verbatim.
             result = {**result, "requestId": request_id}
             atomic_json(path, {**record, "state": "succeeded", "result": result})

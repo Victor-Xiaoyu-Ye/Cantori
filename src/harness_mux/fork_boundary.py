@@ -153,7 +153,7 @@ def remote_result(result, request_id, last_turn_id, *, expected_source_id, first
                 requestId=request_id, lastTurnId=last_turn_id, blocked=True, boundaryVerified=False)
 
 
-async def fork(source, target, thread_id, last_turn_id, *, supports=None, params=None, **route):
+async def fork(source, target, thread_id, last_turn_id, *, supports=None, params=None, checkpoint=None, **route):
     """supports(connection, field) must use evidence from this exact target connection.
 
     Return a serializable receipt even on lost replies. Only a verified receipt may
@@ -191,6 +191,8 @@ async def fork(source, target, thread_id, last_turn_id, *, supports=None, params
     receipt.update(childId=child_id, threadId=child_id, status="incomplete", partial=True)
     if child_id == thread_id:
         return dict(receipt, reason="sourceReturned")
+    if checkpoint is not None:
+        checkpoint(child_id)
     receipt["created"] = True
     try:
         metadata = await _metadata(target, child_id)

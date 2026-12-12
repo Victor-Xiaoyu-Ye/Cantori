@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from harness_mux import cli, rpc, runtime as runtime_mod
+from harness_mux import cli, organization, rpc, runtime as runtime_mod
 from harness_mux.config import ConfigUsageError
 from harness_mux.drivers import UnsupportedCapabilityError
 from harness_mux.drivers.codex import CodexDriver
@@ -337,6 +337,10 @@ def test_watcher_launch_failure_is_recorded_and_retryable(tmp_path, monkeypatch)
     assert len(attempts) == 2
 
 
+CREATED = "01984de2-8f74-7c91-a3b2-5c5e937cf319"
+FORKED = "01984de2-8f74-7c91-a3b2-5c5e937cf320"
+
+
 @pytest.fixture
 def codex_server(tmp_path, monkeypatch):
     """Exercise the real task/receipt paths with an isolated App Server transcript."""
@@ -346,8 +350,8 @@ def codex_server(tmp_path, monkeypatch):
         "thread/loaded/list": {"data": ["t"]},
         "thread/read": {"thread": row},
         "thread/turns/list": {"data": []},
-        "thread/start": snapshot,
-        "thread/fork": snapshot,
+        "thread/start": dict(snapshot, thread=dict(row, id=CREATED)),
+        "thread/fork": dict(snapshot, thread=dict(row, id=FORKED)),
         "thread/settings/update": {},
         "thread/resume": snapshot,
         "turn/start": {"turn": {"id": "turn"}},
@@ -399,18 +403,20 @@ async def test_fork_empty_thread_omits_parent_tier(codex_server):
     s = codex_server
     await s.tasks.create(service_tier="fast")
     assert dict(s.calls)["thread/start"]["serviceTier"] == "fast"
-    assert read_json(s.tasks.initial_path("t"))["serviceTier"] == "priority"
+    assert read_json(s.tasks.initial_path(CREATED))["serviceTier"] == "priority"
+    s.row["id"] = CREATED
+    s.replies["thread/loaded/list"] = {"data": [CREATED]}
     s.row.pop("model")
     s.replies["thread/turns/list"] = RpcError("thread/turns/list", {"message": "list_turns unavailable"})
     assert "serviceTier" not in await s.tasks.resume(s.row)
     assert "thread/resume" not in dict(s.calls)
     s.replies["read_with_turns"] = RpcError("thread/read", {"message": "not materialized"})
-    s.replies["thread/fork"] = {"thread": {"id": "child"}, "serviceTier": "flex"}
+    s.replies["thread/fork"] = {"thread": {"id": FORKED}, "serviceTier": "flex"}
     child = await s.tasks.create(source=s.row)
     params = dict(s.calls)["thread/fork"]
     assert "serviceTier" not in params and "service_tier" not in params["config"]
     assert params["model"] == "m" and params["config"] == {"model_reasoning_effort": "medium"}
-    assert child["serviceTier"] == read_json(s.tasks.initial_path("child"))["serviceTier"] == "flex"
+    assert child["serviceTier"] == read_json(s.tasks.initial_path(FORKED))["serviceTier"] == "flex"
 
 
 @pytest.mark.parametrize("tier", ["fast", "priority"])
@@ -544,7 +550,8 @@ async def test_tier_roundtrip_and_receipt_conflicts(codex_server, node, op):
         await run(parser().parse_args([*argv, "priority"]))
     if op != "send":
         # Verify the second receipt independently of the create/fork/resume fingerprint.
-        retry = [*node, "send", "--thread", "t", "--message", "hi", "--request-id", "req:send",
+        s.tasks.resolve.return_value = dict(s.row, id=result["threadId"])
+        retry = [*node, "send", "--thread", result["threadId"], "--message", "hi", "--request-id", "req:send",
                  "--effort", "persistent", "--service-tier"]
         assert (await run(parser().parse_args([*retry, "fast"])))["reusedReceipt"]
         with pytest.raises(RuntimeFailure, match="different operation"):
@@ -715,11 +722,13 @@ async def test_codex_driver_receipts_and_tier_conflicts(codex_server, op, tier):
     assert replay["reusedReceipt"] and replay["turnId"] == first["turnId"]
     send_id = "r" if op == "send" else "r:send"
     assert first["clientUserMessageId"] == send_id
-    send = {**request, "op": "driver.send", "requestId": send_id}
+    send = {**request, "op": "driver.send", "requestId": send_id,
+            "args": dict(args, sessionId=first["threadId"])}
+    s.tasks.resolve.return_value = dict(s.row, id=first["threadId"])
     assert (await rpc.dispatch_rpc_request(send))["reusedReceipt"]
     for attempt in (request, send):
         with pytest.raises(RuntimeFailure, match="different operation"):
-            await rpc.dispatch_rpc_request({**attempt, "args": {**args, "serviceTier": "flex"}})
+            await rpc.dispatch_rpc_request({**attempt, "args": {**attempt["args"], "serviceTier": "flex"}})
     assert sum(method == "turn/start" for method, _ in s.calls) == 1
     assert sum(method in {"thread/start", "thread/fork"} for method, _ in s.calls) == int(op != "send")
 
@@ -1617,3 +1626,212 @@ async def test_orphan_send_receipt_blocks_compound_rpc(codex_server, op, externa
     with pytest.raises(ConfigUsageError, match="R:send"):
         await rpc.dispatch_rpc_request(env)
     assert not s.calls and not parent.exists() and child.read_bytes() == before
+
+
+@pytest.mark.parametrize("fork", [False, True])
+@pytest.mark.parametrize("failure", ["rename", "move", "cancel"])
+async def test_checkpoint_precedes_index_and_native_writes(codex_server, monkeypatch, fork, failure):
+    s = codex_server
+    tid = FORKED if fork else CREATED
+    rt = s.tasks.runtime
+    receipt = rt.state / "receipts" / (key("R") + ".json")
+    create_record = organization.create_codex_record
+
+    def inspect_pending(*args, **kwargs):
+        pending = read_json(receipt)
+        assert pending["state"] == "pending" and pending["phase"] == "created"
+        assert pending["threadId"] == tid and pending["provider"] == "p"
+        assert organization.read_codex_record(rt.state, rt.home, tid) is None
+        if failure == "cancel":
+            raise asyncio.CancelledError
+        create_record(*args, **kwargs)
+
+    monkeypatch.setattr(organization, "create_codex_record", inspect_pending)
+    s.replies["thread/name/set"] = TransportError("lost") if failure == "rename" else {}
+    s.replies["threadSection/list"] = {"data": [{"name": "Work", "id": CREATED}]}
+    s.replies["thread/read"] = {"thread": dict(s.row, id=tid, ephemeral=False, section=None)}
+    s.replies["thread/section/move"] = TransportError("lost")
+    driver = CodexDriver(tasks=s.tasks)
+
+    async def submit(**extra):
+        opts = dict(request_id="R", title="job", message="hi", tags=["a", "a"], origin="external",
+                    actor="AGY", organization_config={"enabled": True, "nativeTitlePrefix": "[{sender}·{tag}] "},
+                    section="Work" if failure == "move" else "none")
+        opts.update(extra)
+        return await (driver.fork("t", **opts) if fork else driver.create(**opts))
+
+    if failure == "cancel":
+        with pytest.raises(asyncio.CancelledError):
+            await submit()
+        assert read_json(receipt)["state"] == "uncertain"
+        with pytest.raises(RuntimeFailure, match="uncertain"):
+            await submit()
+        assert not any(m in ("thread/name/set", "turn/start") for m, _ in s.calls)
+    else:
+        result = await submit()
+        assert result["created"] and result["accepted"] and result["threadId"] == tid
+        assert result["sectionMoveWarning"]["stage"] == failure
+        assert result["sectionMoveWarning"]["retryable"] is False
+        assert dict(s.calls)["thread/name/set"]["name"] == ("job" if fork else "[AGY·a] job")
+        assert (await submit())["reusedReceipt"]
+        with pytest.raises(RuntimeFailure, match="different operation"):
+            await submit(tags=["b"])
+        row = organization.read_codex_record(rt.state, rt.home, tid)
+        assert row["origin"] == "external" and row["tags"] == ["a"] and row["rawTitle"] == "job"
+        assert row["clientIds"] == ["R:send"] and type(row["lastSentAt"]) is int
+        assert sum(m == "turn/start" for m, _ in s.calls) == 1
+        assert sum(m == "thread/section/move" for m, _ in s.calls) == int(failure == "move")
+    assert read_json(receipt)["threadId"] == tid
+    assert sum(m in ("thread/start", "thread/fork") for m, _ in s.calls) == 1
+
+
+async def test_external_configuration_and_fork_isolation(codex_server):
+    s = codex_server
+    rt = s.tasks.runtime
+    rt.config_file = rt.state / "config.json"
+    atomic_json(rt.config_file, {"organization": {"enabled": True, "nativeTitlePrefix": "[{sender}·{tag}] "}})
+    s.replies["thread/name/set"] = {}
+    s.replies["threadSection/list"] = {"data": [dict(id=FORKED, name="Agent Tasks")]}
+    s.row.update(id=CREATED, ephemeral=False, section={"id": "existing"})
+    result = await run(parser().parse_args(["--external", "--sender", "AGY", "create",
+                                            "--title", "task", "--request-id", "ext"]))
+    assert result["sectionMoveWarning"]["code"] == "alreadyAssigned"
+    assert dict(s.calls)["thread/name/set"]["name"] == "[AGY] task"
+    assert "thread/section/move" not in dict(s.calls)
+    assert organization.read_codex_record(rt.state, rt.home, CREATED)["origin"] == "external"
+    s.calls.clear()
+    child = await CodexDriver(tasks=s.tasks).fork(CREATED, title="new", request_id="fork")
+    assert child["threadId"] == FORKED and dict(s.calls)["thread/name/set"]["name"] == "new"
+    assert "threadSection/list" not in dict(s.calls)
+    record = organization.read_codex_record(rt.state, rt.home, FORKED)
+    assert record["tags"] == [] and record["origin"] == "hmux"
+
+
+@pytest.mark.parametrize("bad", ["last", CREATED[:8], "my task", "../" + CREATED, None])
+async def test_rename_rejects_selectors_before_rpc(codex_server, bad):
+    with pytest.raises(ConfigUsageError, match="complete"):
+        await codex_server.tasks.rename(bad, "new")
+    assert not codex_server.calls
+    codex_server.tasks.resolve.assert_not_called()
+
+
+async def test_rename_exact_and_union_name_lookup(tmp_path):
+    rows = [dict(id=CREATED, name="[AGY] Job", modelProvider="p", status="idle"),
+            dict(id=FORKED, name="Other", modelProvider="p", status="idle")]
+
+    def reply(method, params):
+        if method == "thread/list":
+            return {"data": rows}
+        if method == "thread/loaded/list":
+            return {"data": []}
+        if method == "thread/read":
+            return {"thread": next(row for row in rows if row["id"] == params["threadId"])}
+        if method == "thread/name/set":
+            next(row for row in rows if row["id"] == params["threadId"])["name"] = params["name"]
+            return {}
+        assert method == "thread/archive"
+        return {}
+
+    ep = _QueryEndpoint(reply)
+    tasks = _query_tasks(tmp_path, ep)
+    args = tmp_path, tmp_path, CREATED
+    organization.create_codex_record(*args, origin="external", tags=["T"], raw_title="Job")
+    assert (await tasks.resolve(name="Job"))["id"] == CREATED
+    assert (await tasks.resolve(name="[AGY] Job"))["id"] == CREATED
+    assert select_name(await tasks.list(), "Job", exact_only=True)["id"] == CREATED
+    assert (await tasks.manage_thread("archive", name="Job"))["threadId"] == CREATED
+    rows[1]["name"] = "Job"
+    with pytest.raises(RuntimeFailure, match="exactly one"):
+        await tasks.resolve(name="Job")
+    with pytest.raises(ConfigUsageError, match="Ambiguous"):
+        await tasks.manage_thread("archive", name="Job")
+    with pytest.raises(RuntimeFailure, match="conflict"):
+        await tasks.rename(CREATED, "new", provider="wrong")
+    driver = CodexDriver(tasks=tasks)
+    for _ in range(2):
+        assert (await driver.rename(CREATED, "new", request_id="R"))["sessionId"] == CREATED
+    assert ep.requests("thread/name/set") == [dict(threadId=CREATED, name="new")]
+    assert (await tasks.resolve(name="new"))["id"] == CREATED
+    record = organization.read_codex_record(*args)
+    assert record["rawTitle"] == "new" and record["origin"] == "external" and record["tags"] == ["T"]
+    await tasks.rename(FORKED, "changed")
+    assert organization.read_codex_record(tmp_path, tmp_path, FORKED) is None
+
+
+@pytest.mark.parametrize("archived", [False, True])
+async def test_organization_before_limit_and_unknown_complement(tmp_path, archived, monkeypatch):
+    rows = _threads()[:302]
+    rows[200]["updatedAt"] = 999
+
+    def reply(method, params):
+        if method == "thread/loaded/list":
+            return {"data": []}
+        assert method == "thread/list" and params["archived"] is archived
+        ids = params.get("includedThreadIds")
+        if ids is not None:
+            assert len(ids) <= 100
+            return _catalog_page([r for r in rows if r["id"] in ids], params)
+        return _catalog_page(rows, params)
+
+    ep = _QueryEndpoint(reply)
+    tasks = _query_tasks(tmp_path, ep)
+    with monkeypatch.context() as patch:
+        patch.setattr(organization, "scan_codex_index", lambda *a: pytest.fail("unexpected scan"))
+        assert await tasks.list(archived=archived, limit=1) == rows[:1]
+    ep.calls.clear()
+    for i, row in enumerate(rows[:201]):
+        organization.create_codex_record(tmp_path, tmp_path, row["id"], origin="external",
+                                         tags=["t", "hit"] if i == 200 else ["t"])
+    driver = CodexDriver(tasks=tasks)
+    sessions = await driver.list_sessions(archived=archived, tags=["hit", "t"], origin="external", limit=1)
+    assert len(sessions) == 1 and sessions[0]["threadId"] == rows[200]["id"]
+    assert sessions[0]["tags"] == ["t", "hit"] and sessions[0]["origin"] == "external"
+    assert not {"clientIds", "manualTakeover", "lastSentAt", "rawTitle"}.intersection(sessions[0])
+    assert ep.requests("thread/list")[0]["includedThreadIds"] == [rows[200]["id"]]
+    ep.calls.clear()
+    assert await tasks.list(archived=archived, tags=["t"], limit=1) == [rows[200]]
+    assert [len(p["includedThreadIds"]) for p in ep.requests("thread/list")] == [100, 100, 1]
+    ep.calls.clear()
+    rows[200]["updatedAt"] = 435
+    assert await tasks.list(archived=archived, origin="unknown", limit=1) == [rows[201]]
+    assert len(ep.requests("thread/list")) == 3
+    assert not await tasks.list(archived=archived, origin="unknown", tags=["t"])
+
+
+@pytest.mark.parametrize("mode", ["start", "steer", "queue"])
+async def test_client_id_only_on_accepted_send(codex_server, mode):
+    s = codex_server
+    s.row["id"] = CREATED
+    args = s.tasks.runtime.state, s.tasks.runtime.home, CREATED
+    organization.create_codex_record(*args, origin="hmux")
+    method = "thread/queue/add" if mode == "queue" else "turn/" + mode
+    if mode == "steer":
+        s.row["turns"] = [{"id": "U", "status": "inProgress"}]
+    s.replies[method] = TransportError("lost")
+    with pytest.raises(TransportError):
+        await s.tasks.send(s.row, "hi", mode=mode, message_id="lost")
+    assert not organization.read_codex_record(*args)["clientIds"]
+    s.replies[method] = {"start": {"turn": {"id": "U"}}, "steer": {"turnId": "U"},
+                         "queue": {"queuedSubmission": {"id": "q", "clientUserMessageId": "sent",
+                                                        "input": [{"type": "text", "text": "hi"}]}}}[mode]
+    await s.tasks.send(s.row, "hi", mode=mode, message_id="sent")
+    assert organization.read_codex_record(*args)["clientIds"] == ["sent"]
+
+
+@pytest.mark.parametrize("override", [
+    {"id": "../wrong"}, {"id": CREATED}, {"ephemeral": True},
+    {"modelProvider": "other"}, {"forkedFromId": "unrelated"},
+])
+async def test_untrusted_fork_reply_never_indexes_or_renames(codex_server, override):
+    s = codex_server
+    rt = s.tasks.runtime
+    s.row["id"] = CREATED
+    s.replies["thread/fork"]["thread"].update(override)
+    driver = CodexDriver(tasks=s.tasks)
+    with pytest.raises(TransportError, match="Cannot verify"):
+        await driver.fork(CREATED, request_id="F", title="unsafe", section="Work")
+    with pytest.raises(RuntimeFailure, match="uncertain"):
+        await driver.fork(CREATED, request_id="F", title="unsafe", section="Work")
+    assert not organization.scan_codex_index(rt.state, rt.home)
+    assert sum(m == "thread/fork" for m, _ in s.calls) == 1
+    assert not {"thread/name/set", "threadSection/list"}.intersection(dict(s.calls))

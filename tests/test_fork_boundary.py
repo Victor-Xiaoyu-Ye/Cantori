@@ -189,3 +189,64 @@ def test_remote_blocked_fork_never_authorizes_retry(status):
                  blocked=True, retryable=True, reason="lost")
     result = fork.remote_result(reply, "F", "U", expected_source_id="T", first_turn_requested=True)
     assert result == dict(reply, retryable=False)
+
+
+@pytest.mark.parametrize("fault", ["read", "same", "lost", None])
+async def test_checkpoint_before_first_child_read(pair, fault):
+    child = pair[1]
+    child.meta.update(forkedFromId="parent")
+    if fault == "same":
+        child.reply["thread"]["id"] = "parent"
+    elif fault == "lost":
+        child.fail = "thread/fork"
+    elif fault == "read":
+        child.fail = "thread/read"
+    saved = []
+
+    def checkpoint(tid):
+        saved.append((tid, [m for m, _ in child.calls]))
+
+    result = await execute(pair, checkpoint=checkpoint)
+    assert saved == ([] if fault in ("lost", "same") else [("child", ["thread/fork"])])
+    assert result["blocked"] is bool(fault)
+
+
+async def test_last_turn_checkpoint_survives_child_disconnect(tmp_path):
+    from contextlib import asynccontextmanager
+
+    from harness_mux.organization import scan_codex_index
+    from harness_mux.state import key, read_json
+
+    parent = Native("01984de2-8f74-7c91-a3b2-5c5e937cf319", ["u3", "u2"])
+    child = Native("01984de2-8f74-7c91-a3b2-5c5e937cf320", ["u2"])
+    child.server_user_agent = "codex/0.178.0"
+    receipt = tmp_path / "receipts" / (key("F") + ".json")
+    request = child.request
+    observed = []
+
+    async def disconnect(method, params):
+        if method == "thread/read":
+            observed.append(read_json(receipt))
+            raise OSError("lost")
+        return await request(method, params)
+
+    child.request = disconnect
+
+    async def endpoint(provider, **kwargs):
+        @asynccontextmanager
+        async def rpc():
+            yield child if provider == child.name else parent
+
+        return SimpleNamespace(rpc=rpc, provider=provider)
+
+    tasks = Tasks(SimpleNamespace(state=tmp_path, home=tmp_path, endpoint=endpoint))
+    for _ in range(2):
+        result = await tasks.mutate("F", {"op": "fork"}, lambda: tasks.create(
+            source=parent.meta, provider=child.name, title="child", last_turn_id="u2"))
+        assert result["blocked"] and result["reason"] == "childHistoryUnconfirmed"
+    pending, = observed
+    assert pending["state"] == "pending" and pending["phase"] == "created"
+    assert pending["threadId"] == child.name and pending["provider"] == child.name
+    assert read_json(receipt)["threadId"] == child.name
+    assert [m for m, _ in child.calls] == ["thread/fork"]
+    assert not scan_codex_index(tmp_path, tmp_path)
