@@ -251,3 +251,33 @@ def test_config_refuses_retired_env_before_write(tmp_path, monkeypatch, capsys, 
     assert cli.main(argv) == 0 and path.is_file()
     warning = capsys.readouterr().err
     assert "HMUX_" + suffix in warning and "secret" not in warning
+
+
+def test_install_from_checkout_named_like_legacy_runtime(install_source, tmp_path):
+    source = tmp_path / "codex-provider-runtime"
+    installer.copy_source(install_source, source)
+    home = tmp_path / "codex"
+    result = subprocess.run([sys.executable, "-I", "-B", str(source / "scripts/install.py"),
+                             "--target", "codex", "--codex-home", str(home), "--skip-deps"],
+                            text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert (home / "tool-sources/harness-mux/src/harness_mux/cli.py").is_file()
+    legacy = tmp_path / "tool-sources" / source.name
+    legacy.parent.mkdir()
+    source.rename(legacy)
+    with pytest.raises(installer.InstallError, match="legacy source"):
+        installer.install(legacy, tmp_path / "other", None, target="codex", skip_deps=True)
+
+
+@pytest.mark.parametrize("extra", [{}, {"remoteCommand": "other"}])
+def test_install_config_migration_usage_error(install_source, tmp_path, extra):
+    cfg = tmp_path / "config.json"
+    cfg.write_text(json.dumps({"nodes": {"peer": {"target": "host", "remoteCpr": "old", **extra}}}))
+    home = tmp_path / "new"
+    result = subprocess.run([sys.executable, "-I", "-B", str(install_source / "scripts/install.py"),
+                             "--target", "codex", "--codex-home", str(home), "--skip-deps",
+                             "--state-dir", str(tmp_path / "state"), "--config-file", str(cfg)],
+                            text=True, capture_output=True)
+    assert result.returncode == 2, result.stderr
+    assert json.loads(result.stderr)["errorType"] == "ConfigUsageError"
+    assert "remoteCpr" in result.stderr and not home.exists()

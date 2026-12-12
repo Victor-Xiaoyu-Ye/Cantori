@@ -71,8 +71,10 @@ ORG_WRITES = {
 }
 MESSAGE_OPS = frozenset({"create", "resume", "send", "fork", "driver.create", "driver.send",
                          "driver.fork", "queue.update"})
-STRICT_WRITES = MESSAGE_OPS.union(ORG_WRITES)
-STRICT_LOGICAL_OPS = STRICT_WRITES | {"list", "driver.list"}
+FILTER_OPS = {"list", "driver.list", "snapshot.get", "history.search", "history.occurrences"}
+BATCH_OPS = {"cleanup", "unarchive.manifest"}
+STRICT_WRITES = MESSAGE_OPS.union(ORG_WRITES, BATCH_OPS)
+STRICT_LOGICAL_OPS = STRICT_WRITES | FILTER_OPS
 
 
 def organization_requirements(op, args):
@@ -106,9 +108,20 @@ def organization_requirements(op, args):
         args["tags"] = organization.normalize_tags(args["tags"])
         if not args["tags"]:
             raise ConfigUsageError("Expected at least one tag")
-    if op in {"list", "driver.list"}:
+    if op in BATCH_OPS:
+        allowed = {"apply", "tags"} if op == "cleanup" else {"manifest"}
+        if args.keys() - allowed - {"home", "stateDir", "busDir", "configFile", "binary", "appSocket"}:
+            raise ConfigUsageError(f"Unexpected {op} arguments")
+        if op == "cleanup":
+            if type(args.get("apply", False)) is not bool:
+                raise ConfigUsageError("cleanup apply must be a boolean")
+            return {ORGANIZATION, SECTIONS, "codexArchive"} if args.get("apply") else set()
+        if not codex_queue.nonempty(args.get("manifest")):
+            raise ConfigUsageError("Expected a cleanup manifest path")
+        return {ORGANIZATION, SECTIONS, "codexUnarchive"}
+    if op in FILTER_OPS:
         if {"section", "organization"} & args.keys():
-            raise ConfigUsageError("Unexpected list options")
+            raise ConfigUsageError(f"Unexpected {op} options")
         if "origin" in args and args["origin"] not in organization.VALID_ORIGINS:
             raise ConfigUsageError("Invalid organization origin")
         return {FILTERS} if {"tags", "origin"} & args.keys() else set()
@@ -504,6 +517,13 @@ class SshTransport:
             external=external,
             exit_on_stdin_eof=False,
         )
+        if op == "cleanup" and args.get("apply", False) is False:
+            from . import observe
+            try:
+                return await asyncio.wait_for(observe._exchange(self.spec, envelope), timeout)
+            except observe.Unsupported as error:
+                raise ConfigUsageError(f"Read-only cleanup unavailable: {error}") from error
+
         wire = (json.dumps(envelope, ensure_ascii=True, separators=(",", ":")) + "\n").encode("utf-8")
 
         async def exchange(proc):
@@ -1092,7 +1112,10 @@ async def dispatch_rpc_request(
     if "messagePrefix" in args:
         validate_override(args["messagePrefix"], envelope.get("external"), args.get("message"))
         expected.add(ORGANIZATION)
-    if required.intersection({ORGANIZATION, SECTIONS, FILTERS}) != expected:
+    if op in BATCH_OPS or op in FILTER_OPS:
+        if required != expected:
+            raise ConfigUsageError(f"Missing or mismatched v1.strict requirements for {op}")
+    elif required.intersection({ORGANIZATION, SECTIONS, FILTERS}) != expected:
         raise ConfigUsageError("Missing or mismatched v1.strict organization requirements")
     if expected and op in STRICT_WRITES and not codex_queue.nonempty(envelope.get("requestId")):
         raise ConfigUsageError(f"{op} requires requestId")
@@ -1101,7 +1124,7 @@ async def dispatch_rpc_request(
         raise ConfigUsageError("Unexpected v1.strict requirements")
     if op in STRICT_LOGICAL_OPS and type(envelope.get("external", False)) is not bool:
         raise ConfigUsageError("external must be a boolean")
-    if op in STRICT_WRITES and envelope.get("external"):
+    if op in STRICT_WRITES and envelope.get("external") and (op != "cleanup" or args.get("apply")):
         if not codex_queue.nonempty(envelope.get("sender")):
             raise ConfigUsageError("External writes require --as or --sender attribution")
         if envelope.get("originNode") is not None and not codex_queue.nonempty(envelope["originNode"]):
@@ -1126,6 +1149,9 @@ async def dispatch_rpc_request(
                 or (conflicts - {target_key}).intersection(args)
                 or args.get("mode", "followup") != "followup" or args.get("ephemeral")):
             raise ConfigUsageError("Expected one local persistent Codex fork source")
+    if op in BATCH_OPS:
+        from . import cleanup
+        return await cleanup.handle_rpc(op, args, request_id=envelope.get("requestId"))
     if op in {"history.search", "history.occurrences"}:
         from . import history_search
         return await history_search.handle_rpc(op, args, cancel_event=cancel_event)

@@ -10,7 +10,7 @@ import stat
 
 from . import codex_queue, observe, organization, sections
 from .codex_queue import nonempty
-from .config import ConfigUsageError
+from .config import ConfigUsageError, resolve_state_dir
 from .organization import is_thread_id
 from .runtime import RuntimeFailure
 from .state import atomic_json, locked, read_json
@@ -352,8 +352,12 @@ def _report(path, manifest, *, request_id=None, unknown=None, **fields):
     if unknown:
         result.update(status="delivery_unknown", threadId=unknown["threadId"], retryable=False,
                       recoveryHint="Check the thread in both catalogs and reconcile this manifest before retrying.")
-    elif any(e["state"] == "failed" for e in manifest["entries"]):
-        result["status"] = "failed"
+    else:
+        status = batch_status(result)
+        if status == "incomplete":
+            result["partial"] = True
+        elif status == "failed":
+            result["status"] = status
     return result
 
 
@@ -483,10 +487,11 @@ async def unarchive_from_manifest(resolved, manifest_path, *, app_socket=None, r
         entries = manifest["entries"]
         pending = [e for e in entries if e["state"] in ("archived", "restoring")]
         if not pending:
-            if not any(e["state"] == "restored" for e in entries):
-                raise ConfigUsageError("No confirmed archived entries in cleanup manifest")
-            return _report(path, manifest, request_id=request_id)
-        warnings = []
+            result = _report(path, manifest, request_id=request_id)
+            if result.get("status") == "delivery_unknown" or any(e["state"] == "restored" for e in entries):
+                return result
+            raise ConfigUsageError("No confirmed archived entries in cleanup manifest")
+        warnings, rejected = [], []
         async with observe.open_existing(resolved, app_socket=app_socket, warnings=warnings) as pairs:
             if not pairs:
                 raise RuntimeFailure("No reachable Codex endpoint for unarchive")
@@ -525,7 +530,45 @@ async def unarchive_from_manifest(resolved, manifest_path, *, app_socket=None, r
                 except RpcError:
                     entry.update(state="archived")
                     atomic_json(path, manifest)
-                    raise
+                    rejected.append(tid)
                 except (TransportError, OSError):
                     return _report(path, manifest, request_id=request_id, unknown=entry)
-        return _report(path, manifest, request_id=request_id, warnings=warnings)
+        return _report(path, manifest, request_id=request_id, warnings=warnings, unarchiveRejected=rejected)
+
+
+async def handle_rpc(op, args, *, request_id):
+    resolved = resolve_state_dir(home=args.get("home"), state_dir=args.get("stateDir"),
+                                 bus_dir=args.get("busDir"), config_path=args.get("configFile"), inspect_config=True)
+    socket = args.get("appSocket")
+    if op == "unarchive.manifest":
+        return await unarchive_from_manifest(resolved, args["manifest"], request_id=request_id, app_socket=socket)
+    if args.get("apply"):
+        return await apply_cleanup(resolved, batch_request_id=request_id, tags=args.get("tags"), app_socket=socket)
+    return await preview_cleanup(resolved, tags=args.get("tags"), app_socket=socket)
+
+
+def batch_status(result):
+    states = {entry["state"] for entry in result.get("entries", [])}
+    status = result.get("status")
+    if status in ("unknown", "delivery_unknown") or states & {"unknown", "delivery_unknown", "attempting", "restoring"}:
+        return "delivery_unknown"
+    rejected = result.get("unarchiveRejected")
+    if (result.get("partial") or status in ("partial", "incomplete") or states & {"skipped", "planned"}
+            or ("failed" in states and len(states) > 1) or (rejected and "restored" in states)):
+        return "incomplete"
+    if status == "failed" or "failed" in states or rejected:
+        return "failed"
+    return "completed"
+
+
+def format_text(result):
+    if result["dryRun"]:
+        rows = result["candidates"]
+        lines = [f"Cleanup preview ({len(rows)} candidates)"]
+        lines.extend(f"{r['threadId']}  {r['provider']}  {r['title']}" for r in rows)
+    else:
+        lines = [f"Batch {result['batchRequestId']}", f"Manifest {result['manifest']}"]
+        lines.extend(f"{e['threadId']}  {e['state']}  {e.get('reason', '')}".rstrip() for e in result["entries"])
+    lines.extend(f"Skipped {reason}  {count}" for reason, count in result.get("skippedByReason", {}).items())
+    lines.extend(f"Warning  {warning}" for warning in result.get("warnings", []))
+    return "\n".join("".join(c if c.isprintable() else " " for c in line) for line in lines)

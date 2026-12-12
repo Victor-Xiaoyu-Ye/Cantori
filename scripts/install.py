@@ -308,15 +308,17 @@ def install(
     accept_breaking=False,
 ):
     source = Path(source).expanduser().resolve()
-    if source.name == "codex-provider-runtime":
+    legacy_tree = source.name == "codex-provider-runtime" and source.parent.name == "tool-sources"
+    legacy_package = (source / "src/codex_provider_runtime").is_dir()
+    if legacy_tree or (legacy_package and not (source / "src/harness_mux").is_dir()):
         raise InstallError(f"Unsupported legacy source: {source}. {LEGACY_INSTALL_HINT}")
     resolved_state_dir = None
     if state_dir is not None:
         try:
             resolved_state_dir = validate_state_dir(state_dir)
-            load_user_config(config_file)
-        except (ConfigError, ConfigUsageError) as error:
+        except ConfigUsageError as error:
             raise InstallError(str(error)) from error
+        load_user_config(config_file)
     selected = []
     homes = {"codex": codex_home, "claude": claude_home, "pi": pi_home, "dsh": dsh_home}
     targets = {"both": ("codex", "claude"), "all": ("codex", "claude", "gemini", "pi", "dsh")}
@@ -442,6 +444,9 @@ def main(argv=None):
         retry = [sys.executable, str(Path(__file__).resolve()), *original, "--accept-breaking"]
         command = subprocess.list2cmdline(retry) if os.name == "nt" else shlex.join(retry)
         print(json.dumps({"error": f"{error} Retry: {command}", "errorType": type(error).__name__}), file=sys.stderr)
+        return 2
+    except ConfigUsageError as error:
+        print(json.dumps({"error": str(error), "errorType": type(error).__name__}), file=sys.stderr)
         return 2
     except (InstallError, ConfigError, OSError, ValueError) as error:
         print(json.dumps({"error": str(error), "errorType": type(error).__name__}), file=sys.stderr)

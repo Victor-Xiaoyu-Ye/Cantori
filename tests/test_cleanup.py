@@ -2,15 +2,17 @@ import asyncio
 from contextlib import asynccontextmanager
 from copy import deepcopy
 import hashlib
+import io
 import json
 import os
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
 
-from harness_mux import cleanup, observe, organization, sections
+from harness_mux import cleanup, cli, observe, organization, rpc, sections
 from harness_mux.cli import status_code
 from harness_mux.config import ConfigUsageError
 from harness_mux.rpc import _recovery_fields
@@ -313,8 +315,9 @@ async def test_lost_ack_stops_and_reconciles_only_existing_batch(server, lost):
     assert fields["manifest"] == path and fields["requestId"] == fields["batchRequestId"] == "batch"
     assert fields["retryable"] is False and fields["recoveryHint"]
     assert [e["state"] for e in read_json(Path(path))["entries"]] == ["unknown", "planned"]
-    with pytest.raises(ConfigUsageError):
-        await s.undo(path)
+    undo = await s.undo(path)
+    assert status_code(undo) == 7 and undo["manifest"] == path and undo["requestId"] == "restore"
+    assert "thread/unarchive" not in s.calls
     s.hook = None
     s.add(3)
     assert status_code(await s.apply()) == 7
@@ -499,3 +502,194 @@ async def test_replay_after_disconnect_keeps_recovery_fields(server, monkeypatch
     replay = await server.apply()
     assert status_code(replay) == 7 and replay["manifest"] == result["manifest"]
     assert replay["requestId"] == replay["batchRequestId"] == "batch"
+
+
+@pytest.fixture
+def batch_cli(server, monkeypatch, tmp_path):
+    for name, path in (("CODEX_HOME", server.home), ("HMUX_STATE_DIR", server.state),
+                       ("HMUX_BUS_DIR", tmp_path / "bus"), ("HMUX_CONFIG_FILE", tmp_path / "config.json")):
+        monkeypatch.setenv(name, str(path))
+    monkeypatch.setenv("HMUX_NODE", "local")
+    monkeypatch.setenv("HMUX_NODE_ID", "there")
+    registry = rpc.NodeRegistry(local_node_id="here", local_bus=None, shared_bus=False,
+                                nodes={"lab": rpc.NodeSpec("lab", target="lab")})
+    monkeypatch.setattr(rpc.NodeRegistry, "load", lambda **kw: registry)
+    for module in (cli, rpc):
+        monkeypatch.setattr(module, "Runtime", lambda *a, **kw: pytest.fail("constructed Runtime"))
+    return server
+
+
+def test_cli_cleanup_preview_apply_and_restore(batch_cli, capsys):
+    s = batch_cli
+    tid = s.add(1)
+    s.add(2, tags=["a"])
+    args = ["cleanup", "--tag", "b", "--tag", "a"]
+    assert cli.main(args) == 0
+    preview = json.loads(capsys.readouterr().out)
+    assert preview["dryRun"] and [row["threadId"] for row in preview["candidates"]] == [tid]
+    assert cli.main([*args, "--format", "text"]) == 0
+    assert tid in capsys.readouterr().out and not s.writes
+    assert not (s.state / "organization/cleanup").exists()
+    assert cli.main([*args, "--apply", "--request-id", "batch"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert not report["dryRun"] and report["batchRequestId"] == "batch"
+    assert cli.main(["unarchive", "--manifest", report["manifest"], "--request-id", "undo"]) == 0
+    assert json.loads(capsys.readouterr().out)["requestId"] == "undo"
+    assert s.writes == [("thread/archive", tid), ("thread/unarchive", tid)]
+
+
+def test_batch_target_exclusions(batch_cli):
+    undo = ["unarchive", "--manifest", "/target/manifest"]
+    for target in ("--thread", "--name", "--session"):
+        with pytest.raises(SystemExit) as error:
+            cli.parser().parse_args([*undo, target, "T"])
+        assert error.value.code == 2
+    for args in (["--node", "all", "cleanup"], ["--node", "all", *undo],
+                 [*undo, "--provider", "p"], [*undo, "--harness", "pi"], ["cleanup", "--tag", "!"]):
+        assert cli.main(args) == 2
+    assert not batch_cli.calls
+
+
+def test_remote_preview_read_only_exchange(batch_cli, monkeypatch, capsys):
+    tid = batch_cli.add(1)
+
+    async def exchange(spec, envelope):
+        assert spec.name == "lab" and envelope["op"] == "cleanup"
+        assert envelope["args"] == {"apply": False, "tags": ["a"]}
+        return await rpc.dispatch_rpc_request(envelope)
+
+    monkeypatch.setattr(observe, "_exchange", exchange)
+    assert cli.main(["--node", "lab", "cleanup", "--tag", "a"]) == 0
+    assert json.loads(capsys.readouterr().out)["candidates"][0]["threadId"] == tid
+    assert not batch_cli.writes
+
+
+@pytest.mark.parametrize("restore", [False, True])
+def test_remote_batch_unknown_through_stdio(batch_cli, monkeypatch, capsys, restore):
+    s = batch_cli
+    s.add(1)
+    node = ["--node", "lab"]
+    args = ["cleanup", "--apply", "--request-id", "batch"]
+    if restore:
+        assert cli.main(args) == 0
+        path = json.loads(capsys.readouterr().out)["manifest"]
+        args = ["unarchive", "--manifest", path, "--request-id", "undo"]
+
+    def lose_ack(method, tid):
+        if method in ("thread/archive", "thread/unarchive"):
+            raise TransportError("lost")
+
+    s.hook = lose_ack
+    caps = rpc.ping_capabilities()
+    cap = "codexUnarchive" if restore else "codexArchive"
+    calls = []
+
+    async def call(self, op, params, **kw):
+        calls.append(op)
+        if op == "ping":
+            return {"capabilities": caps}
+        assert op == "v1.strict" and kw["mutating"]
+        assert params["requires"] == sorted([cap, rpc.ORGANIZATION, rpc.SECTIONS])
+        assert params["op"] == ("unarchive.manifest" if restore else "cleanup")
+        assert params["args"] == ({"manifest": path} if restore else {"apply": True})
+        env = self._build_envelope(op, params, request_id=kw["request_id"])
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(json.dumps(env).encode() + b"\n")))
+        assert await rpc.run_rpc_stdio() == 7
+        return self._parse_response(capsys.readouterr().out.encode(), b"", 7, mutating=True,
+                                    request_id=kw["request_id"])
+
+    monkeypatch.setattr(rpc.SshTransport, "call", call)
+    for feature in (cap, rpc.ORGANIZATION, rpc.SECTIONS):
+        caps[feature] = False
+        assert cli.main(node + args) == 2
+        assert calls.pop() == "ping" and not calls
+        caps[feature] = True
+    capsys.readouterr()
+    assert cli.main(node + args) == 7
+    result = json.loads(capsys.readouterr().err)
+    assert calls == ["ping", "v1.strict"]
+    assert result["requestId"] == ("undo" if restore else "batch")
+    assert result["batchRequestId"] == "batch" and result["recoveryHint"]
+    assert result["status"] == "delivery_unknown" and Path(result["manifest"]).is_file()
+
+
+@pytest.mark.parametrize("restore", [False, True])
+@pytest.mark.parametrize("outcome,code", [("failed", 3), ("partial", 4), ("unknown", 7)])
+def test_batch_exit_priority(batch_cli, capsys, restore, outcome, code):
+    s = batch_cli
+    first = s.add(1)
+    s.add(2)
+    args = ["cleanup", "--apply"]
+    if restore:
+        assert cli.main(args) == 0
+        args = ["unarchive", "--manifest", json.loads(capsys.readouterr().out)["manifest"]]
+
+    def reject(method, tid):
+        if method in ("thread/archive", "thread/unarchive"):
+            if tid == first or outcome == "failed":
+                raise RpcError(method, {"code": -1})
+            if outcome == "unknown":
+                raise TransportError("lost")
+
+    s.hook = reject
+    assert cli.main(args) == code
+
+
+@pytest.mark.parametrize("op,params", [
+    ("cleanup", {"apply": True}), ("unarchive.manifest", {"manifest": "/target/path"}),
+    ("snapshot.get", {"tags": ["a"]}), ("history.search", {"origin": "external"}),
+    ("history.occurrences", {"tags": ["a"]}),
+])
+async def test_receiver_rejects_missing_or_wrong_requirements(batch_cli, op, params):
+    bare = dict(protoVersion=1, requestId="id", op=op, args=params)
+    strict = dict(bare, op="v1.strict", args=dict(op=op, args=params, requires=[rpc.ORGANIZATION]))
+    for env in (bare, strict):
+        with pytest.raises(ConfigUsageError, match="v1.strict"):
+            await rpc.dispatch_rpc_request(env)
+    assert not batch_cli.calls
+
+
+def test_remote_manifest_is_an_opaque_target_path(batch_cli, monkeypatch):
+    path = r"C:\remote home\cleanup\only-on-target.json"
+    calls = []
+
+    async def call(self, op, params, **kwargs):
+        calls.append(op)
+        if op == "ping":
+            return {"capabilities": rpc.ping_capabilities()}
+        assert params["op"] == "unarchive.manifest" and params["args"] == {"manifest": path}
+        assert kwargs["mutating"] and kwargs["request_id"]
+        return dict(manifest=path, batchRequestId="batch", requestId=kwargs["request_id"], entries=[])
+
+    monkeypatch.setattr(rpc.SshTransport, "call", call)
+    assert cli.main(["--node", "lab", "unarchive", "--manifest", path]) == 0
+    assert calls == ["ping", "v1.strict"] and not batch_cli.calls
+
+
+async def test_invalid_batch_write_never_reaches_catalog(batch_cli):
+    for op, params in (("cleanup", {"apply": True}), ("unarchive.manifest", {"manifest": "remote"})):
+        features = rpc.organization_requirements(op, params)
+        wire, args = rpc.strict_request(op, params, features)
+        with pytest.raises(ConfigUsageError, match="requestId"):
+            await rpc.dispatch_rpc_request(dict(protoVersion=1, op=wire, args=args))
+    for params in ({"apply": 1}, {"apply": "false"}, {"harness": "pi"}):
+        with pytest.raises(ConfigUsageError):
+            await rpc.dispatch_rpc_request(dict(protoVersion=1, op="cleanup", args=params))
+    assert not batch_cli.calls
+
+
+@pytest.mark.parametrize("args,known", [
+    (["cleanup", "--apply"], {"batchRequestId": "R"}),
+    (["unarchive", "--manifest", "/remote/plan"], {"manifest": "/remote/plan"}),
+])
+def test_batch_disconnect_retains_known_identity(batch_cli, monkeypatch, capsys, args, known):
+    async def call(self, op, params, **kwargs):
+        if op == "ping":
+            return {"capabilities": rpc.ping_capabilities()}
+        raise rpc.DeliveryUnknownError("disconnected", node="lab", request_id="R")
+
+    monkeypatch.setattr(rpc.SshTransport, "call", call)
+    assert cli.main(["--node", "lab", *args, "--request-id", "R"]) == 7
+    result = json.loads(capsys.readouterr().err)
+    assert known.items() <= result.items() and result["requestId"] == "R"
+    assert result["recoveryHint"] and not result["retryable"]

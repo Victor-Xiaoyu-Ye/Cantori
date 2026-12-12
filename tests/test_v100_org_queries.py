@@ -258,3 +258,50 @@ async def test_filtered_remote_strict_or_unsupported(monkeypatch, cap):
             await request
         assert [c["op"] for c in calls] == ["ping", "ping"]
         assert not result["items"] and result["partial"] and result["warnings"]["lab"] == ["unsupported"]
+
+
+@pytest.mark.parametrize("argv,op", [
+    (["snapshot"], "snapshot.get"), (["ui"], "snapshot.get"),
+    (["search", "topic"], "history.search"),
+    (["search", "topic", "--occurrences", sid(1)], "history.occurrences"),
+])
+def test_filtered_cli_through_remote_receiver(paths, monkeypatch, capsys, argv, op):
+    from harness_mux import cli, rpc
+
+    mark(paths, 1)
+    catalog = Catalog([thread(1), thread(2)])
+    monkeypatch.setattr(observe, "open_existing", catalog.open)
+    monkeypatch.setenv("HMUX_NODE_ID", "there")
+    spec = NodeSpec("lab", codex_home=paths["home"], state_dir=paths["stateDir"],
+                    bus_dir=paths["busDir"], config_file=paths["configFile"])
+    registry = NodeRegistry(local_node_id="here", local_bus=None, shared_bus=False, nodes={"lab": spec})
+    monkeypatch.setattr(NodeRegistry, "load", lambda **kw: registry)
+    caps = rpc.ping_capabilities()
+    calls = []
+
+    async def exchange(spec, envelope):
+        calls.append(envelope)
+        if envelope["op"] == "ping":
+            return dict(node="there", capabilities=caps)
+        return await rpc.dispatch_rpc_request(envelope)
+
+    monkeypatch.setattr(observe, "_exchange", exchange)
+    base = ["--node", "lab", *argv, "--harness", "codex"]
+    filters = ["--tag", "A", "--tag", "B", "--origin", "external"]
+    assert cli.main(base + filters) == 0
+    output = capsys.readouterr().out
+    if argv[0] != "ui":
+        assert sid(1) in output and sid(2) not in output
+    ping, request = calls
+    assert ping["op"] == "ping" and request["op"] == "v1.strict"
+    payload = request["args"]
+    assert payload["op"] == op and payload["requires"] == ["sessionOrgFiltersV1"]
+    assert payload["args"]["tags"] == ["A", "B"] and payload["args"]["origin"] == "external"
+    calls.clear()
+    del caps["sessionOrgFiltersV1"]
+    assert cli.main(base + filters) == (4 if argv[0] == "search" else 2)
+    assert [c["op"] for c in calls] == ["ping"]
+    calls.clear()
+    assert cli.main(base) == 0
+    assert [c["op"] for c in calls] == ["ping", op]
+    assert not {"origin", "tags"}.intersection(calls[-1]["args"])

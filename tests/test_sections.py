@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -71,25 +72,25 @@ async def test_verify_created_section(tmp_path, created):
 @pytest.mark.parametrize("changes", [dict(section={"id": PIN}), dict(section=CUSTOM), dict(section={}),
                                      dict(ephemeral=True), dict(ephemeral=0), dict(modelProvider="other"),
                                      dict(id="wrong"), None])
-async def test_move_only_verified_unassigned_threads(changes):
+async def test_move_only_verified_unassigned_threads(changes, tmp_path):
     row = dict(ROW, **(changes or {}))
     if changes is None:
         del row["section"]
     conn = SimpleNamespace(request=AsyncMock(return_value={"thread": row}))
     with pytest.raises(RuntimeFailure):
-        await sections.move_thread_to_section(conn, "t", SID, expected_provider="p")
+        await sections.move_thread_to_section(conn, "t", SID, lock_dir=tmp_path, expected_provider="p")
     assert conn.request.await_count == 1
     for target in (PIN, None, ""):
         with pytest.raises(ConfigUsageError):
-            await sections.move_thread_to_section(conn, "t", target)
+            await sections.move_thread_to_section(conn, "t", target, lock_dir=tmp_path)
     assert conn.request.await_count == 1
 
 
 @pytest.mark.parametrize("reply,section", [({}, CUSTOM), ({}, None), ({"ok": True}, CUSTOM)])
-async def test_move_and_verify(reply, section):
+async def test_move_and_verify(reply, section, tmp_path):
     conn = SimpleNamespace(request=AsyncMock(side_effect=[
         dict(thread=ROW), reply, dict(thread=dict(ROW, section=section))]))
-    move = sections.move_thread_to_section(conn, "t", SID, expected_provider="p")
+    move = sections.move_thread_to_section(conn, "t", SID, lock_dir=tmp_path, expected_provider="p")
     params = dict(threadId="t", sectionId=SID)
     if reply or not section:
         with pytest.raises(RuntimeFailure):
@@ -106,3 +107,48 @@ async def test_lost_move_reply_is_warning_only_on_create(tmp_path):
     result = await sections.organize_created_thread(conn, "t", "Agent Tasks", provider="p", lock_dir=tmp_path)
     assert result == {"sectionMoveWarning": {"stage": "move", "code": "TransportError", "retryable": False}}
     assert conn.request.await_count == 3
+
+
+@pytest.mark.parametrize("automatic", [False, True])
+async def test_concurrent_moves_cannot_replace_assignment(tmp_path, automatic):
+    row = dict(ROW)
+    calls = []
+    moving, resolved, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def request(method, params):
+        if method == "threadSection/list":
+            if moving.is_set():
+                resolved.set()
+            return {"data": [CUSTOM, dict(id=OTHER, name="Other")]}
+        calls.append(method)
+        if method == "thread/read":
+            return {"thread": dict(row)}
+        assert method == "thread/section/move"
+        moving.set()
+        await release.wait()
+        row["section"] = {"id": params["sectionId"]}
+        return {}
+
+    conn = SimpleNamespace(request=request)
+
+    @asynccontextmanager
+    async def connection(_):
+        yield None, conn
+
+    tasks = SimpleNamespace(runtime=SimpleNamespace(run=tmp_path), connection=connection,
+                            resolve=AsyncMock(return_value=row), mutate=lambda rid, desc, run: run())
+
+    def move(target):
+        return sections.mutate_section(tasks, "section.move", dict(thread="t", section=target), target)
+
+    first = asyncio.create_task(sections.organize_created_thread(
+        conn, "t", CUSTOM["name"], provider="p", lock_dir=tmp_path) if automatic else move(CUSTOM["name"]))
+    await asyncio.wait_for(moving.wait(), 2)
+    second = asyncio.create_task(move("Other"))
+    await asyncio.wait_for(resolved.wait(), 2)
+    release.set()
+    winner, loser = await asyncio.gather(first, second, return_exceptions=True)
+    assert winner["sectionId"] == SID
+    assert isinstance(loser, sections.SectionError) and loser.code == "alreadyAssigned"
+    assert calls == ["thread/read", "thread/section/move", "thread/read", "thread/read"]
+    assert row["section"] == {"id": SID}

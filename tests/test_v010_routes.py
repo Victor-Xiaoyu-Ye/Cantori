@@ -39,7 +39,9 @@ def strict(op, args, *keys):
 async def test_bad_strict_envelopes_fail_before_runtime_or_receipt(monkeypatch, patch):
     assert rpc.STRICT_LOGICAL_OPS == {"create", "send", "resume", "fork", "driver.create", "driver.send",
                                       "driver.fork", "queue.update", "rename", "driver.rename",
-                                      "section.create", "section.move", "list", "driver.list"}
+                                      "section.create", "section.move", "list", "driver.list",
+                                      "snapshot.get", "history.search", "history.occurrences",
+                                      "cleanup", "unarchive.manifest"}
     monkeypatch.setattr(rpc, "Runtime", lambda *_a, **_k: pytest.fail("started runtime"))
     monkeypatch.setattr(rpc, "resolve_state_dir", lambda **_k: pytest.fail("read config"))
     envelope = strict("driver.create", {"harness": "acp"}, "acpResumeV1")

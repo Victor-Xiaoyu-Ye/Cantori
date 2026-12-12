@@ -6,7 +6,7 @@ from pathlib import Path
 from .config import ConfigUsageError
 from .organization import is_thread_id
 from .runtime import RuntimeFailure
-from .state import locked
+from .state import key, locked
 from .transport import RpcError, TransportError
 
 
@@ -92,7 +92,11 @@ async def resolve_or_create_section(conn, target, *, allow_create=False, lock_di
         return created
 
 
-async def move_thread_to_section(conn, thread_id, section_id, *, expected_provider=None):
+def section_lock_dir(runtime):
+    return getattr(runtime, "run", None) or runtime.state / "locks"
+
+
+async def move_thread_to_section(conn, thread_id, section_id, *, lock_dir, expected_provider=None):
     if not is_thread_id(section_id) or section_id == PINNED_SECTION_ID:
         raise ConfigUsageError("Expected a custom section UUID. Pinned is not allowed.")
 
@@ -105,16 +109,17 @@ async def move_thread_to_section(conn, thread_id, section_id, *, expected_provid
             raise SectionError("providerMismatch", "Codex thread provider mismatch")
         return row
 
-    before = await read()
-    if "section" not in before or before["section"] is not None:
-        raise SectionError("alreadyAssigned", "Cannot move a Pinned, assigned or unverified thread")
-    params = {"threadId": thread_id, "sectionId": section_id}
-    if await conn.request("thread/section/move", params) != {}:
-        raise SectionError("invalidMoveReply", "Unexpected thread/section/move response. Check the thread.")
-    section = (await read()).get("section")
-    if not isinstance(section, dict) or section.get("id") != section_id:
-        raise SectionError("moveUnconfirmed", "Cannot confirm the new Codex thread section")
-    return params
+    async with locked(Path(lock_dir) / f"thread-section-{key(thread_id)}.lock", timeout=5):
+        before = await read()
+        if "section" not in before or before["section"] is not None:
+            raise SectionError("alreadyAssigned", "Cannot move a Pinned, assigned or unverified thread")
+        params = {"threadId": thread_id, "sectionId": section_id}
+        if await conn.request("thread/section/move", params) != {}:
+            raise SectionError("invalidMoveReply", "Unexpected thread/section/move response. Check the thread.")
+        section = (await read()).get("section")
+        if not isinstance(section, dict) or section.get("id") != section_id:
+            raise SectionError("moveUnconfirmed", "Cannot confirm the new Codex thread section")
+        return params
 
 
 async def organize_created_thread(conn, thread_id, target, *, provider, lock_dir):
@@ -122,7 +127,7 @@ async def organize_created_thread(conn, thread_id, target, *, provider, lock_dir
     try:
         section = await resolve_or_create_section(conn, target, allow_create=True, lock_dir=lock_dir)
         stage = "move"
-        await move_thread_to_section(conn, thread_id, section["id"], expected_provider=provider)
+        await move_thread_to_section(conn, thread_id, section["id"], lock_dir=lock_dir, expected_provider=provider)
         return {"sectionId": section["id"]}
     except (ConfigUsageError, RuntimeFailure, RpcError, TransportError, OSError) as error:
         return {"sectionMoveWarning": {"stage": stage, "code": getattr(error, "code", type(error).__name__),
@@ -144,7 +149,7 @@ async def mutate_section(tasks, op, params, request_id):
             endpoint = await tasks.runtime.endpoint()
             async with endpoint.rpc() as conn:
                 section = await resolve_or_create_section(
-                    conn, params["name"], allow_create=True, lock_dir=tasks.runtime.run)
+                    conn, params["name"], allow_create=True, lock_dir=section_lock_dir(tasks.runtime))
                 return {"section": section}
         thread = params["thread"]
         row = await tasks.resolve(thread=thread)
@@ -152,6 +157,8 @@ async def mutate_section(tasks, op, params, request_id):
             raise ConfigUsageError("Cannot confirm exact Codex thread ID")
         async with tasks.connection(row) as (_, conn):
             section = await resolve_or_create_section(conn, params["section"])
-            return await move_thread_to_section(conn, thread, section["id"], expected_provider=row["modelProvider"])
+            return await move_thread_to_section(
+                conn, thread, section["id"], lock_dir=section_lock_dir(tasks.runtime),
+                expected_provider=row["modelProvider"])
 
     return await tasks.mutate(request_id, {"op": op, **params}, operation)

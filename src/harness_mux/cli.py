@@ -12,7 +12,7 @@ from pathlib import Path
 import sys
 import uuid
 
-from . import __version__, codex_queue, delivery, fork_boundary, handoff, history_search, organization, queue_cli, sections, ui
+from . import __version__, cleanup, codex_queue, delivery, fork_boundary, handoff, history_search, organization, queue_cli, sections, ui
 from .attribution import Attribution, add_parser as add_prefix_argument, fingerprint_fields, validate_override
 from .config import (
     ConfigError,
@@ -146,11 +146,13 @@ def parser():
     handoff.add_parser(commands)
     history_search.add_parser(commands)
 
-    def target(q):
+    def target(q, *, manifest=False):
         group = q.add_mutually_exclusive_group(required=True)
         group.add_argument("--thread")
         group.add_argument("--session")
         group.add_argument("--name")
+        if manifest:
+            group.add_argument("--manifest", metavar="PATH", help="Restore a cleanup manifest on the target node")
         q.add_argument("--provider")
         q.add_argument("--harness", help="Target Layer 1 harness (codex [default], claude, pi, agy, dsh, acp)")
 
@@ -224,12 +226,17 @@ def parser():
     q.add_argument("--provider")
     q.add_argument("--node", dest="models_node")
     q.add_argument("--format", choices=["json", "text"], default="json")
+    q = commands.add_parser("cleanup", help="Preview eligible Codex threads or archive them with --apply")
+    tags(q)
+    q.add_argument("--apply", action="store_true")
+    mutation(q)
+    q.add_argument("--format", choices=["json", "text"], default="json")
     for name in THREAD_OPERATIONS:
         description = ("Request compaction of one idle, loaded Codex thread. May incur model charges. "
                        "Success confirms acceptance only, completion is unknown." if name == "compact"
                        else f"{name.capitalize()} one Codex thread.")
         q = commands.add_parser(name, help=description, description=description)
-        target(q)
+        target(q, manifest=name == "unarchive")
         mutation(q)
     for name in ["create", "fork"]:
         guidance = ("Without a message, Codex only creates a branch. Claude and Pi automatically send "
@@ -597,6 +604,9 @@ def parser():
 def status_code(result):
     if not isinstance(result, dict):
         return 0
+    status = result.get("status")
+    if "batchRequestId" in result or ("dryRun" in result and "candidates" in result):
+        status = cleanup.batch_status(result)
     return {
         "deregister_pending": 1,
         "cleanup_pending": 1,
@@ -607,7 +617,7 @@ def status_code(result):
         "timeout": 5,
         "waitingForInput": 6,
         "delivery_unknown": 7,
-    }.get(result.get("status"), 0)
+    }.get(status, 0)
 
 
 def _install_meta():
@@ -712,6 +722,8 @@ def _render_output(args, result) -> str:
         return json.dumps(result, ensure_ascii=True, indent=2)
     if fmt == "quiet":
         return extract_quiet_text(result, last=getattr(args, "last", False))
+    if args.command == "cleanup":
+        return cleanup.format_text(result)
     if args.command == "models":
         return format_models_text(result, endpoint_default=args.provider is None)
     if args.command == "list":
@@ -1327,6 +1339,42 @@ def _validate_target_options(args, harness, actor):
         validate_native_command(command, thread=args.thread if args.thread is not None else args.session,
                                 name=args.name, provider=args.provider, request_id=args.request_id,
                                 actor=actor, external=args.external)
+
+
+async def _run_batch(args, registry, node_arg, sender):
+    if args.command == "cleanup":
+        op, params = "cleanup", {"apply": args.apply}
+        if hasattr(args, "tags"):
+            params["tags"] = args.tags
+    else:
+        if args.provider is not None or normalize_harness_name(args.harness) not in (None, "codex"):
+            raise UsageFailure("--manifest requires Codex and cannot be combined with --provider")
+        op, params = "unarchive.manifest", {"manifest": args.manifest}
+    required = organization_requirements(op, params)
+    if args.request_id is not None and not codex_queue.nonempty(args.request_id):
+        raise UsageFailure("--request-id must not be empty")
+    write = op == "unarchive.manifest" or args.apply
+    request_id = args.request_id or (str(uuid.uuid4()) if write else None)
+    spec = registry.resolve_layer1(node_arg) if registry else None
+    if spec is None:
+        params.update(home=args.home, stateDir=args.state_dir, busDir=args.bus_dir,
+                      configFile=args.config_file, appSocket=args.app_socket)
+        return await cleanup.handle_rpc(op, params, request_id=request_id)
+
+    transport = SshTransport(spec)
+    if required:
+        ping = await transport.call("ping", {}, origin_node=registry.local_node_id, timeout=30.0)
+        require_remote_features(ping, spec.name, required)
+    wire_op, payload = strict_request(op, params, required)
+    try:
+        return await transport.call(wire_op, payload, request_id=request_id, mutating=write,
+                                    sender=registry.qualify_sender(sender), origin_node=registry.local_node_id,
+                                    external=args.external)
+    except DeliveryUnknownError:
+        # No reply arrived. Only the execution node knows the other half of the batch identity.
+        known = {"batchRequestId": request_id} if op == "cleanup" else {"manifest": args.manifest}
+        return dict(status="delivery_unknown", requestId=request_id, node=spec.name, retryable=False,
+                    recoveryHint="Check the cleanup manifest on the target node before retrying.", **known)
 
 
 async def _dispatch_remote_command(args, registry: NodeRegistry, spec, *, actor: str | None, explicit_actor: str | None, body: str | None, request_id: str) -> dict:
@@ -2073,14 +2121,18 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
         return await history_search.run(args, node_arg=_resolve_node_arg(args))
     if command in {"snapshot", "ui"}:
         return await ui.run(args, node_arg=_resolve_node_arg(args))
+    batch = command == "cleanup" or (command == "unarchive" and args.manifest is not None)
     mutating = (
         command in {"create", "fork", "resume", "send", "reply", "interrupt", "rename"} or command in THREAD_OPERATIONS
+        or (command == "cleanup" and args.apply)
         or (command == "section" and args.section_command != "list")
         or (command == "server" and args.server_command != "status")
         or (command == "inbox" and args.inbox_command == "push")
         or (command == "mail" and args.mail_command in {"send", "ack"})
     )
     if args.external and mutating and not explicit_actor:
+        if batch:
+            raise UsageFailure("External writes require --as or --sender attribution")
         if hasattr(args, "message_prefix"):
             raise UsageFailure("--message-prefix requires --external with --as or --sender")
         raise RuntimeFailure("External writes require --as or --sender attribution")
@@ -2125,6 +2177,9 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
             bus_only=command in {"inbox", "mail", "commit"} or (command == "gc" and args.bus_only)
             or (command == "wait" and not args.thread and not args.name and not (getattr(args, "session", []) or [])),
         )
+
+    if batch:
+        return await _run_batch(args, registry, node_arg, explicit_actor if args.external else actor)
 
     # Parse `<node>:<harness>:<id>` / `<harness>:<id>` / `<node>:<id>` on ordinary single-session commands too.
     if single_session_has_colon and registry is not None:

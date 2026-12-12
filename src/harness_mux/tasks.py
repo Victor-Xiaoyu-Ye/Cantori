@@ -797,7 +797,7 @@ class Tasks:
                         return dict(boundary, **details, status="incomplete", partial=True, blocked=True, reason=reason)
             if section and section != "none":
                 move = await sections.organize_created_thread(
-                    c, tid, section, provider=provider, lock_dir=getattr(self.runtime, "run", None))
+                    c, tid, section, provider=provider, lock_dir=sections.section_lock_dir(self.runtime))
                 if "sectionMoveWarning" in details and "sectionMoveWarning" in move:
                     details["renameWarning"] = details.pop("sectionMoveWarning")
                 details.update(move)
