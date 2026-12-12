@@ -9,7 +9,7 @@
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/version-0.10.0-blue?style=flat-square" alt="Version 0.10.0" />
+  <img src="https://img.shields.io/badge/version-1.0.0-blue?style=flat-square" alt="Version 1.0.0" />
   <img src="https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square" alt="Python 3.11+" />
   <img src="https://img.shields.io/badge/harnesses-Codex%20%7C%20Claude%20%7C%20Gemini%20%7C%20DSH%20%7C%20Pi%20%7C%20ACP-0f766e?style=flat-square" alt="Codex, Claude, Gemini, DSH, Pi, ACP" />
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-1f2937?style=flat-square" alt="Linux, macOS, Windows" />
@@ -32,12 +32,11 @@
 
 ---
 
-## v0.10.0 新功能
+## v1.0.0 新功能
 
-- 用 [`snapshot`、`ui` 和 JSONL 事件流](docs/zh-CN/snapshot-ui.md)只读查看多节点会话。[搜索历史](docs/zh-CN/history-search.md)后，可以在指定的已完成回合分叉 Codex 线程。
-- [管理 Codex 队列](docs/zh-CN/codex-queue.md)，按请求 ID 核验投递，或只为一轮指定服务档位。退出码 `7` 表示投递结果未知，请先核对回执。
-- [ACP v1](docs/zh-CN/acp-v1.md) 按适配器能力恢复会话、调整选项，展示生效的权限策略，并支持按名称选择 MCP 配置。
-- [在本地准备和核验交接单](docs/zh-CN/handoff.md)。通过 `mail` 或 `inbox` 发送交接单，另行提供引用文件。
+- [按标签和来源整理会话](docs/zh-CN/session-organization.md)。六种 Harness 均支持 `rename`。在 `ui` 中按 `r` 切换来源、`t` 编辑标签。
+- Codex 可将新外部任务自动归入 `Agent Tasks`。先用 `hmux cleanup` 预览，归档后可用 `unarchive --manifest` 撤销。
+- `--external` 默认原样发送正文，显式身份单独记录。需要可见署名时加 `--message-prefix minimal`。
 
 ## 核心能力
 
@@ -132,9 +131,9 @@ hmux read --thread <WORK_THREAD> --last --format quiet
 
 ## 安装
 
-### 方式一：GitHub Release 便携包（推荐，内置全部 Skill 与依赖）
+### 方式一：GitHub Release 便携包（推荐，含全部 Skill，安装时拉取依赖）
 
-从 [GitHub Releases](https://github.com/xukp20/harness-mux/releases) 下载 `harness-mux-v0.10.0-bundle.tar.gz`（或 `.zip`），解压后执行：
+从 [GitHub Releases](https://github.com/xukp20/harness-mux/releases) 下载 `harness-mux-v1.0.0-bundle.tar.gz`（或 `.zip`），解压后执行：
 
 ```bash
 python scripts/install.py --target all --external-home ~/.gemini/config
@@ -143,7 +142,7 @@ python scripts/install.py --target all --external-home ~/.gemini/config
 ### 方式二：仅安装 CLI Wheel
 
 ```bash
-python -m pip install harness_mux-0.10.0-py3-none-any.whl
+python -m pip install harness_mux-1.0.0-py3-none-any.whl
 hmux doctor
 ```
 
@@ -156,7 +155,7 @@ hmux upgrade --from-file ./bundle.tar.gz    # 内网/离线主机从本地包升
 hmux --node mac-local upgrade --format text # 本机校验后经 SSH 推送升级远端已登记节点
 ```
 
-> **从 `codex-provider-runtime`（`cpr`）升级？** 既有 `~/.codex/provider-runtime` 数据原地自动沿用，`cpr` 命令与 `CPR_*` 环境变量在 `v0.x` 全程兼容。Codex 原生子代理模板已拆至 [xukp20/codex-delegation](https://github.com/xukp20/codex-delegation)。详情见 [docs/zh-CN/usage.md](docs/zh-CN/usage.md)。
+> **从 0.x 升级请先安装 0.10.3。** 排空在途写入，按[迁移指南](docs/zh-CN/session-organization.md#升级与降级)更新旧命令和配置，再执行 `hmux upgrade --version 1.0.0 --accept-breaking`。直接用 pip 安装 wheel 会绕过护栏。
 
 ---
 
@@ -164,6 +163,7 @@ hmux --node mac-local upgrade --format text # 本机校验后经 SSH 推送升�
 
 | 专题文档 | 核心内容 |
 | --- | --- |
+| [会话组织与外部归属](docs/zh-CN/session-organization.md) | 标签、来源、标题、正文前缀、Codex 分区与可撤销归档 |
 | [多 Harness 驱动指南](docs/zh-CN/drivers.md) | Layer 1 `--harness codex\|claude\|pi\|agy\|dsh\|acp`、ACP 协议配置与红线、能力矩阵、`watch` 与 `wait`、`schemaFallback` |
 | [Codex 第 1 层线程参考](docs/zh-CN/codex-threads.md) | Codex `doctor`、`server`、`create/fork/resume`、`send --mode`、`--reply-to`、`defaultProviderMode`、`--external` 署名 |
 | [离线邮箱指南](docs/zh-CN/mail.md) | Layer 2 零打扰拉取式 `hmux mail`（`send/check/list/read/ack`）、`--scope`、`--broadcast`、`--notify-inbox`、64 KiB 护栏 |
@@ -171,7 +171,7 @@ hmux --node mac-local upgrade --format text # 本机校验后经 SSH 推送升�
 | [消息总线与 4-Skill 总览](docs/zh-CN/messaging.md) | Layer 2 总览、Mail vs Inbox 对比、4 个正交 Skill 分工（`agent-mailbox`、`hmux-sessions`、`codex-provider-external`、`codex-provider-tasks`） |
 | [多节点与三端异构指南](docs/zh-CN/multi-node.md) | 零守护进程 SSH JSON-RPC、四层实体模型（`node`/`provider`/`harness`/`session`）、可选共享 `busDir` |
 | [按需反向 SSH 隧道指南](docs/zh-CN/tunnel.md) | `hmux tunnel setup / up / down / status / list`、回环核验、桥接临时注册、用户级 `tunnel autostart` |
-| [运维、配置、清理与升级](docs/zh-CN/ops-and-config.md) | 持久化 `config`、`cpr` 兼容迁移、`hmux gc`、显式 `hmux upgrade`、独立 `codex-delegation` |
+| [运维、配置、清理与升级](docs/zh-CN/ops-and-config.md) | 持久化 `config`、1.0 迁移、`hmux gc`、显式 `hmux upgrade`、独立 `codex-delegation` |
 | [CLI 使用索引](docs/zh-CN/usage.md) | 全局选项速查与各单主题参考卡片直达入口 |
 | [架构与安全边界](docs/zh-CN/architecture.md) | 目录布局、Codex 多 Provider 隔离、门铃机制与安全红线 |
 | [Windows 平台指南](docs/zh-CN/windows.md) | Codex Desktop `stdio://` 共存、Win32 ACL 私有目录、PowerShell / OpenSSH 排查 |

@@ -57,6 +57,8 @@ hmux node doctor cpu05
 hmux node list --format text
 ```
 
+在远端安装 `hmux`。可用 `--remote-command` 或 `nodes.NAME.remoteCommand` 指定启动命令，SSH 不会回退到旧命令。
+
 ### 可选：共享文件系统总线（仅限 CephFS / NFSv4）
 
 保持 `stateDir` 位于**节点本地**，仅将 `busDir` 指向共享挂载点：
@@ -84,7 +86,7 @@ hmux node doctor cpu05 --bus
 hmux node inventory --node all --format text
 hmux --node all list --harness codex --limit 10 --format text
 
-# 驱动远端 Codex 线程（同样强制 --external 与 --as 署名）
+# 驱动远端 Codex 线程（外部写入用 --external 与 --as 署名）
 hmux --node cpu05 --external --as gemini list
 hmux --node cpu05 --external --as gemini send --thread THREAD_ID \
   --message "运行基准测试" --request-id req-cpu05-1
@@ -116,6 +118,10 @@ hmux wait --inbox lead --thread cpu05:THREAD_ID --inbox cpu05:coord \
 | `archive` | `codexArchive` |
 | `unarchive` | `codexUnarchive` |
 | `compact` | `codexCompact` |
+
+### v1.0.0
+
+协议 1 新增 `sessionOrganizationV1`（标签、改名、正文前缀覆盖）、`codexSectionsV1`（分区）和 `sessionOrgFiltersV1`（查询）。[会话组织选项](session-organization.md)要求对端支持。1.0 调用 0.10.x 时会拒绝不支持的 `--tag`、`--section`、`--origin` 或 `--message-prefix`。普通外部派单仍可发送，并提示旧版会加正文前缀。1.0 执行端接收兼容的旧请求时仍使用自身配置。退出 `7` 时保留返回的 `batchRequestId` 和 `manifest`，在原节点核实。
 
 ### v0.10.0
 

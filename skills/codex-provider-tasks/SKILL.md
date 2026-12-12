@@ -3,7 +3,7 @@ name: codex-provider-tasks
 description: Let Codex manage local or remote Codex threads when explicit provider routing, per-task model/effort/context-window overrides, or operations missing from built-in App tools are required. Do NOT use for ordinary default-provider tasks, peer mail/inbox (use `agent-mailbox`), or non-Codex/ACP CLI sessions (use `hmux-sessions`).
 ---
 
-Invoke `hmux` from the owning wheel environment or `PATH`; for tool-sources installs, resolve this skill dir (following symlinks/junctions) and run `python <skill_dir>/../../scripts/run.py`.
+Invoke `hmux` from the wheel environment. For tool-sources, resolve skill links and run `python <skill_dir>/../../scripts/run.py`.
 
 ## Guardrails
 
@@ -30,6 +30,7 @@ hmux fork --thread SOURCE_ID --provider TARGET_PROVIDER --title "Branch" --reque
 | Condition | Reference |
 | --- | --- |
 | `queue` edits, `queue check` (7=unknown), `--service-tier-for-turn` | [codex-queue.md](../../docs/codex-queue.md) |
+| `rename`, `cleanup` | [Organization](../../docs/session-organization.md) |
 | `search`, `fork --last-turn` | [history-search.md](../../docs/history-search.md) |
 | `snapshot`, `ui`, `--events` | [snapshot-ui.md](../../docs/snapshot-ui.md) |
 | Modes, lifecycle, settings, replies | [codex-threads.md](../../docs/codex-threads.md) |

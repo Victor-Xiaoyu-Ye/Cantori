@@ -3,7 +3,7 @@ name: agent-mailbox
 description: Symmetric peer messaging between Codex, Claude Code, Gemini/AGY, Pi, DeepSeek/DSH, and scripts via offline pull-only `mail` and receiver-armed `inbox` doorbells (`wait --inbox`). Do NOT use for Codex App Server threads (use the installed `codex-provider-*` skill) or launching non-Codex/ACP CLI sessions (use `hmux-sessions`).
 ---
 
-Invoke `hmux` (alias `cpr`) from the owning wheel environment or `PATH`; for tool-sources installs, resolve this skill dir (following symlinks/junctions) and run `python <skill_dir>/../../scripts/run.py`.
+Invoke `hmux` from the wheel environment. For tool-sources, resolve skill links and run `python <skill_dir>/../../scripts/run.py`.
 
 ## Choose the Right Primitive
 

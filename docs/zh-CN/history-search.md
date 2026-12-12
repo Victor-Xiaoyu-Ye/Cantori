@@ -4,8 +4,10 @@
 
 用 `search` 查找候选会话。`find` 和按名称唯一解析的行为保持不变。执行后续操作前，请明确选择节点、harness 和完整 ID。
 
+可按[创建来源与标签](session-organization.md)在各节点截断前筛选，重复传 `--tag` 时须全匹配。分叉的来源与标签独立记录。
+
 ```bash
-hmux --node all search "断线" --harness all --scope title --limit 20
+hmux --node all search "断线" --harness all --scope title --limit 20 --origin external --tag api
 hmux --node lab-a search "断线" --scope text --provider review
 hmux --node lab-a search "断线" --occurrences T
 ```
@@ -31,7 +33,7 @@ hmux --node lab-a search "断线" --occurrences T
 即使结果为空，也要查看 `partial`、`warnings`、`coverageByNode` 和 `nextCursorByNode`。结果数量按节点限制。每次查询中每个来源预算为 32 页或 32 次请求，以及 4 MiB 序列化数据。默认时限为 10 秒。`--limit` 接受 1–100，`--timeout` 接受不超过 120 的正数秒。跨节点按更新时间排序仅供参考。
 
 ```bash
-hmux --node lab-a search "断线" --harness all --scope title --limit 20 --cursor TOKEN
+hmux --node lab-a search "断线" --harness all --scope title --limit 20 --origin external --tag api --cursor TOKEN
 ```
 
 续页时只选一个节点，保持检索词、过滤条件和数量上限一致。会话顺序变化可能导致保留事件位置失效。覆盖不完整且没有可用续页时，请重新检索。成功但无命中时退出码为零，所有来源都失败时返回非零。

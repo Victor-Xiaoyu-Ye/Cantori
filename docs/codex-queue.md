@@ -12,9 +12,9 @@ hmux --node lab-a queue list --thread T --limit 20
 hmux --node lab-a queue check --thread T --request-id R
 ```
 
-Use the full thread ID on one node. Add `--provider` to assert ownership. For external writes provide `--external --as NAME` or an explicit `--sender`. The receiving node adds attribution once. The global node flag goes before the command.
+Use a full thread ID on one node. Add `--provider` to assert ownership. External writes require global `--external --as NAME` or `--external --sender NAME`. The body stays unchanged by default. Both `send` and `queue update` accept an [external message prefix](session-organization.md).
 
-Only `send --mode queue` enqueues. It can resume a cold thread and an idle thread can consume the message immediately. Followup still starts or steers. Queue mode excludes wait, reply-to, model, effort and both service tier options. An explicit consumer can anchor a send. Listing and checking never anchor, resume or start a turn.
+Use `send --mode queue` or attach a first message with `--mode queue` on Codex `create`, `fork` or `resume`. Omit `--last-turn`. It can resume a cold thread and an idle thread can consume the message immediately. Followup still starts or steers. Queue mode excludes wait, reply-to, model, effort and both service tier options. An explicit consumer can anchor a send. Listing and checking never anchor, resume or start a turn.
 
 Keep **R**, the send request ID. The first message attached to a composite operation uses its request ID plus `:send`. Native acceptance gives a separate **Q**, the queued submission ID for edits. An add acknowledgement records acceptance at that instant. A later list establishes current membership. A disconnect can leave a pending or uncertain receipt even if Codex ran the message. Check R on the same target and state directory. Never resend automatically.
 

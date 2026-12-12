@@ -4,6 +4,27 @@
 
 Release history for [Harness Mux](https://github.com/xukp20/harness-mux), formerly `codex-provider-runtime`.
 
+## [1.0.0] - 2026-12-12
+
+**Direct pip upgrades from 0.8–0.10.2 wheels bypass the installer guard. Upgrade to 0.10.3 first.**
+
+### Breaking Changes
+
+- Use `hmux` and the `harness_mux` Python package. Removed `cpr`, `codex_provider_runtime`, `CPR_*` fallback, implicit legacy config reads, `--remote-cpr` and SSH retries with the old command. Conflicting legacy source trees or skill links stop installation with migration guidance.
+- `--external` still requires explicit identity but now preserves the message body by default. Opt into `--message-prefix minimal` or a template. New external receipts bind the raw request, identity, explicit prefix and reply destination. Retrying an unversioned external receipt exits `2`.
+
+### Session organization and recovery
+
+- Tag, track origin and rename by full ID across six harnesses. `list`, `snapshot`, `ui` and `search` filter before limiting results. The UI adds `r` and `t`. Claude, Pi and title-capable ACP adapters can receive native titles.
+- Codex adds `section list/create/move` with automatic placement off by default. Creation records the thread ID before naming or moving it. `cleanup` previews by default and skips manual takeovers, Pinned threads and uncertain subtrees. Undo `--apply` archives with `unarchive --manifest`.
+- Queue the first Codex message on `create`, `fork` or `resume`. Remote requests negotiate new capabilities and reject unsupported options on older peers. Uncertain deliveries retain available batch recovery details.
+
+### 0.10.3 → 1.0.0
+
+1. Run `hmux upgrade --version 1.0.0 --check` on each node. [Migrate launchers, environment and config](docs/session-organization.md#upgrade-and-rollback). A redundant equal `remoteCpr` warns on read and disappears on the next config write.
+2. Drain writes, resolve pending receipts, then run `hmux upgrade --version 1.0.0 --accept-breaking`. Local and remote upgrades require confirmation even with `--force`. Mail, cursors, receipts, sessions and the install lock keep their paths.
+3. Before downgrading, drain writes again and verify outcomes. 0.10.x ignores the separate Codex organization index. External receipts cannot reliably replay across major versions.
+
 ## [0.10.3] - 2026-12-12
 
 - Local and remote major upgrades now require `--accept-breaking`, even with `--force`. Run `hmux upgrade --check` or `--dry-run` locally to review legacy configuration, `CPR_*` variable names, `cpr` launchers and pending external receipts before upgrading.

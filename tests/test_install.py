@@ -61,6 +61,17 @@ def test_config_and_installer_serialize_updates_with_node_add(tmp_path, monkeypa
     }
 
 
+def test_install_public_modules(tmp_path):
+    installer.copy_source(ROOT, tmp_path)
+    modules = {path.relative_to(tmp_path) for path in (tmp_path / 'src').rglob('*.py')}
+    assert modules == {path.relative_to(ROOT) for path in (ROOT / 'src/harness_mux').rglob('*.py')}
+    assert {Path('src/harness_mux') / name for name in (
+        'attribution.py', 'organization.py', 'sections.py', 'cleanup.py',
+    )} <= modules
+    assert Path('src/harness_mux/compat.py') not in modules
+    assert not (tmp_path / 'src/codex_provider_runtime').exists()
+
+
 class InstallTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix='hmux-install-fixture-')
@@ -115,7 +126,7 @@ class InstallTests(unittest.TestCase):
             docs = [
                 'acp-v1.md', 'architecture.md', 'codex-queue.md', 'codex-threads.md', 'drivers.md',
                 'handoff.md', 'harnesses', 'history-search.md', 'inbox-wait.md', 'mail.md', 'messaging.md',
-                'multi-node.md', 'ops-and-config.md', 'snapshot-ui.md', 'tunnel.md', 'usage.md', 'windows.md',
+                'multi-node.md', 'ops-and-config.md', 'session-organization.md', 'snapshot-ui.md', 'tunnel.md', 'usage.md', 'windows.md',
             ]
             self.assertEqual(sorted(p.name for p in (destination / 'docs').iterdir()), docs + ['zh-CN'])
             self.assertEqual(sorted(p.name for p in (destination / 'docs/zh-CN').iterdir()), docs)

@@ -3,19 +3,18 @@ name: hmux-sessions
 description: Launch, follow up, wait on, or read-only `watch` non-Codex CLI and ACP coding-agent sessions (Claude Code, Pi, Gemini/AGY, DeepSeek/DSH, Cursor, OpenCode, Copilot, Qwen, Droid) locally or on remote SSH nodes, or list across all harnesses. Do NOT use for Codex App Server threads (use the installed `codex-provider-*` skill) or peer mail/inbox messaging (use `agent-mailbox`).
 ---
 
-Invoke `hmux` from the owning wheel environment or `PATH`; for tool-sources installs, resolve this skill dir (following symlinks/junctions) and run `python <skill_dir>/../../scripts/run.py`.
-
-> For Codex App Server threads use the installed `codex-provider-*` skill.
+Invoke `hmux` from the wheel environment. For tool-sources, resolve skill links and run `python <skill_dir>/../../scripts/run.py`.
 
 ## Guardrails
 
+- For new sessions, prefer a 10–20 character `--title` and a [`--tag`](../../docs/session-organization.md). External messages have no prefix by default.
 - Pass `--harness <claude|pi|agy|dsh|acp>` on `create`; for `--harness acp`, also pass `--agent <profile>` unless `drivers.acp.defaultAgent` is configured.
 - Plain `hmux create --harness ...` works without attribution; if global `--external` is passed, writes require explicit `--as <NAME>` or `--sender` (reads require neither).
 - Non-Codex drivers do **not** support Codex `--reply-to`; pass `--request-id` for idempotent retries and inspect `status`/`read` before re-sending.
 - `hmux watch` is strictly read-only (zero wait lease, never advances cursors, `Ctrl+C` never interrupts the turn); use `hmux wait` when waiting for completion.
 - Claude/Pi `fork` without a message requests a potentially billable first turn. Check ACP `completionWarning` for truncation even on exit 0.
 
-## Fast-Path Commands
+## Commands
 
 ```bash
 hmux create --harness claude --ephemeral --wait --format quiet --message "Summarize risks"
@@ -24,10 +23,10 @@ git diff | hmux send --session last --message-file - --message "Check edge cases
 hmux list --harness all --limit 10 --format text
 hmux wait --session <ID> --timeout 1800  # inspect worst/events even on exit 0
 hmux watch --session last --format text
-hmux --node mac-local create --harness pi --message "Run macOS tests" --wait
+hmux --node mac-local create --harness pi --title "macOS tests" --tag mac --message "Run macOS tests" --wait
 ```
 
-## Read ONLY When Needed
+## References
 
 | Condition | Reference |
 | --- | --- |

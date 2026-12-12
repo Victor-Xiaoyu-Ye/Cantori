@@ -21,8 +21,8 @@ hmux config unset --driver claude
 ```
 
 - **Config file**: `~/.config/hmux/config.json` (`$XDG_CONFIG_HOME/hmux/config.json` on POSIX, `%APPDATA%\hmux\config.json` on Windows). Override with `--config-file <FILE>` or `HMUX_CONFIG_FILE`.
-- **Legacy `cpr` fallback**: when the primary config is absent and no explicit config override is passed, `hmux` reads legacy `cpr/config.json` (`config show` reports `configFile`, `configSource`, and `legacyFallback`). The first edit migrates effective settings to the primary path; deleting the last key leaves `{}` so removed legacy settings stay deleted.
-- **Env precedence**: every `HMUX_*` variable takes precedence over its `CPR_*` alias (`v0.x` compatible).
+- If only the legacy config exists, follow the migration prompt to copy it to the primary path. Replace retired `CPR_*` settings with `HMUX_*`. A checked legacy variable alone exits `2`. When both are set, hmux warns and uses the new one.
+- Use `hmux config set organization.enabled true` on the execution node. See [all four dotted keys](session-organization.md#execution-node-settings) for placement, titles and optional external message prefixes.
 - **State directory**: `--state-dir` -> `HMUX_STATE_DIR` -> explicit `--home` (`<home>/provider-runtime`) -> configured `stateDir` -> default (`$XDG_STATE_HOME/harness-mux` or `~/.local/share/harness-mux` on POSIX; `%LOCALAPPDATA%\harness-mux` on Windows). An existing populated `$CODEX_HOME/provider-runtime` is reused automatically when it is the only populated default.
 - **Bus directory**: `--bus-dir` -> `HMUX_BUS_DIR` -> configured `busDir` (when neither `--home` nor `--state-dir` was passed) -> effective state directory. Setting a separate `busDir` allows sandboxed agents to write only to that directory for Layer 2 messaging.
 
@@ -52,6 +52,8 @@ hmux gc --max-age-days 14 --trim-inbox-days 7 --format text
 
 ## Explicit Upgrading (`hmux upgrade`)
 
+**From 0.x, first install 0.10.3 and [review the migration checklist](session-organization.md#upgrade-and-rollback).** Drain writes before upgrading or downgrading. Review each node with `--check`. Cross-major installs require `--accept-breaking`, including offline upgrades. Keep the matching wheel and `SHA256SUMS.txt` beside the bundle for dual installs. Supply dependencies locally when offline.
+
 `hmux` never runs silent background auto-updates. Trigger upgrades explicitly:
 
 ```bash
@@ -63,14 +65,14 @@ hmux upgrade --dry-run --format text
 
 # Download, verify SHA256SUMS.txt, and upgrade auto-detected tool-sources and/or wheel
 hmux upgrade --format text
-hmux upgrade --version v0.10.0 --format text
+hmux upgrade --version 1.0.0 --accept-breaking --format text
 
 # Offline / air-gapped upgrade from a locally transferred bundle or wheel
-hmux upgrade --from-file ./harness-mux-v0.10.0-bundle.tar.gz --format text
+hmux upgrade --from-file ./harness-mux-v1.0.0-bundle.tar.gz --format text
 
 # Check or push-upgrade a registered remote SSH node from this machine
 hmux --node mac-local upgrade --check --format text
-hmux --node win-y9000p upgrade --version v0.10.0 --format text
+hmux --node win-y9000p upgrade --version 1.0.0 --accept-breaking --format text
 ```
 
 - Upgrades preserve `.before-*` rollback copies created by `scripts/install.py` and never restart running `app-server` or reverse tunnel processes.

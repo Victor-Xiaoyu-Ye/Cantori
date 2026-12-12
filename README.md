@@ -9,7 +9,7 @@
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/version-0.10.0-blue?style=flat-square" alt="Version 0.10.0" />
+  <img src="https://img.shields.io/badge/version-1.0.0-blue?style=flat-square" alt="Version 1.0.0" />
   <img src="https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square" alt="Python 3.11+" />
   <img src="https://img.shields.io/badge/harnesses-Codex%20%7C%20Claude%20%7C%20Gemini%20%7C%20DSH%20%7C%20Pi%20%7C%20ACP-0f766e?style=flat-square" alt="Codex, Claude, Gemini, DSH, Pi, ACP" />
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-1f2937?style=flat-square" alt="Linux, macOS, Windows" />
@@ -32,12 +32,11 @@
 
 ---
 
-## New in v0.10.0
+## New in v1.0.0
 
-- Inspect sessions across nodes with [`snapshot`, `ui` and JSONL events](docs/snapshot-ui.md). [Search history](docs/history-search.md) and fork a Codex thread through an exact completed turn.
-- [Manage the Codex queue](docs/codex-queue.md), check delivery by request ID and override the service tier for one turn. Exit `7` means delivery is unknown. Check the receipt before acting.
-- [ACP v1](docs/acp-v1.md) negotiates session recovery and settings, reports the effective permission policy and accepts named MCP profiles.
-- [Prepare and verify handoffs locally](docs/handoff.md). Send the document via `mail` or `inbox` and provide referenced files separately.
+- [Organize sessions by tag and origin](docs/session-organization.md). Rename sessions across all six harnesses. In `ui` press `r` to cycle origins and `t` to edit tags.
+- Opt into automatic Codex placement in `Agent Tasks`. Preview with `hmux cleanup` and undo a batch archive with `unarchive --manifest`.
+- `--external` records identity separately and leaves messages unchanged by default. Use `--message-prefix minimal` for a visible sender.
 
 ## What It Does
 
@@ -132,9 +131,9 @@ Codex rejects `--permission-mode` with exit `2`. Tasks use full access with no a
 
 ## Install
 
-### Option 1: Portable Release Bundle (Recommended, Includes Skills & Dependencies)
+### Option 1: Portable Release Bundle (Recommended, Installs Skills and Dependencies)
 
-Download `harness-mux-v0.10.0-bundle.tar.gz` (or `.zip`) from [GitHub Releases](https://github.com/xukp20/harness-mux/releases), extract it, and run:
+Download `harness-mux-v1.0.0-bundle.tar.gz` (or `.zip`) from [GitHub Releases](https://github.com/xukp20/harness-mux/releases), extract it, and run:
 
 ```bash
 python scripts/install.py --target all --external-home ~/.gemini/config
@@ -143,7 +142,7 @@ python scripts/install.py --target all --external-home ~/.gemini/config
 ### Option 2: CLI Wheel Only
 
 ```bash
-python -m pip install harness_mux-0.10.0-py3-none-any.whl
+python -m pip install harness_mux-1.0.0-py3-none-any.whl
 hmux doctor
 ```
 
@@ -156,7 +155,7 @@ hmux upgrade --from-file ./bundle.tar.gz    # Offline upgrade for air-gapped hos
 hmux --node mac-local upgrade --format text # Push verified bundle over SSH to a registered node
 ```
 
-> **Upgrading from `codex-provider-runtime` (`cpr`)?** Existing `~/.codex/provider-runtime` data is reused automatically in place, and `cpr` / `CPR_*` aliases remain compatible throughout `v0.x`. Native Codex subagent prompts live in [xukp20/codex-delegation](https://github.com/xukp20/codex-delegation). See [docs/usage.md](docs/usage.md) for details.
+> **Upgrading from 0.x? Install 0.10.3 first.** Drain pending writes and [migrate launchers and settings](docs/session-organization.md#upgrade-and-rollback) before running `hmux upgrade --version 1.0.0 --accept-breaking`. Direct pip wheel installs bypass the guard.
 
 ---
 
@@ -164,6 +163,7 @@ hmux --node mac-local upgrade --format text # Push verified bundle over SSH to a
 
 | Guide | What It Covers |
 | --- | --- |
+| [Session organization](docs/session-organization.md) | Tags, origins, titles, message prefixes, Codex sections and reversible archives |
 | [Multi-Harness Drivers](docs/drivers.md) | Layer 1 `--harness codex\|claude\|pi\|agy\|dsh\|acp`, ACP profiles & invariants, capability matrix, `watch` vs `wait`, `schemaFallback` |
 | [Codex Layer 1 Threads](docs/codex-threads.md) | Codex `doctor`, `server`, `create/fork/resume`, `send --mode`, `--reply-to`, `defaultProviderMode`, `--external` attribution |
 | [Offline Mail](docs/mail.md) | Layer 2 pull-only `hmux mail` (`send/check/list/read/ack`), `--scope`, `--broadcast`, `--notify-inbox`, 64 KiB cap |
@@ -171,7 +171,7 @@ hmux --node mac-local upgrade --format text # Push verified bundle over SSH to a
 | [Messaging & 4-Skill Overview](docs/messaging.md) | Layer 2 overview, Mail vs Inbox comparison, 4 orthogonal skills (`agent-mailbox`, `hmux-sessions`, `codex-provider-external`, `codex-provider-tasks`) |
 | [Multi-Node & Cross-OS](docs/multi-node.md) | Zero-daemon SSH JSON-RPC, 4-layer model (`node` / `provider` / `harness` / `session`), optional shared `busDir` |
 | [Reverse SSH Tunnels](docs/tunnel.md) | `hmux tunnel setup / up / down / status / list`, bridge loopback checks, ephemeral registration, user-level `tunnel autostart` |
-| [Ops, Config, GC & Upgrade](docs/ops-and-config.md) | Persistent `config`, `cpr` migration, `hmux gc`, explicit `hmux upgrade`, standalone `codex-delegation` |
+| [Ops, Config, GC & Upgrade](docs/ops-and-config.md) | Persistent `config`, 1.0 migration, `hmux gc`, explicit `hmux upgrade`, standalone `codex-delegation` |
 | [CLI Topic Index](docs/usage.md) | Global flags summary and quick links to all focused task references |
 | [Architecture & Safety](docs/architecture.md) | Storage layout, multi-provider Codex isolation, doorbell internals, safety boundaries |
 | [Windows Platform Guide](docs/windows.md) | Codex Desktop `stdio://` coexistence, Win32 ACL socket security, PowerShell / OpenSSH tips |

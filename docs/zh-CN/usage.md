@@ -2,7 +2,7 @@
 
 [English](../usage.md) | **简体中文**
 
-使用已安装的 `hmux` 命令（`cpr` 在 `v0.x` 中继续兼容）。全局选项放在子命令之前：
+使用已安装的 `hmux` 命令。全局选项放在子命令之前：
 
 ```text
 hmux [-V|--version] [--config-file PATH] [--home PATH] [--state-dir PATH] [--bus-dir PATH] [--node NAME] [--binary PATH] [--app-socket PATH] [--external] [--as NAME | --sender NAME] COMMAND
@@ -10,17 +10,18 @@ hmux [-V|--version] [--config-file PATH] [--home PATH] [--state-dir PATH] [--bus
 
 可设置 `HMUX_NODE=<节点名>` 作为默认远端节点（`--node local` 强制回到本机；`config` / `tunnel` / `node` / `harness` / `gc` 等本机命令忽略 `HMUX_NODE`）。默认输出 JSON（常用命令支持 `--format text|quiet`）；写入请带 `--request-id` 并先读后试。
 
-## v0.10.0 命令速查
+## v1.0.0 命令速查
 
 | `hmux` 子命令 | 专题 |
 | --- | --- |
+| `create --tag T`、`list --origin external`、`rename`、`section`、`cleanup`、`unarchive --manifest PATH` | [会话组织与正文前缀](session-organization.md) |
 | `snapshot`、`ui`、`snapshot --events --format jsonl` | [只读观察](snapshot-ui.md) |
 | `search TERM`、`search TERM --occurrences T`、`fork --thread T --last-turn U` | [搜索与保留指定回合的分叉](history-search.md) |
 | `send --mode queue`、`queue list/check/update/delete/reorder`、`send --mode start --service-tier-for-turn fast` | [Codex 队列与投递核验](codex-queue.md) |
 | `create --harness acp --agent PROFILE`、`send --session acp:ID` | [ACP v1 会话恢复、选项与 MCP](acp-v1.md) |
 | `handoff prepare`、`handoff verify`（仅本机） | [通过 mail 或 inbox 交接文件引用](handoff.md) |
 
-退出码 `7` 表示 `delivery_unknown`。保留请求 ID，先核对回执。Codex 发送可用 `hmux queue check --thread T --request-id R` 核验。另见[远端能力表](multi-node.md#v0100)。
+退出码 `7` 表示 `delivery_unknown`。保留请求 ID，先核对回执。Codex 发送可用 `hmux queue check --thread T --request-id R` 核验。另见[远端能力表](multi-node.md#v100)。
 
 ## 按场景直达参考卡片
 
@@ -32,7 +33,7 @@ hmux [-V|--version] [--config-file PATH] [--home PATH] [--state-dir PATH] [--bus
 | 在线门铃（`inbox`）与单/多目标 `wait`（游标租约、标记、退出码 `0`–`130`） | [inbox-wait.md](inbox-wait.md) |
 | 多节点 SSH 路由（`node add/inventory`、共享文件系统 `busDir`） | [multi-node.md](multi-node.md) |
 | 反向 SSH 隧道（`tunnel setup/up/down/autostart`） | [tunnel.md](tunnel.md) |
-| 持久化配置、`cpr` 迁移、`gc`、`hmux upgrade`、`codex-delegation` | [ops-and-config.md](ops-and-config.md) |
+| 持久化配置、1.0 迁移、`gc`、`hmux upgrade`、`codex-delegation` | [ops-and-config.md](ops-and-config.md) |
 | Windows Codex Desktop 共存与 Win32 ACL | [windows.md](windows.md) |
 | 各 Harness 单独配置（`codex`、`claude`、`gemini`、`dsh`、`pi`） | [harnesses/README.md](harnesses/README.md) |
 

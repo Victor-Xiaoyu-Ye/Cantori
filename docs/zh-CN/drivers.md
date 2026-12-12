@@ -27,6 +27,7 @@
 - **抗漂移兜底**：独立驱动仅依赖 4 个最小稳定信号（退出码、会话 ID、回复正文、终态错误/权限状态），并带浅层通用 JSON 与有界纯文本兜底（`schemaFallback: true`）。
 - **快速失败**：目标二进制缺失（`HarnessNotInstalledError`）或调用不支持能力（`UnsupportedCapabilityError`，如对 `claude` 传 `--provider` 或对非 Codex 用 `--reply-to`）均退出 `2`。
 - **归属规则**：直接运行 `hmux create --harness ...` 无需身份参数；若开启全局 `--external`，写入必须显式带 `--as <NAME>` 或 `--sender`（读取无需）。
+- 六种 Harness 均支持[标题、标签与来源](session-organization.md)。Claude（非 `--resume`）和 Pi 首启透传 `--name`。ACP 仅在声明能力时对新会话发送 `session/set_title`。AGY 与 DSH 仅保存覆盖层标题。非 Codex 后续 `rename --session HARNESS:ID` 只改覆盖层。
 - **省略分叉消息也可能产生费用。** Claude/Pi 会自动提交 `Continue from forked context.`，Codex 只建分支。检查 `firstTurnRequested`、`implicitPrompt` 和 `forkWarning`。请求首轮不代表已推理或扣费。旧回执中这些字段为 null 时请核查。无消息 `fork` 不能加 `--wait`。
 
 ## 日常用法与顺手快捷键

@@ -27,6 +27,7 @@
 - **Resilience**: detached drivers rely on 4 minimal signals (exit code, session ID, assistant text, terminal error/permission state) with bounded stdout fallback (`schemaFallback: true`).
 - **Fail-fast**: explicitly targeting a missing binary (`HarnessNotInstalledError`) or unsupported capability (`UnsupportedCapabilityError`, e.g. `--provider` on `claude` or `--reply-to` on non-Codex drivers) exits `2`.
 - **Attribution**: plain `hmux create --harness ...` works directly; when global `--external` is passed, writes require explicit `--as <NAME>` or `--sender` (reads require neither).
+- [Titles, tags and origins](session-organization.md) work across all six harnesses. Claude (without `--resume`) and Pi pass `--name` on first launch. ACP sends `session/set_title` on creation only when advertised. AGY and DSH keep titles in the overlay. Later `rename --session HARNESS:ID` changes only the non-Codex overlay.
 - **A fork without a message can incur charges.** Claude/Pi automatically submit `Continue from forked context.` Codex creates only a branch. Check `firstTurnRequested`, `implicitPrompt` and `forkWarning`. A requested turn proves neither inference nor billing. Verify older receipts with null fields. A message-free `fork` rejects `--wait`.
 
 ## Everyday Usage & CLI Ergonomics

@@ -800,6 +800,7 @@ class TestBreakingUpgrade:
             assert json.loads(capsys.readouterr().out)["breaking"]["accepted"] is True
 
     def test_empty_findings_block_before_download_or_install(self, upgrade_env, monkeypatch):
+        monkeypatch.setattr(upg, "__version__", "0.10.3")
         release = {"repo": "example/hmux", "version": "1.0.0", "tag": "v1.0.0", "assets": {}}
         monkeypatch.setattr(upg, "fetch_release_metadata", lambda **kw: release)
         kwargs = dict(repo=release["repo"], mode="both", target="codex", skip_deps=True, force=True)
@@ -861,7 +862,8 @@ class TestBreakingUpgrade:
         assert {p: p.stat().st_mtime_ns for p in tmp_path.rglob("*")} == before
 
     @pytest.mark.parametrize("ext", [".tar.gz", ".zip", ".whl"])
-    def test_offline_version_comes_from_metadata_before_staging(self, upgrade_env, tmp_path, ext):
+    def test_offline_version_comes_from_metadata_before_staging(self, upgrade_env, tmp_path, monkeypatch, ext):
+        monkeypatch.setattr(upg, "__version__", "0.10.3")
         artifact = tmp_path / ("harness_mux-0.10.3" + ext)
         if ext == ".whl":
             _make_fake_wheel(artifact, version="1.0.0rc1")

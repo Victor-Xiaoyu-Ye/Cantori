@@ -6,7 +6,7 @@
 
 ## 身份、Scope 与单表存储
 
-- **身份**：通过 `--as NAME` 或环境变量 `HMUX_AGENT=NAME` 指定（`--sender` 保持兼容，优先级 `--as` > `--sender` > `HMUX_AGENT` > `CPR_AGENT`，显式冲突退出 `2`）。
+- **身份**：通过 `--as NAME` 或环境变量 `HMUX_AGENT=NAME` 指定（`--sender` 保持兼容，优先级 `--as` > `--sender` > `HMUX_AGENT`，显式冲突退出 `2`）。
 - **作用域（Scope）**：通过 `--scope PROJECT`（或 `HMUX_SCOPE=PROJECT`，默认 `default`）按项目隔离邮箱；建议核对 `mail check` / `mail list` 回显的 `scope` 与 `storePath`。
 - **单表目录结构**（`<busDir>/mail/<scope>/`，无论邮件条数和参与者人数多少，固定最多 4 个文件）：
   - `messages.jsonl`：只追加规范信件日志（`id: "m-<seq>"`，全局单调 `seq`，广播为 `["*"]`）

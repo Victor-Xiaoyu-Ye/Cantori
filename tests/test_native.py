@@ -19,13 +19,13 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'experiments'))
 from mock_responses import MockResponses
-from harness_mux.state import env_get
+from harness_mux import __version__
 from harness_mux.tasks import SOURCE_KINDS
 from harness_mux.transport import Rpc
 from harness_mux.runtime import private_socket_directory
 
 
-BINARY = env_get("HMUX_TEST_BINARY")
+BINARY = os.environ.get("HMUX_TEST_BINARY")
 pytestmark = pytest.mark.skipif(not BINARY, reason='Set HMUX_TEST_BINARY for isolated native acceptance')
 
 
@@ -313,7 +313,7 @@ def test_native_multi_wait_with_consumer_anchor_and_inbox(native):
 
 def _traced_client():
     """Trace only public query keys and operation identity, never prompts or credentials."""
-    from harness_mux import __version__, cli, rpc
+    from harness_mux import cli, rpc
 
     def record(**row):
         with Path('rpc.jsonl').open('a') as output:
@@ -581,7 +581,7 @@ def test_native_n8_stdio_interop(traced):
     writes = [r for r in n.calls('rpc') if r['op'] == 'archive']
     assert len(writes) == 2
     for r in writes:
-        assert r['version'] == '0.10.0' and r['protoVersion'] == 1 and r['originNode'] == 'A'
+        assert r['version'] == __version__ and r['protoVersion'] == 1 and r['originNode'] == 'A'
         assert r['sender'] == 'pytest@A' and r['external'] is True and r['requestId'] == 'interop'
     assert len(n.calls('thread/archive')) == 1
 

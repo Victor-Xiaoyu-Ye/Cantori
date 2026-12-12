@@ -12,9 +12,9 @@ hmux --node lab-a queue list --thread T --limit 20
 hmux --node lab-a queue check --thread T --request-id R
 ```
 
-指定单个节点和完整线程 ID。可加 `--provider` 核实归属。外部写入需用 `--external --as NAME` 或显式指定 `--sender`，由接收端统一包装一次正文。全局节点选项放在子命令之前。
+指定单节点和完整线程 ID。可加 `--provider` 核实归属。外部写入须传全局 `--external --as NAME` 或 `--external --sender NAME`。正文默认原样投递，`send` 与 `queue update` 均支持指定[外部消息前缀](session-organization.md)。
 
-仅 `send --mode queue` 可以入队。发送可能恢复冷线程，空闲线程可能立即消费。followup 仍按忙闲选择 steer 或 start。queue 与 wait、reply-to、model、effort 及两种服务档位互斥。发送时显式指定 consumer 可锚定游标，列表和核对不会锚定、恢复线程或启动回合。
+可用 `send --mode queue` 入队，也可在 Codex `create`、`fork`、`resume` 附带首条消息时用 `--mode queue`，不能同时传 `--last-turn`。发送可能恢复冷线程，空闲线程可能立即消费。followup 仍按忙闲选择 steer 或 start。queue 与 wait、reply-to、model、effort 及两种服务档位互斥。发送时显式指定 consumer 可锚定游标，列表和核对不会锚定、恢复线程或启动回合。
 
 保留发送请求 ID **R**。复合操作的首条消息使用原请求 ID 加 `:send`。原生确认另给出队列项 ID **Q**，供编辑使用。add 回包只证明当时已接收，后续 list 可以确认当前是否在队。断线时即使 Codex 已执行，回执仍可能停在 pending 或 uncertain。请在同一目标节点和状态目录核对 R，不自动重发。
 

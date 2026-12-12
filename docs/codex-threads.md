@@ -60,7 +60,7 @@ For Windows byte-proxy transport, Win32 ACLs, and Codex Desktop coexistence, see
 ## Create, Fork & Resume
 
 ```bash
-hmux create --provider PROVIDER_ID --title "Review" --cwd /abs/project \
+hmux create --provider PROVIDER_ID --tag audit --title "Review" --cwd /abs/project \
   --model gpt-6.2-sol --effort high --context-window 100000 --auto-compact-token-limit 80000 \
   --request-id CREATE_REQ
 hmux fork --thread SOURCE_THREAD --provider TARGET_PROVIDER_ID --title "Experiment" --request-id FORK_REQ
@@ -140,3 +140,4 @@ hmux --external --as Claude send --thread THREAD_ID --message-file /abs/brief.tx
 
 - External **reads** require no identity flag; external **writes** require explicit global `--as <NAME>` or `--sender <NAME>` (`HMUX_AGENT` alone does not satisfy `--external`).
 - Identity labels record provenance only and grant no authorization.
+- External messages keep their original body by default. Use `--message-prefix minimal` to show the sender. See [session organization](session-organization.md) for `rename`, `--section`, protected cleanup and `unarchive --manifest`.

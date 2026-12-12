@@ -4,6 +4,27 @@
 
 [Harness Mux](https://github.com/xukp20/harness-mux)（原名 `codex-provider-runtime`）的版本变更记录。
 
+## [1.0.0] - 2026-12-12
+
+**0.8–0.10.2 的 wheel 用户直接用 pip 升级会绕过护栏，安装器无法拦截。请先升至 0.10.3。**
+
+### 破坏性变更（Breaking Changes）
+
+- 唯一命令入口为 `hmux`，Python 包为 `harness_mux`。移除 `cpr`、`codex_provider_runtime`、`CPR_*` 回退、旧配置自动读取、`--remote-cpr` 和 SSH 旧命令重试。安装器遇到旧源码树或 Skill 链接冲突会停止并提示迁移。
+- `--external` 仍须显式署名，默认原样投递正文。可选 `--message-prefix minimal` 或自定义模板。新版外部回执绑定原始请求、身份、显式前缀和回传目标。旧外部回执拒绝盲重放，退出 `2`。
+
+### 会话组织与恢复
+
+- 六种 Harness 支持标签、来源和完整 ID 改名。`list`、`snapshot`、`ui`、`search` 先筛选再截断。面板新增 `r` 和 `t`。Claude、Pi 和支持标题的 ACP 适配器可接收原生标题。
+- Codex 新增 `section list/create/move`，默认关闭自动归区。创建后先保存线程 ID，再命名和移动。`cleanup` 默认只读预览，跳过人工接管、置顶和子树状态不明的线程，`--apply` 归档后可用 `unarchive --manifest` 撤销。
+- `create`、`fork`、`resume` 的 Codex 首条消息可入队。跨节点协商新能力，旧节点拒绝不支持的新参数。投递结果未知时保留可用的批次恢复信息。
+
+### 0.10.3 → 1.0.0
+
+1. 在各节点运行 `hmux upgrade --version 1.0.0 --check`。按[迁移指南](docs/zh-CN/session-organization.md#升级与降级)更新启动器、环境变量与配置。同值 `remoteCpr` 读取告警，下次写配置自动清除。
+2. 排空在途写入，核查未决回执，再运行 `hmux upgrade --version 1.0.0 --accept-breaking`。本机和远端均需确认，`--force` 不能替代。既有邮箱、游标、回执、会话和安装锁路径保持不变。
+3. 降级前再次排空写入并核实结果。0.10.x 忽略独立的 Codex 组织索引，外部回执不保证跨主版本互相重放。
+
 ## [0.10.3] - 2026-12-12
 
 - 本机与远端跨主版本升级须显式传入 `--accept-breaking`，`--force` 不能替代确认。升级前可在目标机运行 `hmux upgrade --check` 或 `--dry-run`，检查旧配置、`CPR_*` 变量名、`cpr` 入口和未决外部回执。

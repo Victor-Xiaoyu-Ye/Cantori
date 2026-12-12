@@ -21,8 +21,8 @@ hmux config unset --driver claude
 ```
 
 - **配置文件**：`~/.config/hmux/config.json`（POSIX 遵循 `XDG_CONFIG_HOME`，Windows 为 `%APPDATA%\hmux\config.json`），可用 `--config-file` 或 `HMUX_CONFIG_FILE` 覆盖。
-- **旧版 `cpr` 兼容回退**：主配置不存在且未显式覆盖时自动读取旧版 `cpr/config.json`（`config show` 会标出 `configSource` 与 `legacyFallback`）；首次修改会自动迁移至主路径，清空最后一个字段会保留 `{}` 防止旧配置复活。
-- **环境变量优先级**：所有 `HMUX_*` 优先于对应 `CPR_*` 别名（`v0.x` 全程兼容）。
+- 若仅有旧配置，按提示复制到主路径。把旧 `CPR_*` 改为 `HMUX_*`。受检查的旧变量单独存在时退出 `2`，两者共存时告警并使用新变量。
+- 在执行节点用 `hmux config set organization.enabled true` 启用自动整理。分区、标题与可选外部正文前缀见[四个点号键](session-organization.md#执行节点配置)。
 - **状态目录（`stateDir`）**：`--state-dir` -> `HMUX_STATE_DIR` -> 显式 `--home`（`<home>/provider-runtime`）-> 配置 `stateDir` -> 默认目录（POSIX `~/.local/share/harness-mux`，Windows `%LOCALAPPDATA%\harness-mux`）；若仅 `$CODEX_HOME/provider-runtime` 已有数据则自动原地沿用。
 - **总线目录（`busDir`）**：`--bus-dir` -> `HMUX_BUS_DIR` -> 配置 `busDir`（未传 `--home`/`--state-dir` 时）-> 生效的 `stateDir`。单独配置 `busDir` 可让沙盒 Agent 只放行单个目录即可完成第 2 层通信。
 
@@ -52,6 +52,8 @@ hmux gc --max-age-days 14 --trim-inbox-days 7 --format text
 
 ## 显式升级（`hmux upgrade`）
 
+**从 0.x 请先安装 0.10.3 并[核对迁移清单](session-organization.md#升级与降级)。** 升降级前排空写入，逐节点用 `--check` 检查。跨主版本安装须加 `--accept-breaking`，离线升级也一样。双安装环境将配套 wheel 和 `SHA256SUMS.txt` 放在 bundle 旁，离线时请准备本地依赖。
+
 `hmux` 绝不静默后台自更新，全部由人工或脚本显式触发：
 
 ```bash
@@ -61,16 +63,16 @@ hmux upgrade --check --format text
 # 预览升级计划（不修改任何文件）
 hmux upgrade --dry-run --format text
 
-# 下载、强制校验 SHA256SUMS.txt 后原子升级 tool-sources 与 wheel
+# 下载、强制校验 SHA256SUMS.txt 后升级 tool-sources 与 wheel
 hmux upgrade --format text
-hmux upgrade --version v0.10.0 --format text
+hmux upgrade --version 1.0.0 --accept-breaking --format text
 
 # 内网 / 离线主机从本地包升级
-hmux upgrade --from-file ./harness-mux-v0.10.0-bundle.tar.gz --format text
+hmux upgrade --from-file ./harness-mux-v1.0.0-bundle.tar.gz --format text
 
 # 从本机校验后经 SSH 推送升级远端已登记节点
 hmux --node mac-local upgrade --check --format text
-hmux --node win-y9000p upgrade --version v0.10.0 --format text
+hmux --node win-y9000p upgrade --version 1.0.0 --accept-breaking --format text
 ```
 
 - 升级保留 `scripts/install.py` 生成的 `.before-*` 回滚副本，且绝不重启正在运行的 `app-server` 或反向隧道。

@@ -41,10 +41,13 @@ Supported external harnesses are Claude Code, Gemini/AGY, DSH, and Pi. See the [
 
 ## Storage & Backup Layout
 
-A fresh installation uses a [neutral state directory](usage.md#persistent-configuration). Existing state stays in place when only the legacy directory contains data. Select a directory explicitly when both defaults contain data. `hmux config set --state-dir <DIR>` and `install.py --state-dir <DIR>` persist an explicit choice. `cpr` remains a compatible CLI alias in v0.x.
+A fresh installation uses a [neutral state directory](usage.md#persistent-configuration). Existing state stays in place when only the legacy directory contains data. Select a directory explicitly when both defaults contain data. `hmux config set --state-dir <DIR>` and `install.py --state-dir <DIR>` persist an explicit choice.
 
 ```text
 <state_dir>/                       # Node-local effective stateDir
+├── organization/codex/<homeKey>/  # Creation origin, tags and tracked Codex client IDs
+├── organization/cleanup/<homeKey>/ # Reversible archive manifests
+├── sessions/                      # Driver overlays with private organization metadata
 ├── contexts/                      # Saved custom context-window limits (Layer 1, node-local)
 ├── initial/                       # Unstarted thread settings before turn 1 (Layer 1, node-local)
 ├── receipts/                      # Task mutation receipts
@@ -85,6 +88,6 @@ A fresh installation uses a [neutral state directory](usage.md#persistent-config
 2. **Default Codex App preservation**: in both `managed` (default) and `app-only` modes, `hmux` always reuses a reachable external Codex App control socket and never stops, restarts, or replaces it; when a managed server and external App coexist, existing threads route by actual loaded ownership. See [Windows Platform Guide](windows.md) for Windows Desktop coexistence.
 3. **No silent provider switching**: existing Codex threads always route to the provider recorded in their metadata; conflicting `--provider` flags fail before delivery.
 4. **No auto-approval of unknown reverse requests**: unknown Codex server-to-client requests remain unanswered and surface as `waitingForInput`.
-5. **Explicit external attribution**: `--external` mutations require explicit `--as` or `--sender` attribution and prefix outbound Codex messages with origin metadata.
+5. **Explicit external attribution**: `--external` mutations require explicit `--as` or `--sender` attribution and preserve the original body by default. The execution node renders any [optional prefix](session-organization.md).
 6. **Flush-before-commit cursors**: multi-target `wait` flushes stdout before committing consumer cursor advancement, preventing event loss if stdout is broken.
 7. **Zero-daemon multi-node boundaries**: optional multi-machine transport runs exclusively over existing OpenSSH configuration via UTF-8 `stdin`/`stdout` JSON-RPC envelopes (`hmux rpc`) with two-phase `peek` + `commit` remote waits, epoch-aware leases, `delivery_unknown` (exit `7`) on uncertain SSH transport loss, and strict isolation of `$CODEX_HOME` per host. See [docs/multi-node.md](multi-node.md).

@@ -4,8 +4,10 @@
 
 Use `search` for discovery. It leaves `find` and unique name resolution unchanged. Choose a specific node, harness and full ID before taking any action.
 
+Filter by [creation origin and tags](session-organization.md) before the per-node limit. Repeat `--tag` to require every tag. A fork starts with its own origin and tags.
+
 ```bash
-hmux --node all search "disconnect" --harness all --scope title --limit 20
+hmux --node all search "disconnect" --harness all --scope title --limit 20 --origin external --tag api
 hmux --node lab-a search "disconnect" --scope text --provider review
 hmux --node lab-a search "disconnect" --occurrences T
 ```
@@ -31,7 +33,7 @@ For other harnesses, adjacent assistant chunks can match across event pages. Gap
 Inspect `partial`, `warnings`, `coverageByNode` and `nextCursorByNode`, even on empty results. Limits apply per node. Each source has a budget of 32 pages or requests and 4 MiB of serialized data per call. The default deadline is 10 seconds. `--limit` accepts 1–100, and `--timeout` accepts positive seconds through 120. Cross-node ordering by update time is approximate.
 
 ```bash
-hmux --node lab-a search "disconnect" --harness all --scope title --limit 20 --cursor TOKEN
+hmux --node lab-a search "disconnect" --harness all --scope title --limit 20 --origin external --tag api --cursor TOKEN
 ```
 
 Use the token for one node with the same term, filters and limit. A changed session order can invalidate a retained-event position. Restart the search if coverage is incomplete and there is no usable continuation. A successful empty search exits zero. If every source fails, the command returns a nonzero status.

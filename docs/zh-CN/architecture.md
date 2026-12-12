@@ -41,10 +41,13 @@
 
 ## 存储与备份目录布局
 
-全新安装默认使用 [中立状态目录](usage.md#持久化配置)；如果仅旧目录存在历史数据则原位复用；若两个默认目录同时有数据则显式报错要求通过 `hmux config set --state-dir <DIR>` 或 `install.py --state-dir <DIR>` 指定。`cpr` 在 `v0.x` 中全程保持兼容。
+全新安装默认使用 [中立状态目录](usage.md#持久化配置)；如果仅旧目录存在历史数据则原位复用；若两个默认目录同时有数据则显式报错要求通过 `hmux config set --state-dir <DIR>` 或 `install.py --state-dir <DIR>` 指定。
 
 ```text
 <state_dir>/                       # 节点本地生效的 stateDir
+├── organization/codex/<homeKey>/  # 创建来源、标签与记录的 Codex 客户端 ID
+├── organization/cleanup/<homeKey>/ # 可撤销归档清单
+├── sessions/                      # 含私有组织元数据的驱动覆盖层
 ├── contexts/                      # 持久化自定义上下文窗口上限（第 1 层，节点本地）
 ├── initial/                       # 首回合前的线程初始模型/推理强度配置（第 1 层，节点本地）
 ├── receipts/                      # 第 1 层任务变更回执
@@ -85,6 +88,6 @@
 2. **默认 Codex App 保护**：无论默认模式（`managed`）还是严格模式（`app-only`），只要外部 Codex App 控制 socket 可达均优先复用且绝不停止、重启或替换它；即使托管实例与外部 App 并存，已有线程也会按实际加载归属精准选路。
 3. **禁止静默切换 provider**：已有 Codex 线程始终按元数据记录的 provider 路由，传入冲突的 `--provider` 会在投递前直接失败。
 4. **未知反向请求不自动批准**：未识别的 Codex 服务端反向请求保持未响应，并如实上报为 `waitingForInput`。
-5. **外部写入显式归属**：`--external` 变更必须附带 `--as` 或 `--sender`，并在发往 Codex 的消息前加上来源标注。
+5. **外部写入显式归属**：`--external` 变更必须附带 `--as` 或 `--sender`。默认保留正文原样，由执行节点渲染[可选前缀](session-organization.md)。
 6. **先刷盘再推进游标**：多目标 `wait` 先将 JSON 事件刷新至 stdout 再推进消费者游标，避免输出管道中断导致丢事件。
 7. **零守护进程多节点边界**：可选跨机传输完全复用既有 OpenSSH 配置，经由 UTF-8 `stdin`/`stdout` JSON-RPC 封包（`hmux rpc`）完成，配合两阶段 `peek` + `commit`、epoch 租约、`delivery_unknown`（退出码 `7`）与每主机独立的 `$CODEX_HOME` 隔离。详见 [多节点协作指南](multi-node.md)。

@@ -60,7 +60,7 @@ Windows 字节代理、Win32 ACL 与 Desktop 共存详见 [windows.md](windows.m
 ## 创建、分叉与恢复
 
 ```bash
-hmux create --provider PROVIDER_ID --title "Review" --cwd /abs/project \
+hmux create --provider PROVIDER_ID --tag audit --title "Review" --cwd /abs/project \
   --model gpt-6.2-sol --effort high --context-window 100000 --auto-compact-token-limit 80000 \
   --request-id CREATE_REQ
 hmux fork --thread SOURCE_THREAD --provider TARGET_PROVIDER_ID --title "Experiment" --request-id FORK_REQ
@@ -140,3 +140,4 @@ hmux --external --as Claude send --thread THREAD_ID --message-file /abs/brief.tx
 
 - 外部**只读**命令无需身份参数；外部**写入**命令必须显式提供全局 `--as <NAME>` 或 `--sender <NAME>`（仅设 `HMUX_AGENT` 不满足 `--external` 校验）。
 - 身份标签仅记录来源归属，不赋予任何额外权限。
+- 外部消息默认保留原文。可用 `--message-prefix minimal` 显示发送者。`rename`、`--section`、清理保护条件与 `unarchive --manifest` 见[会话组织](session-organization.md)。

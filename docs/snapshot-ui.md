@@ -1,13 +1,14 @@
 # Read-only snapshots and terminal UI
 
-These examples describe the v0.10 commands after CLI and RPC registration. The
-observation modules also work directly with a local fixture.
+**English** | [简体中文](zh-CN/snapshot-ui.md)
+
+Use [`--origin` and repeatable `--tag`](session-organization.md) to filter on each node before its limit. All tags must match.
 
 ```sh
 hmux snapshot --state active --format text
 hmux --node all snapshot --harness all --limit 30 --format jsonl
 hmux ui
-hmux ui --state all
+hmux ui --state all --origin external --tag audit
 hmux --node lab-a ui --session codex:t-123
 hmux --node all snapshot --events --format jsonl
 ```
@@ -27,7 +28,7 @@ interpreting missing rows. An entirely unavailable query exits nonzero.
 Both commands accept `--state all|loaded|active`. Interactive `ui` defaults to
 `loaded`, which hides sessions whose native or turn status is `notLoaded`.
 `active` shows running sessions and those waiting for approval or input.
-`snapshot` and non-interactive `ui` default to `all`. Filtering applies after
+`snapshot` and non-interactive `ui` default to `all`. State filtering applies after
 each node's limit. The event stream accepts only `--state all` or no state option.
 
 The UI keeps selection by full `routeNode:harness:sessionId`. Use
@@ -39,7 +40,7 @@ Short or predictable titles can be guessed from the digest.
 
 If `--session` or `--name` selects a `notLoaded` session, interactive `ui` opens
 in `all` unless you supplied `--state`. The filter bar counts hidden sessions.
-Changing filters uses only the cached page and makes no extra RPCs.
+State, harness, node and keyword filters use the cached page. Changing origin or tags restarts sampling and discards stale rows.
 
 | Key | Action |
 | --- | --- |
@@ -48,9 +49,11 @@ Changing filters uses only the cached page and makes no extra RPCs.
 | Home / End or g / G | Jump to the first or last session |
 | f | Cycle through `loaded`, `active` and `all` |
 | h / n | Cycle through cached harnesses / configured routes and back to all |
+| r | Cycle through `all`, `external`, `hmux` and `unknown` |
+| t | Enter space-separated tags. Enter applies, blank clears, Esc cancels. |
 | / | Filter as you type by address (including node and harness), provider or displayed status, ignoring case |
-| Backspace / Enter / Esc while typing | Delete a character / keep the filter / clear the keyword |
-| x | Restore the startup state option or default and clear the other filters |
+| Backspace / Enter / Esc in keyword search | Delete a character / keep the filter / clear the keyword |
+| x | Restore initial state, tags and origin, clear other filters |
 | Enter / Esc | Expand the selection / collapse it |
 | c | Copy the full address through a local clipboard utility or display it |
 | o | Show the native ID and an ordinary read command for manual use |

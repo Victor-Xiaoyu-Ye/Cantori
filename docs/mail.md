@@ -6,7 +6,7 @@
 
 ## Identity, Scope & Storage
 
-- **Identity**: pass `--as NAME` (or set `HMUX_AGENT=NAME`; `--sender` is a compatible alias; precedence `--as` > `--sender` > `HMUX_AGENT` > `CPR_AGENT`; conflicting explicit flags exit `2`).
+- **Identity**: pass `--as NAME` (or set `HMUX_AGENT=NAME`; `--sender` is a compatible alias; precedence `--as` > `--sender` > `HMUX_AGENT`; conflicting explicit flags exit `2`).
 - **Scope**: isolate projects with `--scope PROJECT` (or `HMUX_SCOPE=PROJECT`, default `default`). Check the `scope` and `storePath` echoed by `mail check` / `mail list` to avoid mismatched environments.
 - **Single-table layout** (`<busDir>/mail/<scope>/`, at most 4 fixed files regardless of message or participant count):
   - `messages.jsonl`: append-only canonical letters (`id: "m-<seq>"`, global monotonic `seq`, `to: [...]` or `["*"]` for broadcast)

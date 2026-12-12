@@ -49,7 +49,7 @@ Use the harness guides to set up each host integration before registering it as 
 
 Prerequisites:
 - Passwordless SSH already works (`ssh <target> ...`) using your normal `~/.ssh/config` and `known_hosts`.
-- Install `hmux` on the remote node. With the default bootstrap, a shell command lookup failure falls back to `cpr` for older v0.x nodes. Use `--remote-command` for a custom launcher. `--remote-cpr` and `remoteCpr` remain compatible, and `remoteCommand` takes precedence when both config keys are present.
+- Install `hmux` on the remote node. Use `--remote-command` or `nodes.NAME.remoteCommand` for a custom launcher. SSH uses only the configured command.
 
 ```bash
 # Register a Linux/macOS node with a custom launcher
@@ -135,6 +135,10 @@ Upgrade both peers to v0.9.2+. The caller sends `ping` first and requires boolea
 | `archive` | `codexArchive` |
 | `unarchive` | `codexUnarchive` |
 | `compact` | `codexCompact` |
+
+### v1.0.0
+
+Protocol 1 adds `sessionOrganizationV1` (tags, rename and message overrides), `codexSectionsV1` (sections) and `sessionOrgFiltersV1` (queries). [Organization options](session-organization.md) require peer support. A 1.0 caller rejects unsupported `--tag`, `--section`, `--origin` and `--message-prefix` options when targeting 0.10.x. Ordinary external dispatch can still proceed with a warning about the old prefix. A 1.0 execution node uses its own settings even for compatible older requests. For exit `7` keep any `batchRequestId` and `manifest` and verify on that node.
 
 ### v0.10.0
 
