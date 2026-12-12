@@ -14,8 +14,10 @@ import uuid
 
 from .base import (
     INSTALL_NAME,
+    LEGACY_INSTALL_HINT,
     create_skill_link,
     is_link,
+    legacy_install_conflicts,
     read_metadata,
     resolve_link_target,
     safe_link_target,
@@ -30,6 +32,9 @@ BACKUP_DIR = ".hmux-backups"
 
 
 def _setup_plan(adapter, home: Path, bus: Path, with_async: bool) -> dict:
+    conflicts = legacy_install_conflicts(home)
+    if conflicts:
+        return {"changes": [], "conflicts": conflicts, "installHint": LEGACY_INSTALL_HINT}
     if adapter.name == "codex":
         installed = home / "tool-sources" / INSTALL_NAME
         source = installed / "skills"
@@ -46,7 +51,6 @@ def _setup_plan(adapter, home: Path, bus: Path, with_async: bool) -> dict:
     else:
         source = skill_source(home)
     changes = []
-    conflicts = []
     for row in skill_status(adapter, home, source):
         name, status = row["name"], row["status"]
         if row["expected"] and status != "installed":

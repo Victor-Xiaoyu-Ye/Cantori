@@ -14,10 +14,10 @@ test = ["pytest>=8", "pytest-asyncio>=0.24"]
 
 [project.scripts]
 hmux = "harness_mux.cli:main"
-cpr = "harness_mux.cli:main_cpr_compat"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+include = ["harness_mux", "harness_mux.*"]
 
 [tool.setuptools.data-files]
 "share/harness-mux" = ["README.md", "README.zh-CN.md", "CHANGELOG.md", "CHANGELOG.zh-CN.md", "CONTRIBUTING.md", "CONTRIBUTING.zh-CN.md", "LICENSE"]

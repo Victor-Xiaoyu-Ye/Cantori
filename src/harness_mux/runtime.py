@@ -18,7 +18,6 @@ import tomllib
 
 import psutil
 
-from .compat import HOME_STATE_NAME, RUNTIME_PREFIX, env_get
 from .config import resolve_state_dir, validate_default_provider_mode
 from .socket_acl import (
     SocketAclError,
@@ -26,7 +25,10 @@ from .socket_acl import (
     inspect_socket_directory,
     windows_is_elevated,
 )
-from .state import atomic_json, detect_network_fs, key, locked, private_dir, read_json
+from .state import (
+    HOME_STATE_NAME, RUNTIME_PREFIX, atomic_json, check_config_env, detect_network_fs, env_get, key,
+    locked, private_dir, read_json,
+)
 from .transport import Rpc, RpcError, TransportError
 
 
@@ -207,7 +209,8 @@ def _discover_windows_binary(home: Path | None = None) -> Path | None:
 
 
 def discover_binary(explicit: str | None = None, *, home: Path | None = None) -> str:
-    candidate = explicit or env_get("HMUX_CODEX_BINARY")
+    configured = env_get("HMUX_CODEX_BINARY")
+    candidate = explicit or configured
     if candidate:
         found = shutil.which(candidate) or candidate
         found_path = Path(found)
@@ -279,6 +282,7 @@ class Runtime:
                  config_path=None, require_binary: bool = True, bus_only: bool = False,
                  resolve_legacy_state: bool = False, strict_socket_dir: bool = True,
                  default_provider_mode: str | None = None):
+        check_config_env()
         resolved = resolve_state_dir(home=home, state_dir=state_dir, bus_dir=bus_dir, config_path=config_path,
                                      bus_only=bus_only and not resolve_legacy_state)
         self.home = resolved["codexHome"]
@@ -302,14 +306,14 @@ class Runtime:
         )
         # Keep the machine-local path compatible with existing senders and waiters.
         user = str(os.getuid() if hasattr(os, "getuid") else Path.home())
-        bell_base = Path(env_get("HMUX_RUNTIME_DIR") or doorbell_base())
+        runtime_dir = env_get("HMUX_RUNTIME_DIR")
+        bell_base = Path(runtime_dir or doorbell_base())
         self.doorbell_dir = bell_base / (RUNTIME_PREFIX + "b" + key(f"{self.bus_dir}\0{user}")[:12])
         # v0.4.1 used one directory for both listener sockets and provider records.
-        legacy_base = Path(os.environ.get("CPR_RUNTIME_DIR") or doorbell_base())
         legacy_seed = self.bus_dir if self.bus_source != "state" else (
             self.state if resolved["usingCustomState"] else self.home
         )
-        self.legacy_run = legacy_base / (RUNTIME_PREFIX + key(str(legacy_seed) + user)[:12])
+        self.legacy_run = bell_base / (RUNTIME_PREFIX + key(str(legacy_seed) + user)[:12])
         if bus_only:
             return
 
@@ -327,7 +331,7 @@ class Runtime:
         self.custom_state = str(self.state) if resolved["usingCustomState"] or self.state != home_state else None
         private_dir(self.bus_dir)
         # Keep AF_UNIX paths short. This is transient machine-local state.
-        base = Path(env_get("HMUX_RUNTIME_DIR") or tempfile.gettempdir())
+        base = Path(runtime_dir or tempfile.gettempdir())
         run_seed = str(self.home) + user
         if self.state != home_state:
             run_seed = f"{self.home}\0{self.state}\0{user}"

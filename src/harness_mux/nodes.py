@@ -3,9 +3,9 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+import sys
 from typing import Any
 
-from .compat import get_remote_command
 from .config import (
     CANONICAL_HARNESSES,
     ConfigUsageError,
@@ -13,7 +13,23 @@ from .config import (
     resolve_state_dir,
     validate_node_name,
 )
-from .state import read_json
+from .state import check_config_env, read_json
+
+
+def get_remote_command(name: str, raw: dict[str, Any]) -> str | list[str] | None:
+    command = raw.get("remoteCommand")
+    if "remoteCpr" in raw:
+        old = f"nodes.{name}.remoteCpr"
+        if "remoteCommand" not in raw:
+            raise ConfigUsageError(f"Rename {old} to remoteCommand.")
+        if raw["remoteCpr"] != command:
+            raise ConfigUsageError(f"Remove conflicting {old} and keep nodes.{name}.remoteCommand.")
+    executable = command[0] if isinstance(command, list) and len(command) == 1 else command
+    if isinstance(executable, str) and executable.strip() == "cpr":
+        raise ConfigUsageError(f"Change nodes.{name}.remoteCommand from cpr to hmux.")
+    if "remoteCpr" in raw:
+        print(f"Warning: {old} is deprecated. Remove it and keep remoteCommand.", file=sys.stderr)
+    return command
 
 
 @dataclass(frozen=True)
@@ -41,7 +57,7 @@ class NodeSpec:
             name=name,
             transport=str(raw.get("transport") or "ssh"),
             target=str(raw.get("target") or ""),
-            remote_command=get_remote_command(raw),
+            remote_command=get_remote_command(name, raw),
             remote_os=str(raw.get("remoteOs") or "auto"),
             bus=raw.get("bus"),
             codex_home=raw.get("codexHome"),
@@ -113,6 +129,7 @@ class NodeRegistry:
         config_path: str | Path | None = None,
         bus_only: bool = False,
     ) -> "NodeRegistry":
+        check_config_env()
         resolved = resolve_state_dir(
             home=home,
             state_dir=state_dir,
@@ -121,6 +138,12 @@ class NodeRegistry:
             inspect_config=True,
             bus_only=bus_only,
         )
+        # Config normalization drops remoteCpr. Check the original pair before using normalized commands.
+        if resolved.get("configSource") and resolved.get("nodes"):
+            config = read_json(resolved["configSource"], {})
+            for name, raw in (config.get("nodes") or {}).items():
+                if "remoteCpr" in raw:
+                    get_remote_command(name, raw)
         specs = {
             name: NodeSpec.from_dict(name, raw, source="config")
             for name, raw in (resolved.get("nodes") or {}).items()
@@ -247,7 +270,7 @@ def format_node_list_text(data: dict[str, Any]) -> str:
 
 def format_inventory_text(data: dict[str, Any]) -> str:
     nodes = data.get("nodes") or []
-    lines = [f"CPR Inventory ({len(nodes)} node(s))"]
+    lines = [f"HMUX Inventory ({len(nodes)} node(s))"]
     for item in nodes:
         node_name = item.get("node", "?")
         if not item.get("ok", True):

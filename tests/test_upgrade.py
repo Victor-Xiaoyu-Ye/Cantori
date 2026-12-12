@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tarfile
 import unittest
+import venv
 from unittest.mock import AsyncMock, MagicMock, patch
 import zipfile
 
@@ -48,7 +49,6 @@ def _make_fake_bundle_source(base_dir: Path, version: str = "9.9.9") -> Path:
         encoding="utf-8",
     )
     shutil.copytree(ROOT / "src/harness_mux", src / "src/harness_mux")
-    shutil.copytree(ROOT / "src/codex_provider_runtime", src / "src/codex_provider_runtime")
     (src / "src/harness_mux/__init__.py").write_text(f'__version__ = "{version}"\n', encoding="utf-8")
     for skill in inst.ALL_SKILLS:
         sdir = src / "skills" / skill
@@ -151,8 +151,8 @@ class TestSafeExtraction:
 
 class TestOfflineAndGitHubUpgrade:
     def test_offline_bundle_check_dry_run_apply_and_backup(self, tmp_path, monkeypatch):
-        src = _make_fake_bundle_source(tmp_path / "build", version="0.10.9")
-        bundle = tmp_path / "harness-mux-v0.10.9-bundle.tar.gz"
+        src = _make_fake_bundle_source(tmp_path / "build", version="1.0.1")
+        bundle = tmp_path / "harness-mux-v1.0.1-bundle.tar.gz"
         digest = _pack_tar_gz(src, bundle)
         (tmp_path / "SHA256SUMS.txt").write_text(f"{digest}  {bundle.name}\n", encoding="utf-8")
 
@@ -174,7 +174,7 @@ class TestOfflineAndGitHubUpgrade:
         # 1. --check
         chk = upg.run_local_upgrade(check_only=True, from_file=bundle, home_overrides=homes)
         assert chk["status"] == "update_available"
-        assert chk["targetVersion"] == "0.10.9"
+        assert chk["targetVersion"] == "1.0.1"
         assert chk["checksum"]["verified"] is True
         assert chk["detectedInstallation"]["toolSourcesTargets"] == ["codex", "gemini"]
 
@@ -186,9 +186,9 @@ class TestOfflineAndGitHubUpgrade:
         assert (homes["codex"] / "tool-sources" / "harness-mux" / "MARKER.txt").is_file()
 
         # 3. Apply upgrade
-        res = upg.run_local_upgrade(from_file=bundle, skip_deps=True, home_overrides=homes)
+        res = upg.run_local_upgrade(from_file=bundle, skip_deps=True, home_overrides=homes, accept_breaking=True)
         assert res["status"] == "upgraded"
-        assert res["newVersion"] == "0.10.9"
+        assert res["newVersion"] == "1.0.1"
         assert res["mode"] == "tool-sources"
         installed = res["toolSources"]["installed"]
         assert len(installed) == 2
@@ -196,7 +196,7 @@ class TestOfflineAndGitHubUpgrade:
             assert item["backup"] is not None
             assert Path(item["backup"]).is_dir()
             meta = json.loads((Path(item["path"]) / "BUILD_META.json").read_text(encoding="utf-8"))
-            assert meta["version"] == "0.10.9"
+            assert meta["version"] == "1.0.1"
         # Uninstalled homes were not created!
         assert not (homes["claude"] / "tool-sources" / "harness-mux").exists()
         assert not (homes["pi"] / "tool-sources" / "harness-mux").exists()
@@ -405,6 +405,7 @@ class TestAuditRegressions:
         assert upg.compare_versions("0.8.1a1", "0.8.1-beta.1") == -1
 
     def test_dual_install_target_version_skew_and_downgrade_guard(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(upg, "__version__", "1.0.0")
         src = _make_fake_bundle_source(tmp_path / "build", version=upg.__version__)
         bundle = tmp_path / f"harness-mux-v{upg.__version__}-bundle.tar.gz"
         digest = _pack_tar_gz(src, bundle)
@@ -420,8 +421,9 @@ class TestAuditRegressions:
         monkeypatch.setattr(upg, "_probe_wheel_python", lambda py: (True, upg.__version__))
 
         # Should NOT return up_to_date; must upgrade stale tool-sources while skipping already-current wheel!
-        res = upg.run_local_upgrade(from_file=bundle, skip_deps=True, home_overrides=homes)
+        res = upg.run_local_upgrade(from_file=bundle, skip_deps=True, home_overrides=homes, accept_breaking=True)
         assert res["status"] == "upgraded"
+        assert res["previousVersion"] == "0.8.0"
         assert res["toolSources"] is not None
         assert res["wheel"] is None
         meta = json.loads((ts / "BUILD_META.json").read_text(encoding="utf-8"))
@@ -652,8 +654,8 @@ class TestAuditRegressions:
 
         asyncio.run(_check_unverified())
 
-    def test_v082_three_skill_to_v090_four_skill_upgrade_links_hmux_sessions(self, tmp_path, monkeypatch):
-        """Regression: upgrading a v0.8.2 host (3 skills, no hmux-sessions) to v0.9.0 adds hmux-sessions cleanly."""
+    def test_v082_three_skill_to_v100_four_skill_upgrade_links_hmux_sessions(self, tmp_path, monkeypatch):
+        """Regression: upgrading a v0.8.2 host (3 skills, no hmux-sessions) to v1.0.0 adds hmux-sessions cleanly."""
         from harness_mux.harnesses.base import create_skill_link
 
         codex_home = tmp_path / "codex"
@@ -677,9 +679,9 @@ class TestAuditRegressions:
         assert not (codex_home / "skills" / "hmux-sessions").exists()
         assert not (claude_home / "skills" / "hmux-sessions").exists()
 
-        # Pack a v0.9.0 bundle containing the new 4-skill layout
-        new_src = _make_fake_bundle_source(tmp_path / "src090", version="0.9.0")
-        bundle = tmp_path / "harness-mux-v0.9.0-bundle.tar.gz"
+        # Pack a v1.0.0 bundle containing the new 4-skill layout
+        new_src = _make_fake_bundle_source(tmp_path / "src100", version="1.0.0")
+        bundle = tmp_path / "harness-mux-v1.0.0-bundle.tar.gz"
         _pack_tar_gz(new_src, bundle)
 
         homes = {
@@ -693,7 +695,7 @@ class TestAuditRegressions:
             from_file=bundle,
             mode="tool-sources",
             skip_deps=True,
-            force=True,
+            accept_breaking=True,
             home_overrides=homes,
         )
         assert res["status"] == "upgraded"
@@ -731,7 +733,7 @@ class TestBreakingUpgrade:
     @pytest.mark.parametrize("node", ["local", "mac"])
     def test_cli_preserves_upgrade_context(self, upgrade_env, tmp_path, monkeypatch, capsys, node):
         config = tmp_path / "selected config.json"
-        config.write_text(json.dumps({"nodes": {"mac": {"target": "other", "remoteCpr": "hmux"}}}))
+        config.write_text(json.dumps({"nodes": {"mac": {"target": "other", "remoteCommand": "hmux"}}}))
         state = tmp_path / "selected state"
         (state / "receipts").mkdir(parents=True)
         (state / "receipts/task.json").write_text('{"state":"pending","external":true}')
@@ -745,7 +747,7 @@ class TestBreakingUpgrade:
             assert cli_main([*flags, "upgrade", "--check"]) == 0
             report = json.loads(capsys.readouterr().out)["breaking"]
             if node == "local":
-                assert "nodes.mac.remoteCpr" in report["findings"]
+                assert "nodes.mac.remoteCpr" not in report["findings"]
                 assert report["inFlightExternalReceipts"] == 1
                 ping.assert_not_awaited()
             else:
@@ -915,6 +917,50 @@ class TestBreakingUpgrade:
 
 
 class TestRemoteBreakingUpgrade:
+    @pytest.mark.parametrize("mode", ["tool-sources", "wheel"])
+    async def test_bootstrap_checks_installed_targets_even_when_ping_is_new(self, tmp_path, monkeypatch, mode):
+        for name in ("HOME", "USERPROFILE", "APPDATA", "XDG_CONFIG_HOME"):
+            monkeypatch.setenv(name, str(tmp_path))
+        home = tmp_path / "codex"
+        if mode == "tool-sources":
+            dest = home / "tool-sources/harness-mux"
+            dest.mkdir(parents=True)
+            marker = dest / "BUILD_META.json"
+            marker.write_text('{"version":"0.9.1"}', encoding="utf-8")
+            python = sys.executable
+        else:
+            env = tmp_path / "venv"
+            venv.EnvBuilder(with_pip=False).create(env)
+            python = str(env / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
+            site = Path(subprocess.check_output(
+                [python, "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"], text=True,
+            ).strip())
+            marker = site / "harness_mux-0.9.1.dist-info/METADATA"
+            marker.parent.mkdir()
+            marker.write_text("Metadata-Version: 2.1\nName: harness-mux\nVersion: 0.9.1\n", encoding="utf-8")
+            # Importing the package itself cannot be relied on during a repair upgrade.
+            (site / "harness_mux.py").write_text("raise ImportError", encoding="utf-8")
+            assert upg._probe_wheel_python(Path(python)) == (True, "0.9.1")
+        original = marker.read_bytes()
+        src = _make_fake_bundle_source(tmp_path, version="1.0.1")
+        bundle = tmp_path / "bundle.zip"
+        _pack_zip(src, bundle)
+        spec = NodeSpec(name="peer", target="host", codex_home=str(home), ssh_multiplex=False,
+                        remote_command=[python, "-m", "harness_mux.cli"])
+        run = subprocess.run
+
+        def bootstrap(argv, **kwargs):
+            proc = run([python, "-I", "-B", "-c", upg._REMOTE_BOOTSTRAP_PY], **kwargs)
+            assert proc.returncode == 2, (proc.stdout, proc.stderr)
+            return proc
+
+        with patch("harness_mux.rpc.SshTransport.call", return_value={"version": "1.0.0"}), \
+                patch.object(upg.subprocess, "run", side_effect=bootstrap):
+            with pytest.raises(upg.UpgradeUsageError, match=r"0.9.1.*--node peer.*--accept-breaking") as error:
+                await upg.run_remote_push_upgrade(spec, from_file=bundle, mode=mode, target="codex", skip_deps=True)
+        assert "hmux-remote-upgrade-" not in str(error.value)
+        assert marker.read_bytes() == original
+
     async def test_explicit_remote_python_beats_path_wheel(self, tmp_path):
         src = _make_fake_bundle_source(tmp_path, version="1.0.0")
         package = src / "src/harness_mux"

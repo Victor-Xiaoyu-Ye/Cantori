@@ -29,8 +29,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 import zipfile
 
 from . import __version__
-from .compat import HOME_STATE_NAME, env_get, legacy_config_path
 from .harnesses.registry import ADAPTERS
+from .state import HOME_STATE_NAME
 
 
 DEFAULT_REPO = "xukp20/harness-mux"
@@ -511,57 +511,67 @@ def _stage_artifact(path: Path, tmp: Path, digest: str, version: str) -> Path:
     return staged
 
 
+def has_installation_files(dest: Path) -> bool:
+    """Only a missing or demonstrably empty directory is a fresh destination."""
+    try:
+        return next(dest.iterdir(), None) is not None
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+
+
 def _read_tool_sources_version(dest: Path) -> str | None:
     meta_path = dest / "BUILD_META.json"
-    if meta_path.is_file():
-        try:
+    try:
+        if meta_path.is_file():
             ver = json.loads(meta_path.read_text(encoding="utf-8")).get("version")
             if isinstance(ver, str) and ver.strip():
                 return normalize_version(ver)[0]
-        except (OSError, ValueError, AttributeError):
-            pass
+    except (OSError, ValueError, AttributeError):
+        pass
     pyproject = dest / "pyproject.toml"
-    if pyproject.is_file():
-        try:
+    try:
+        if pyproject.is_file():
             ver = tomllib.loads(pyproject.read_text(encoding="utf-8")).get("project", {}).get("version")
             if isinstance(ver, str) and ver.strip():
                 return normalize_version(ver)[0]
-        except (OSError, ValueError, AttributeError):
-            pass
+    except (OSError, ValueError, AttributeError):
+        pass
     return None
 
 
 def _probe_wheel_python(python_exe: Path) -> tuple[bool, str | None]:
+    """Read the target interpreter's distribution, independently of the incoming bundle."""
     if not python_exe.is_file():
         return False, None
+    probe = """
+import importlib.metadata as metadata
+import importlib.util
+import json
+spec = importlib.util.find_spec("harness_mux")
+info = {"path": spec.origin if spec else None}
+try:
+    dist = metadata.distribution("harness-mux")
+    info["path"] = info["path"] or str(dist.locate_file(""))
+    info["version"] = dist.version
+except metadata.PackageNotFoundError:
+    pass
+print(json.dumps(info))
+"""
     try:
+        # Ignore PYTHONPATH and the working directory, but include user-site wheels.
         proc = subprocess.run(
-            [
-                str(python_exe),
-                "-I",
-                "-B",
-                "-c",
-                "import json, harness_mux; from pathlib import Path, PureWindowsPath; "
-                "print(json.dumps({'path': str(Path(harness_mux.__file__).resolve()), "
-                "'version': getattr(harness_mux, '__version__', None)}))",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=10,
+            [str(python_exe), "-E", "-P", "-B", "-c", probe],
+            capture_output=True, text=True, timeout=10,
         )
-    except (OSError, subprocess.SubprocessError):
-        return False, None
-    if proc.returncode != 0:
-        return False, None
-    try:
+        if proc.returncode != 0:
+            return False, None
         info = json.loads(proc.stdout.strip().splitlines()[-1])
-    except (IndexError, json.JSONDecodeError):
+    except (OSError, subprocess.SubprocessError, IndexError, ValueError):
         return False, None
-    mod_path = str(info.get("path") or "")
-    if not mod_path:
-        return False, None
-    parts = {p.lower() for p in Path(mod_path).parts}
-    if "site-packages" not in parts and "dist-packages" not in parts:
+    parts = {p.lower() for p in Path(info.get("path") or "").parts}
+    if not parts.intersection({"site-packages", "dist-packages"}):
         return False, None
     ver_raw = info.get("version")
     ver = None
@@ -678,27 +688,20 @@ def detect_local_installation(
     module_path = Path(__file__).resolve()
     parts_lower = [p.lower() for p in module_path.parts]
     running_kind = "source"
-    wheel_python: str | None = None
-    wheel_version: str | None = None
     if "site-packages" in parts_lower or "dist-packages" in parts_lower:
         running_kind = "wheel"
-        wheel_python = sys.executable
-        wheel_version = __version__
     elif "tool-sources" in parts_lower:
         running_kind = "tool-sources"
     elif (module_path.parents[2] / ".git").exists():
         running_kind = "editable"
 
-    if prefer_launcher_python:
-        # The remote bootstrap runs under the configured Python, even when PATH points elsewhere.
-        shim_path = None
-        installed, wheel_version = _probe_wheel_python(Path(sys.executable))
-        wheel_python = sys.executable if installed else None
-    else:
+    # A configured launcher takes precedence over a different hmux on PATH.
+    shim_path = shim_wheel_py = None
+    if not prefer_launcher_python:
         shim_path, shim_wheel_py = _detect_shim_wheel_python(extra_shim_paths=extra_shim_paths)
-        if wheel_python is None and shim_wheel_py is not None:
-            wheel_python = shim_wheel_py
-            _, wheel_version = _probe_wheel_python(Path(shim_wheel_py))
+    candidate = sys.executable if running_kind == "wheel" else shim_wheel_py or sys.executable
+    installed, wheel_version = _probe_wheel_python(Path(candidate))
+    wheel_python = candidate if installed or running_kind == "wheel" or shim_wheel_py else None
 
     has_ts = bool(tool_sources_targets)
     has_wheel = wheel_python is not None
@@ -840,12 +843,7 @@ def _evaluate_target_versions(
                 installed[f"tool-sources:{kind}"] = inst_ver
             elif kind in ts_versions:
                 path = detected.get("toolSourcesPaths", {}).get(kind)
-                # A placeholder directory with no files is a fresh install.
-                try:
-                    empty = path and next(Path(path).iterdir(), None) is None
-                except OSError:
-                    empty = False
-                if not empty:
+                if not path or has_installation_files(Path(path)):
                     installed[f"tool-sources:{kind}"] = None
             if inst_ver is None:
                 ts_to_install.append(kind)
@@ -859,9 +857,6 @@ def _evaluate_target_versions(
     upgrade_wheel = False
     if mode in {"wheel", "both"}:
         has_wheel = bool(wheel_ver or detected.get("wheelPython"))
-        if not has_wheel and parse_semver(target_ver)[0] >= 1:
-            # Explicit wheel mode may target an interpreter with no hmux shim on PATH.
-            has_wheel, wheel_ver = _probe_wheel_python(Path(sys.executable))
         if has_wheel:
             installed["wheel"] = wheel_ver
         if wheel_ver is None:
@@ -982,6 +977,8 @@ def _run_tool_sources_install(
     proc = subprocess.run(argv, capture_output=True, text=True)
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "").strip()[-600:]
+        if proc.returncode == 2:
+            raise UpgradeUsageError(f"install.py refused the upgrade: {detail}")
         raise UpgradeError(f"install.py failed (exit {proc.returncode}): {detail}")
     try:
         return json.loads(proc.stdout)
@@ -1009,7 +1006,7 @@ def _check_windows_wheel_exe_lock(wheel_python: str) -> None:
     for raw in candidates:
         p = Path(raw)
         stem = p.stem.lower()
-        if stem in {"hmux", "cpr"} and (
+        if stem == "hmux" and (
             p.suffix.lower() == ".exe" or (p.suffix == "" and p.with_suffix(".exe").is_file())
         ):
             raise UpgradeError(
@@ -1087,12 +1084,11 @@ def _local_findings(
     from .config import _config_base, _default_state_dir, default_config_path
 
     findings = sorted(key for key in os.environ if key.startswith("CPR_"))
-    legacy = legacy_config_path(_config_base()).expanduser()
+    legacy = _config_base().expanduser() / "cpr" / "config.json"
     config = {}
     try:
-        active = default_config_path(config_file)
-        if config_file is None and not active.exists() and env_get("HMUX_CONFIG_FILE") is None:
-            active = legacy
+        configured = config_file if config_file is not None else os.environ.get("HMUX_CONFIG_FILE")
+        active = default_config_path(configured if configured is not None else _config_base() / "hmux/config.json")
     except (OSError, ValueError, RuntimeError):
         findings.append("Could not locate active config.json")
         active = None
@@ -1124,7 +1120,7 @@ def _local_findings(
 
     external = unknown = 0
     try:
-        raw = state_dir if state_dir is not None else env_get("HMUX_STATE_DIR")
+        raw = state_dir if state_dir is not None else os.environ.get("HMUX_STATE_DIR")
         if raw is None:
             raw = home / HOME_STATE_NAME if home else config.get("stateDir")
         state = Path(str(raw).strip()).expanduser() if raw else _default_state_dir(ADAPTERS["codex"].home())
@@ -1243,7 +1239,6 @@ def run_local_upgrade(
     detected = detect_local_installation(
         home_overrides=home_overrides, extra_shim_paths=extra_shim_paths, prefer_launcher_python=prefer_launcher_python,
     )
-    current_ver = detected["currentVersion"]
     install_python = str(python_exe or detected["python"])
 
     artifact_kind = None
@@ -1292,9 +1287,12 @@ def run_local_upgrade(
     installed, ts_to_install, should_upgrade_wheel = _evaluate_target_versions(
         target_ver, mode=eff_mode, targets=eff_targets, detected=detected, force=force, check_only=check_only,
     )
+    # The bootstrap imports this module from the incoming bundle. Report the oldest
+    # installed target when versions differ, retaining the launcher as a separate guard.
+    current_ver = min((v for v in installed.values() if v), key=parse_semver, default=detected["currentVersion"])
     writes = bool(ts_to_install or should_upgrade_wheel)
     report = _breaking_report(
-        {"launcher": current_ver, **installed} if writes else {}, target_ver,
+        {"launcher": detected["currentVersion"], **installed} if writes else {}, target_ver,
         accepted=accept_breaking, preview=check_only or dry_run, home=(home_overrides or {}).get("codex"),
         config_file=config_file, state_dir=state_dir, explicit_local_node=explicit_local_node,
         from_file=from_file, expected_sha256=expected_sha256, repo=repo, mode=mode, target=target,
@@ -1305,7 +1303,7 @@ def run_local_upgrade(
     plan = {**source, "currentVersion": current_ver, "targetVersion": target_ver, "tag": target_tag, **report}
     if check_only:
         comparisons = [compare_versions(v, target_ver) for v in (current_ver, *installed.values()) if v]
-        status = "update_available" if -1 in comparisons else "up_to_date"
+        status = "update_available" if -1 in comparisons or None in installed.values() else "up_to_date"
         if status == "up_to_date" and 1 in comparisons:
             status = "downgrade" if from_file is not None else "ahead"
         if from_file is None:
@@ -1590,7 +1588,7 @@ with tempfile.TemporaryDirectory(prefix="hmux-remote-upgrade-") as tmp:
         print(json.dumps({"ok": True, "result": res}, ensure_ascii=True))
     except Exception as exc:
         print(json.dumps({"ok": False, "error": str(exc), "errorType": type(exc).__name__}, ensure_ascii=True))
-        raise SystemExit(1)
+        raise SystemExit(2 if type(exc).__name__ == "UpgradeUsageError" else 1)
 """.strip()
 
 
@@ -1734,14 +1732,16 @@ async def run_remote_push_upgrade(
 
     _, target_tag = normalize_version(target_ver)
     major = parse_semver(target_ver)[0]
-    # RPC silently retries missing hmux via cpr. Pin the launcher for 1.x pushes:
-    # the staging bootstrap cannot infer a matching Python from a hidden fallback.
-    pin_launcher = major >= 1 and spec.remote_command is None and not (check_only or dry_run)
+    # The ping and staging bootstrap must use the same launcher.
+    pin_launcher = spec.remote_command is None
     transport = SshTransport(replace(spec, remote_command="hmux") if pin_launcher else spec)
     launcher_error = (
         f"Cannot verify that the remote launcher and upgrade Python on '{spec.name}' match. "
-        "Do not rely on cpr fallback. Verify the installation and upgrade locally on the target node."
+        "Verify the installation and upgrade locally on the target node."
     )
+    tokens = _parse_remote_command_tokens(spec, spec.remote_os)
+    if tokens and PureWindowsPath(tokens[0]).stem.lower() == "cpr":
+        raise UpgradeUsageError(f"Change nodes.{spec.name}.remoteCommand to hmux or upgrade locally.")
     try:
         ping_res = await transport.call("ping", {}, timeout=min(timeout, 30.0))
     except RemoteRpcError as error:
@@ -1761,14 +1761,8 @@ async def run_remote_push_upgrade(
         node=spec.name, from_file=from_file, expected_sha256=expected_sha256, repo=repo, mode=mode, target=target,
         python_exe=python_exe, skip_deps=skip_deps, force=force, timeout=timeout,
     )
-    if report["breaking"]["required"]:
-        tokens = _parse_remote_command_tokens(spec, remote_os)
-        if any(PureWindowsPath(token).stem.lower() == "cpr" for token in tokens):
-            if not (check_only or dry_run):
-                raise UpgradeUsageError(launcher_error)
-            report["notes"].append(launcher_error)
-        if not (accept_breaking or check_only or dry_run):
-            raise UpgradeUsageError(" ".join(report["notes"]))
+    if report["breaking"]["required"] and not (accept_breaking or check_only or dry_run):
+        raise UpgradeUsageError(" ".join(report["notes"]))
 
     plan = {
         "node": spec.name, "remoteNodeId": remote_node_id, "remoteOs": remote_os,
@@ -1911,6 +1905,12 @@ async def run_remote_push_upgrade(
         if proc.returncode != 0 or not isinstance(parsed, dict) or not parsed.get("ok"):
             err = (parsed or {}).get("error") if isinstance(parsed, dict) else None
             detail = err or stderr_text[-500:] or stdout_text[-500:] or f"exit code {proc.returncode}"
+            if isinstance(parsed, dict) and parsed.get("errorType") == "UpgradeUsageError":
+                # A retry using the bootstrap's temporary bundle would point at a deleted file.
+                reason, retry, _ = detail.partition(" After review, retry: ")
+                if retry:
+                    reason += f" After review, repeat the original --node {spec.name} upgrade with --accept-breaking."
+                raise UpgradeUsageError(f"Remote upgrade refused on node '{spec.name}': {reason}")
             raise UpgradeError(f"Remote push upgrade failed on node '{spec.name}': {detail}")
 
         remote_result = parsed.get("result") or {}

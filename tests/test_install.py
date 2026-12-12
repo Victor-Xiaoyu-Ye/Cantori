@@ -14,11 +14,11 @@ from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location('cpr_install', ROOT / 'scripts/install.py')
+SPEC = importlib.util.spec_from_file_location('hmux_install', ROOT / 'scripts/install.py')
 installer = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(installer)
 
-from codex_provider_runtime import config
+from harness_mux import config
 
 
 def test_config_and_installer_serialize_updates_with_node_add(tmp_path, monkeypatch):
@@ -63,7 +63,7 @@ def test_config_and_installer_serialize_updates_with_node_add(tmp_path, monkeypa
 
 class InstallTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix='cpr-install-fixture-')
+        self.temp = tempfile.TemporaryDirectory(prefix='hmux-install-fixture-')
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name).resolve()
         self.source = self.root / 'source'
@@ -76,7 +76,7 @@ class InstallTests(unittest.TestCase):
                 shutil.copy2(ROOT / relative, path)
             else:
                 path.write_text('fixture\n', encoding='utf-8')
-        (self.source / 'pyproject.toml').write_text('[project]\nname="fixture"\ndependencies=["websockets>=14,<17", "wsproto>=1.2,<2", "psutil>=6,<8"]\n')
+        (self.source / 'pyproject.toml').write_text('[project]\nname="fixture"\nversion="1.0.0"\ndependencies=["websockets>=14,<17", "wsproto>=1.2,<2", "psutil>=6,<8"]\n')
         package = self.source / 'src/harness_mux'
         package.mkdir(parents=True)
         (package / '__init__.py').write_text('')
@@ -111,7 +111,7 @@ class InstallTests(unittest.TestCase):
             self.assertFalse(destination.is_symlink())
             self.assertEqual(destination.name, 'harness-mux')
             self.assertEqual(sorted(p.name for p in (destination / 'skills').iterdir()), sorted(installer.ALL_SKILLS))
-            self.assertTrue((destination / 'src/codex_provider_runtime/__init__.py').is_file())
+            self.assertFalse((destination / 'src/codex_provider_runtime').exists())
             docs = [
                 'acp-v1.md', 'architecture.md', 'codex-queue.md', 'codex-threads.md', 'drivers.md',
                 'handoff.md', 'harnesses', 'history-search.md', 'inbox-wait.md', 'mail.md', 'messaging.md',
@@ -306,22 +306,16 @@ class InstallTests(unittest.TestCase):
             (links / name).symlink_to(os.path.relpath(target, links), target_is_directory=True)
 
     @unittest.skipIf(os.name == 'nt', 'Legacy symlink fixture requires symlink privileges')
-    def test_migrates_owned_skill_links_and_removes_old_codex_external_link(self):
+    def test_legacy_tree_and_links_require_manual_switch_even_with_confirmation(self):
         self.install_legacy_skill_links(self.codex, installer.ALL_SKILLS)
-        self.install_legacy_skill_links(self.claude, installer.EXTERNAL_SKILLS)
-        independent = self.codex / 'skills/codex-delegation'
-        independent.mkdir()
-        (independent / 'SKILL.md').write_text('independent installation')
-        self.install()
-        for home, names in [(self.codex, installer.CODEX_SKILLS), (self.claude, installer.EXTERNAL_SKILLS)]:
-            for name in names:
-                self.assertEqual((home / 'skills' / name).resolve(), self.destination(home) / 'skills' / name)
-        removed = self.codex / 'skills/codex-provider-external'
-        self.assertFalse(os.path.lexists(removed))
-        self.assertEqual((installer.legacy_skill(self.codex, removed.name) / 'SKILL.md').read_text(),
-                         'old installation')
-        self.assertEqual((independent / 'SKILL.md').read_text(), 'independent installation')
-        self.assertFalse((ROOT / 'skills/codex-delegation').exists())
+        with self.assertRaisesRegex(installer.InstallError, 'Back up.*switch'):
+            self.install(accept_breaking=True)
+        self.assertFalse(self.destination(self.codex).exists())
+        self.assertFalse(self.destination(self.claude).exists())
+        for name in installer.ALL_SKILLS:
+            link = self.codex / 'skills' / name
+            self.assertTrue(link.is_symlink())
+            self.assertEqual((link / 'SKILL.md').read_text(), 'old installation')
 
     @unittest.skipIf(os.name == 'nt', 'Legacy symlink fixture requires symlink privileges')
     def test_unrelated_skill_link_is_never_replaced_or_removed(self):
@@ -341,38 +335,24 @@ class InstallTests(unittest.TestCase):
         self.install(target='codex')
         self.assertEqual(external.resolve(), other)
 
-    @unittest.skipIf(os.name == 'nt', 'Legacy symlink fixture requires symlink privileges')
-    def test_failed_config_write_restores_migrated_and_removed_links(self):
-        self.install_legacy_skill_links(self.codex, installer.ALL_SKILLS)
+    def test_failed_config_write_rolls_back_new_links(self):
         with patch.object(installer, 'save_state_dir', side_effect=config.ConfigError('fixture write failure')):
             with self.assertRaisesRegex(config.ConfigError, 'write failure'):
                 self.install(target='codex', state_dir=self.root / 'state', config_file=self.root / 'new.json')
         self.assertFalse(self.destination(self.codex).exists())
-        for name in installer.ALL_SKILLS:
-            self.assertEqual((self.codex / 'skills' / name).resolve(), installer.legacy_skill(self.codex, name))
+        self.assertFalse(list((self.codex / 'skills').iterdir()))
 
-    def test_first_installer_config_write_preserves_legacy_fields(self):
-        cfg_root = self.root / 'config'
-        legacy = cfg_root / 'cpr/config.json'
-        legacy.parent.mkdir(parents=True)
+    def test_installer_config_write_preserves_existing_fields(self):
+        primary = self.root / 'config.json'
         fields = {
             'busDir': str(self.root / 'bus'),
-            'nodes': {'peer': {'target': 'host', 'remoteCpr': 'cpr'}},
+            'nodes': {'peer': {'target': 'host'}},
             'unknown': {'preserve': True},
         }
-        legacy.write_text(json.dumps(fields), encoding='utf-8')
-        env = 'APPDATA' if os.name == 'nt' else 'XDG_CONFIG_HOME'
-        with patch.dict(os.environ, {env: str(cfg_root)}):
-            os.environ.pop('CPR_CONFIG_FILE', None)
-            os.environ.pop('HMUX_CONFIG_FILE', None)
-            result = self.install(target='codex', state_dir=self.root / 'state')
-        primary = cfg_root / 'hmux/config.json'
+        primary.write_text(json.dumps(fields), encoding='utf-8')
+        result = self.install(target='codex', state_dir=self.root / 'state', config_file=primary)
         self.assertEqual(result['configFile'], str(primary))
-        self.assertEqual(json.loads(primary.read_bytes()), {
-            **fields, 'stateDir': str(self.root / 'state'),
-            'nodes': {'peer': {**fields['nodes']['peer'], 'remoteCommand': 'cpr'}},
-        })
-        self.assertEqual(json.loads(legacy.read_bytes()), fields)
+        self.assertEqual(json.loads(primary.read_bytes()), {**fields, 'stateDir': str(self.root / 'state')})
 
     def test_invalid_state_dir_or_failed_install_does_not_mutate_config(self):
         cfg_file = self.root / 'neutral-cfg' / 'config.json'

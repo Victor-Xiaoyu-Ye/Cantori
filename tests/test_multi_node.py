@@ -12,20 +12,20 @@ import time
 
 import pytest
 
-from codex_provider_runtime import cli, presence as presence_mod, rpc as rpc_mod
-from codex_provider_runtime.config import (
+from harness_mux import cli, presence as presence_mod, rpc as rpc_mod
+from harness_mux.config import (
     ConfigUsageError,
     save_config_fields,
     save_node_config,
     validate_ssh_options,
 )
-from codex_provider_runtime.inbox import ConsumerBusyError, CursorStore, InboxDoorbell, InboxStore
-from codex_provider_runtime.mail import MailStore
-from codex_provider_runtime.nodes import NodeRegistry, NodeSpec
-from codex_provider_runtime.presence import PresenceStore
-from codex_provider_runtime.rpc import DeliveryUnknownError, PROTO_VERSION, SshTransport, build_ssh_argv
-from codex_provider_runtime.tasks import Tasks
-from codex_provider_runtime.transport import TransportError
+from harness_mux.inbox import ConsumerBusyError, CursorStore, InboxDoorbell, InboxStore
+from harness_mux.mail import MailStore
+from harness_mux.nodes import NodeRegistry, NodeSpec
+from harness_mux.presence import PresenceStore
+from harness_mux.rpc import DeliveryUnknownError, PROTO_VERSION, SshTransport, build_ssh_argv
+from harness_mux.tasks import Tasks
+from harness_mux.transport import TransportError
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,7 +40,7 @@ def _run_cli(argv: list[str], capsys) -> tuple[int, str, str]:
 
 def test_node_config_security_and_cross_platform_ssh_argv(tmp_path: Path, monkeypatch, capsys):
     cfg_file = tmp_path / "cfg" / "config.json"
-    monkeypatch.setenv("CPR_CONFIG_FILE", str(cfg_file))
+    monkeypatch.setenv("HMUX_CONFIG_FILE", str(cfg_file))
 
     # Reject dangerous SSH options
     for bad in (
@@ -65,7 +65,7 @@ def test_node_config_security_and_cross_platform_ssh_argv(tmp_path: Path, monkey
     code, out, err = _run_cli(
         [
             "node", "add", "cpu05", "--ssh", "cpu05.internal",
-            "--remote-cpr", "python3 /opt/cpr/scripts/run.py",
+            "--remote-command", "python3 /opt/hmux/scripts/run.py",
             "--ssh-option", "ConnectTimeout=10",
         ],
         capsys,
@@ -77,7 +77,7 @@ def test_node_config_security_and_cross_platform_ssh_argv(tmp_path: Path, monkey
         [
             "node", "add", "win-pc", "--ssh", "my-win",
             "--remote-os", "windows",
-            "--remote-cpr", "python C:/Users/alice/cpr/scripts/run.py",
+            "--remote-command", "python C:/Users/alice/hmux/scripts/run.py",
         ],
         capsys,
     )
@@ -115,7 +115,7 @@ def test_node_config_security_and_cross_platform_ssh_argv(tmp_path: Path, monkey
 def test_object_ownership_node_vs_bus_and_qualified_refs(tmp_path: Path, monkeypatch):
     cfg_file = tmp_path / "cfg" / "config.json"
     bus_dir = tmp_path / "shared-ceph-bus"
-    monkeypatch.setenv("CPR_CONFIG_FILE", str(cfg_file))
+    monkeypatch.setenv("HMUX_CONFIG_FILE", str(cfg_file))
 
     save_config_fields(node_id="cpu04", bus="ceph-a", bus_dir=bus_dir, config_path=cfg_file)
     save_node_config("cpu05", {"transport": "ssh", "target": "host5", "bus": "ceph-a"}, config_path=cfg_file)
@@ -148,10 +148,10 @@ def test_rpc_stdio_utf8_two_phase_wait_and_stdin_eof(tmp_path: Path):
     bus_dir = tmp_path / "remote-bus"
     env = {
         **os.environ,
-        "CPR_CONFIG_FILE": str(tmp_path / "remote-cfg.json"),
-        "CPR_STATE_DIR": str(state_dir),
-        "CPR_BUS_DIR": str(bus_dir),
-        "CPR_NODE_ID": "cpu05",
+        "HMUX_CONFIG_FILE": str(tmp_path / "remote-cfg.json"),
+        "HMUX_STATE_DIR": str(state_dir),
+        "HMUX_BUS_DIR": str(bus_dir),
+        "HMUX_NODE_ID": "cpu05",
     }
 
     def call_rpc(envelope: dict) -> dict:
@@ -419,7 +419,7 @@ def test_daemon_free_presence_states_and_gc(tmp_path: Path):
     p_file.write_text(json.dumps(data), encoding="utf-8")
     assert store.list_instances()[0]["status"] == "stale"
 
-    from codex_provider_runtime.gc import run_gc
+    from harness_mux.gc import run_gc
     gc_res = run_gc(state_dir, run_dir, bus_dir=bus_dir, max_age_days=1.0)
     assert gc_res["presenceFilesRemoved"] == 1
     assert store.list_instances() == []
@@ -432,9 +432,9 @@ def test_cross_node_multiplexed_wait_over_mock_ssh(tmp_path: Path, monkeypatch, 
     local_state = tmp_path / "local-state"
     remote_state = tmp_path / "remote-state"
 
-    monkeypatch.setenv("CPR_CONFIG_FILE", str(cfg_file))
-    monkeypatch.setenv("CPR_STATE_DIR", str(local_state))
-    monkeypatch.delenv("CPR_BUS_DIR", raising=False)
+    monkeypatch.setenv("HMUX_CONFIG_FILE", str(cfg_file))
+    monkeypatch.setenv("HMUX_STATE_DIR", str(local_state))
+    monkeypatch.delenv("HMUX_BUS_DIR", raising=False)
 
     # Register fake remote node whose transport command is patched to invoke local `python run.py rpc` with remote stateDir
     save_node_config(
@@ -467,7 +467,7 @@ def test_cross_node_multiplexed_wait_over_mock_ssh(tmp_path: Path, monkeypatch, 
             ],
             check=True,
             capture_output=True,
-            env={**os.environ, "CPR_CONFIG_FILE": str(tmp_path / "other-cfg.json")},
+            env={**os.environ, "HMUX_CONFIG_FILE": str(tmp_path / "other-cfg.json")},
         )
 
     t_push = threading.Thread(target=_delayed_push, daemon=True)
@@ -525,7 +525,7 @@ def test_cross_node_multiplexed_wait_over_mock_ssh(tmp_path: Path, monkeypatch, 
 
 
 def test_ssh_control_path_distinguishes_connection_options(tmp_path, monkeypatch):
-    monkeypatch.setenv("CPR_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("HMUX_RUNTIME_DIR", str(tmp_path))
     monkeypatch.setattr(rpc_mod.sys, "platform", "linux")
 
     def socket_for(*options):
@@ -587,7 +587,7 @@ def test_ssh_control_path_escapes_literal_percent(tmp_path, monkeypatch):
 @pytest.mark.parametrize("mixed", [False, True])
 def test_wait_uses_bare_same_bus_target_and_preserves_local_peek(tmp_path, monkeypatch, capsys, qualifier, mixed):
     cfg = tmp_path / "config.json"
-    monkeypatch.setenv("CPR_CONFIG_FILE", str(cfg))
+    monkeypatch.setenv("HMUX_CONFIG_FILE", str(cfg))
     save_config_fields(bus="lab", node_id="this-node", config_path=cfg)
     save_node_config("peer", {"target": "peer-host", "bus": "lab"}, config_path=cfg)
     save_node_config("other", {"target": "other-host"}, config_path=cfg)
@@ -615,7 +615,7 @@ def test_wait_uses_bare_same_bus_target_and_preserves_local_peek(tmp_path, monke
 
 def test_cross_node_wait_passes_provider_to_remote_thread_resolution(tmp_path, monkeypatch, capsys):
     cfg = tmp_path / "config.json"
-    monkeypatch.setenv("CPR_CONFIG_FILE", str(cfg))
+    monkeypatch.setenv("HMUX_CONFIG_FILE", str(cfg))
     save_node_config("peer", {"target": "peer-host"}, config_path=cfg)
     resolved = []
 
@@ -646,7 +646,7 @@ def test_cross_node_wait_passes_provider_to_remote_thread_resolution(tmp_path, m
 @pytest.mark.parametrize("timeouts", [False, True])
 def test_cross_node_wait_reports_all_failures_but_preserves_real_timeout(tmp_path, monkeypatch, capsys, timeouts):
     cfg = tmp_path / "config.json"
-    monkeypatch.setenv("CPR_CONFIG_FILE", str(cfg))
+    monkeypatch.setenv("HMUX_CONFIG_FILE", str(cfg))
     for node in ("one", "two"):
         save_node_config(node, {"target": node}, config_path=cfg)
 
@@ -671,7 +671,7 @@ def test_remote_mutation_wait_zero_has_no_deadline_and_preserves_delivery_unknow
     tmp_path, monkeypatch, capsys, command, disconnect,
 ):
     cfg = tmp_path / "config.json"
-    monkeypatch.setenv("CPR_CONFIG_FILE", str(cfg))
+    monkeypatch.setenv("HMUX_CONFIG_FILE", str(cfg))
     save_node_config("peer", {"target": "peer-host"}, config_path=cfg)
     original = SshTransport.call
     timeouts = []
@@ -702,9 +702,9 @@ def test_remote_mutation_wait_zero_has_no_deadline_and_preserves_delivery_unknow
 
 def test_presence_activity_keeps_listener_pid_sockets_and_owner(tmp_path, monkeypatch, capsys):
     bus = tmp_path / "bus"
-    monkeypatch.setenv("CPR_CONFIG_FILE", str(tmp_path / "config.json"))
-    monkeypatch.setenv("CPR_NODE_ID", "test-node")
-    monkeypatch.setenv("CPR_INSTANCE_ID", "script:test-node:session")
+    monkeypatch.setenv("HMUX_CONFIG_FILE", str(tmp_path / "config.json"))
+    monkeypatch.setenv("HMUX_NODE_ID", "test-node")
+    monkeypatch.setenv("HMUX_INSTANCE_ID", "script:test-node:session")
     store = PresenceStore(bus, "test-node")
     pid = os.getpid()
     listener_pid = pid + 1
@@ -735,8 +735,8 @@ def test_presence_activity_keeps_listener_pid_sockets_and_owner(tmp_path, monkey
 
 
 async def test_legacy_commit_token_applies_and_rejects_newer_cursor_progress(tmp_path):
-    from codex_provider_runtime.inbox import InboxUsageError
-    from codex_provider_runtime.state import atomic_json
+    from harness_mux.inbox import InboxUsageError
+    from harness_mux.state import atomic_json
 
     store = CursorStore(tmp_path, tmp_path / "run")
     await store.anchor_thread("lead", "thread", baseline_turn_id="t1")
@@ -763,7 +763,7 @@ async def test_legacy_commit_token_applies_and_rejects_newer_cursor_progress(tmp
 @pytest.mark.parametrize("remote", [False, True])
 def test_inbox_payload_file_uses_same_parser_for_local_and_remote(tmp_path, monkeypatch, capsys, remote):
     cfg = tmp_path / "config.json"
-    monkeypatch.setenv("CPR_CONFIG_FILE", str(cfg))
+    monkeypatch.setenv("HMUX_CONFIG_FILE", str(cfg))
     save_node_config("peer", {"target": "peer-host"}, config_path=cfg)
 
     async def call(self, op, args, **kwargs):
@@ -817,33 +817,25 @@ async def test_rpc_flushes_one_response_before_deferred_cursor_commit(monkeypatc
     assert json.loads(capsys.readouterr().err)["errorType"] == "ConsumerBusyError"
 
 
-def test_remote_command_precedence_and_legacy_flag(tmp_path, capsys):
+@pytest.mark.parametrize("legacy", [True, False])
+def test_remote_command_config(tmp_path, capsys, legacy):
     cfg = tmp_path / "config.json"
-    cfg.write_text(json.dumps({"nodes": {
-        "old": {"target": "old-host", "remoteCpr": ["python3", "/old/run.py"]},
-        "both": {"target": "new-host", "remoteCpr": "ignored", "remoteCommand": ["python3", "/new/run.py"]},
-    }}), encoding="utf-8")
-    registry = NodeRegistry.load(config_path=cfg, state_dir=tmp_path / "local")
-    assert build_ssh_argv(registry.get("old"), multiplex=False)[-1] == "python3 /old/run.py rpc"
-    assert build_ssh_argv(registry.get("both"), multiplex=False)[-1] == "python3 /new/run.py rpc"
-    assert registry.get("both").to_public_dict()["remoteCommand"] == ["python3", "/new/run.py"]
-
-    for flag in ("--remote-command", "--remote-cpr"):
-        code, out, err = _run_cli([
-            "--config-file", str(cfg), "node", "add", "custom", "--ssh", "host", flag, "cpr",
-        ], capsys)
-        assert code == 0, err
-        assert json.loads(out)["spec"]["remoteCommand"] == "cpr"
-    persisted = json.loads(cfg.read_bytes())["nodes"]
-    assert persisted["old"]["remoteCpr"] == persisted["old"]["remoteCommand"] == ["python3", "/old/run.py"]
-    assert persisted["both"]["remoteCpr"] == persisted["both"]["remoteCommand"] == ["python3", "/new/run.py"]
-    assert persisted["custom"]["remoteCpr"] == persisted["custom"]["remoteCommand"] == "cpr"
+    command = ["python3", "/new/run.py"]
+    entry = {"target": "host", "remoteCommand": command}
+    if legacy:
+        entry["remoteCpr"] = command
+    cfg.write_text(json.dumps({"nodes": {"peer": entry}}), encoding="utf-8")
+    peer = NodeRegistry.load(config_path=cfg, state_dir=tmp_path / "local").get("peer")
+    assert build_ssh_argv(peer, multiplex=False)[-1] == "python3 /new/run.py rpc"
+    assert peer.to_public_dict()["remoteCommand"] == command
+    assert "remoteCpr" not in peer.to_public_dict()
+    assert ("nodes.peer.remoteCpr is deprecated" in capsys.readouterr().err) == legacy
 
 
 @pytest.mark.parametrize("wait", [False, True])
 @pytest.mark.parametrize("hmux_available", [False, True])
 @pytest.mark.asyncio
-async def test_default_ssh_bootstrap_uses_legacy_only_when_hmux_is_missing(monkeypatch, wait, hmux_available):
+async def test_explicit_hmux_does_not_retry_missing_command(monkeypatch, wait, hmux_available):
     attempts = []
     build = rpc_mod.build_ssh_argv
     missing = 'import sys; print("sh: 1: hmux: not found", file=sys.stderr); sys.exit(127)'
@@ -859,29 +851,21 @@ async def test_default_ssh_bootstrap_uses_legacy_only_when_hmux_is_missing(monke
         return [sys.executable, "-c", response]
 
     monkeypatch.setattr(rpc_mod, "build_ssh_argv", fake_ssh)
-    transport = SshTransport(NodeSpec(name="peer", target="host"))
+    transport = SshTransport(NodeSpec(name="peer", target="host", remote_command="hmux"))
     if wait:
-        result = await transport.call_wait({"inbox": ["demo"]}, timeout=1)
-        assert result["request"]["exitOnStdinEof"] is True
+        call = transport.call_wait({"inbox": ["demo"]}, timeout=1)
     else:
-        result = await transport.call("mail.send", {}, mutating=True, request_id="fixture-id", timeout=1)
-        assert result["request"]["requestId"] == "fixture-id"
-    assert attempts == (["hmux rpc"] if hmux_available else ["hmux rpc", "cpr rpc"])
-
-
-@pytest.mark.parametrize(("code", "diagnostic"), [
-    (127, b"bash: line 1: hmux: command not found"),
-    (127, b"zsh:1: command not found: hmux"),
-    (9009, b"'hmux' is not recognized as an internal or external command,\r\noperable program or batch file."),
-    (1, b"hmux : The term 'hmux' is not recognized\r\nFullyQualifiedErrorId : CommandNotFoundException"),
-])
-def test_ssh_missing_command_is_only_recognized_before_rpc_output(code, diagnostic):
-    from harness_mux.compat import hmux_command_missing
-
-    assert hmux_command_missing(b"", diagnostic, code)
-    assert not hmux_command_missing(b'{"ok":false}', diagnostic, code)
-    assert not hmux_command_missing(b"", diagnostic, 255)
-    assert not hmux_command_missing(b"", b"sh: python: command not found", code)
+        call = transport.call("mail.send", {}, mutating=True, request_id="fixture-id", timeout=1)
+    if hmux_available:
+        result = await call
+        if wait:
+            assert result["request"]["exitOnStdinEof"] is True
+        else:
+            assert result["request"]["requestId"] == "fixture-id"
+    else:
+        with pytest.raises(rpc_mod.RemoteRpcError, match="hmux: not found"):
+            await call
+    assert attempts == ["hmux rpc"]
 
 
 @pytest.mark.parametrize("shared,identity,expected", [

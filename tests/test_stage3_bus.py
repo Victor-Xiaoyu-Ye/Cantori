@@ -324,7 +324,7 @@ async def test_bus_local_declarations_and_legacy_sender(short_dir, monkeypatch):
 @pytest.mark.skipif(not inbox.UNIX_DGRAM_SUPPORTED, reason="Unix datagram sockets")
 async def test_v041_and_current_doorbells_wake_in_both_directions(short_dir, monkeypatch):
     bus, base = short_dir / "bus", short_dir / "run"
-    monkeypatch.setenv("CPR_RUNTIME_DIR", str(base))
+    monkeypatch.setenv("HMUX_RUNTIME_DIR", str(base))
     rt = runtime.Runtime(home=short_dir / "unread-home", bus_dir=bus, config_path=short_dir / "cfg", bus_only=True)
     user = str(os.getuid())
     old_dir = base / ("cpr-" + key(str(bus) + user)[:12])

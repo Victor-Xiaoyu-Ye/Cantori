@@ -11,12 +11,11 @@ from unittest.mock import patch
 
 from websockets.legacy.server import unix_serve
 
-from harness_mux.compat import env_get
-from codex_provider_runtime import __version__
-from codex_provider_runtime.transport import Rpc, RpcError, TransportError
+from harness_mux import __version__
+from harness_mux.transport import Rpc, RpcError, TransportError
 
 
-BINARY = Path(env_get("HMUX_TEST_BINARY") or
+BINARY = Path(os.environ.get("HMUX_TEST_BINARY") or
               (Path.home() / '.cache/codex-provider-runtime/toolchains/0.167.0/codex'))
 try:
     HAS_BINARY = BINARY.is_file()
@@ -28,7 +27,7 @@ UNIX_FIXTURE = os.name != 'nt' and hasattr(socket, 'AF_UNIX')
 @unittest.skipUnless(UNIX_FIXTURE, 'Python Unix server fixture unavailable; native integration covers Windows proxy')
 class RpcTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.temporary = tempfile.TemporaryDirectory(prefix='cpr-transport-')
+        self.temporary = tempfile.TemporaryDirectory(prefix='hmux-transport-')
         self.addCleanup(self.temporary.cleanup)
         self.path = Path(self.temporary.name) / 'fixture.sock'
         self.incoming = asyncio.Queue()
@@ -36,7 +35,7 @@ class RpcTests(unittest.IsolatedAsyncioTestCase):
         self.connection = None
         self.init = None
         self.server = await unix_serve(self.handle, str(self.path))
-        self.force = patch.dict(os.environ, {'CPR_FORCE_PROXY': '0'})
+        self.force = patch.dict(os.environ, {'HMUX_FORCE_PROXY': '0'})
         self.force.start()
         self.addCleanup(self.force.stop)
 
@@ -155,7 +154,7 @@ class RpcTests(unittest.IsolatedAsyncioTestCase):
 class ProxyRpcTests(RpcTests):
     async def asyncSetUp(self):
         await super().asyncSetUp()
-        self.proxy_environment = patch.dict(os.environ, {'CPR_FORCE_PROXY': '1'})
+        self.proxy_environment = patch.dict(os.environ, {'HMUX_FORCE_PROXY': '1'})
         self.proxy_environment.start()
         self.addCleanup(self.proxy_environment.stop)
 
@@ -172,7 +171,7 @@ class ProxyRpcTests(RpcTests):
             self.assertIsNone(process.returncode)
         self.assertIsNotNone(process.returncode)
         # Closing the owned tunnel must leave the listening server available.
-        with patch.dict(os.environ, {'CPR_FORCE_PROXY': '0'}):
+        with patch.dict(os.environ, {'HMUX_FORCE_PROXY': '0'}):
             async with self.rpc():
                 pass
 

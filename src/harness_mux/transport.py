@@ -16,8 +16,8 @@ import subprocess
 import sys
 from typing import Any
 
-from .compat import env_get
 from . import __version__
+from .state import env_get
 
 
 class TransportError(RuntimeError):
@@ -183,8 +183,9 @@ class Rpc:
     async def __aenter__(self):
         if self._connection is not None or self._closed:
             raise TransportError("RPC connection cannot be reopened")
+        force_proxy = env_get("HMUX_FORCE_PROXY") == "1"
         try:
-            if sys.platform == "win32" or env_get("HMUX_FORCE_PROXY") == "1":
+            if sys.platform == "win32" or force_proxy:
                 # The proxy translates no protocol: stdout/stdin are raw socket bytes.
                 self._connection = _ProxyWebSocket()
                 spawn_kwargs: dict[str, Any] = {}

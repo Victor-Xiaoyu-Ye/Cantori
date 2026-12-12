@@ -15,6 +15,12 @@ import time
 from weakref import WeakValueDictionary
 
 
+# These paths are shared with existing installations, including live 0.x processes.
+HOME_STATE_NAME = "provider-runtime"
+RUNTIME_PREFIX = "cpr-"
+INSTALL_LOCK_NAME = ".codex-provider-runtime-install.lock"
+
+
 _NETWORK_FS_TYPES = frozenset({
     "ceph",
     "nfs",
@@ -36,6 +42,25 @@ _NETWORK_FS_TYPES = frozenset({
     "panfs",
     "beegfs",
 })
+
+
+def env_get(primary: str) -> str | None:
+    """Reject retired aliases without exposing either environment value."""
+    legacy = "CPR_" + primary.removeprefix("HMUX_")
+    if legacy in os.environ:
+        if primary not in os.environ:
+            from .config import ConfigUsageError
+
+            raise ConfigUsageError(f"{legacy} is no longer supported. Rename it to {primary}.")
+        print(f"Warning: {legacy} is deprecated and ignored. Using {primary}.", file=sys.stderr)
+    return os.environ.get(primary)
+
+
+def check_config_env() -> None:
+    # Check addressing settings before resolving any paths or node identities.
+    for suffix in ("CONFIG_FILE", "STATE_DIR", "BUS_DIR", "BUS", "NODE", "NODE_ID", "SOCKET_DIR",
+                   "DEFAULT_PROVIDER_MODE", "AGENT", "SCOPE"):
+        env_get("HMUX_" + suffix)
 
 
 def key(value: str) -> str:

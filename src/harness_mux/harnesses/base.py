@@ -12,8 +12,6 @@ import sys
 import sysconfig
 from typing import Callable
 
-from ..compat import LEGACY_INSTALL_NAME
-
 
 INSTALL_NAME = "harness-mux"
 ALL_SKILLS = ("agent-mailbox", "hmux-sessions", "codex-provider-external", "codex-provider-tasks")
@@ -191,6 +189,25 @@ def create_skill_link(link: Path, target: Path) -> None:
             raise OSError(f"Cannot create skill symlink or junction: {link}")
 
 
+LEGACY_INSTALL_HINT = (
+    "Back up the codex-provider-runtime tree and its skill links, move them aside manually, "
+    "then install harness-mux and switch to hmux."
+)
+
+
+def legacy_install_conflicts(home: Path) -> list[str]:
+    """Report old trees and dangling links without claiming ownership of either."""
+    old = home / "tool-sources" / "codex-provider-runtime"
+    conflicts = [str(old)] if os.path.lexists(old) else []
+    for name in ALL_SKILLS:
+        link = home / "skills" / name
+        if is_link(link):
+            target = resolve_link_target(link)
+            if target.parent.parent.name == old.name:
+                conflicts.append(str(link))
+    return conflicts
+
+
 def skill_source(home: Path) -> Path:
     roots = (
         home / "tool-sources" / INSTALL_NAME,
@@ -207,7 +224,6 @@ def owned_skill_targets(home: Path, name: str, source: Path) -> set[Path]:
     return {
         (source / name).resolve(),
         (home / "tool-sources" / INSTALL_NAME / "skills" / name).resolve(),
-        (home / "tool-sources" / LEGACY_INSTALL_NAME / "skills" / name).resolve(),
     }
 
 
@@ -220,9 +236,8 @@ def skill_status(adapter: Adapter, home: Path, source: Path) -> list[dict]:
             try:
                 target = resolve_link_target(path)
                 owned = target in owned_skill_targets(home, name, source)
-                old = target == (home / "tool-sources" / LEGACY_INSTALL_NAME / "skills" / name).resolve()
                 skill_ok = (target / "SKILL.md").is_file()
-                status = ("wrong-harness" if not expected else "legacy" if old else
+                status = ("wrong-harness" if not expected else
                           "installed" if skill_ok else "broken") if owned else "unrelated"
             except (OSError, RuntimeError):
                 target, status = None, "unrelated"

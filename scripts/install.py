@@ -17,6 +17,7 @@ import datetime
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -25,16 +26,19 @@ import tomllib
 import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from harness_mux.compat import LEGACY_INSTALL_NAME as LEGACY_NAME
 from harness_mux.config import ConfigError, ConfigUsageError, load_user_config, save_state_dir, validate_state_dir
 from harness_mux.harnesses.base import (
     ALL_SKILLS,
     CODEX_SKILLS,
     EXTERNAL_SKILLS,
+    LEGACY_INSTALL_HINT,
     create_skill_link,
+    legacy_install_conflicts,
     resolve_link_target,
 )
 from harness_mux.harnesses.registry import ADAPTERS
+from harness_mux.state import INSTALL_LOCK_NAME
+from harness_mux.upgrade import _read_tool_sources_version, has_installation_files, parse_semver
 
 
 NAME = "harness-mux"
@@ -110,6 +114,10 @@ class InstallError(RuntimeError):
     pass
 
 
+class BreakingInstallError(InstallError):
+    pass
+
+
 def exists(path):
     return os.path.lexists(path)
 
@@ -130,7 +138,7 @@ def remove_link(path):
 
 @contextmanager
 def install_lock(parent):
-    path = parent / f".{LEGACY_NAME}-install.lock"
+    path = parent / INSTALL_LOCK_NAME
     try:
         descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     except FileExistsError as error:
@@ -162,8 +170,7 @@ def copy_source(source, destination):
 
     for relative in FILES:
         copy(source / relative, destination / relative)
-    for package in ("harness_mux", "codex_provider_runtime"):
-        copy(source / "src" / package, destination / "src" / package)
+    copy(source / "src/harness_mux", destination / "src/harness_mux")
     for name in ALL_SKILLS:
         copy(source / "skills" / name, destination / "skills" / name)
         if not (destination / "skills" / name / "SKILL.md").is_file():
@@ -198,10 +205,6 @@ def install_dependencies(stage, python):
         raise InstallError("Vendored dependency import verification failed")
 
 
-def legacy_skill(home, name):
-    return home / "tool-sources" / LEGACY_NAME / "skills" / name
-
-
 def linked_to(link, target):
     resolved_target = target.resolve()
     try:
@@ -215,15 +218,9 @@ def linked_to(link, target):
 
 def check_skill_link(home, name, target):
     link = home / "skills" / name
-    if exists(link) and not (linked_to(link, target) or linked_to(link, legacy_skill(home, name))):
+    if exists(link) and not linked_to(link, target):
         raise InstallError(f"Refusing to replace an unrelated skill: {link}")
     return link
-
-
-def retire_skill_link(link):
-    backup = link.with_name(".old-" + link.name + "-" + uuid.uuid4().hex)
-    os.replace(link, backup)
-    return backup
 
 
 def _skill_link_has_manifest(link):
@@ -251,14 +248,10 @@ def link_skill(home, name, target):
         if resolve_link_target(temporary) != target.resolve() or not _skill_link_has_manifest(temporary):
             raise InstallError(f"Skill link verification failed: {link}")
         check_skill_link(home, name, target)
-        backup = retire_skill_link(link) if exists(link) else None
-        try:
-            os.replace(temporary, link)
-        except BaseException:
-            if backup is not None:
-                os.replace(backup, link)
-            raise
-        return link, backup
+        if exists(link):
+            return None
+        os.replace(temporary, link)
+        return link
     finally:
         if exists(temporary):
             remove_link(temporary)
@@ -280,6 +273,26 @@ def write_build_meta(source, stage):
     (stage / "BUILD_META.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
 
 
+def check_targets(selected, accept_breaking):
+    for item in selected:
+        destination = item["destination"]
+        if exists(destination) and (is_link(destination) or not destination.is_dir()):
+            raise InstallError(f"Runtime destination must be a real directory: {destination}")
+        if not accept_breaking and has_installation_files(destination):
+            version = _read_tool_sources_version(destination)
+            if version is None or parse_semver(version)[0] == 0:
+                raise BreakingInstallError(
+                    f"Breaking changes for {destination} (installed version {version or 'unknown'}). "
+                    "1.0 removes cpr and CPR_* settings. Review configuration and drain in-flight "
+                    "external tasks before retrying with --accept-breaking."
+                )
+        conflicts = legacy_install_conflicts(item["home"])
+        if conflicts:
+            raise InstallError(f"Legacy installation conflict: {', '.join(conflicts)}. {LEGACY_INSTALL_HINT}")
+        for name in item["skills"]:
+            check_skill_link(item["home"], name, destination / "skills" / name)
+
+
 def install(
     source,
     codex_home,
@@ -292,8 +305,11 @@ def install(
     config_file=None,
     pi_home=None,
     dsh_home=None,
+    accept_breaking=False,
 ):
     source = Path(source).expanduser().resolve()
+    if source.name == "codex-provider-runtime":
+        raise InstallError(f"Unsupported legacy source: {source}. {LEGACY_INSTALL_HINT}")
     resolved_state_dir = None
     if state_dir is not None:
         try:
@@ -320,12 +336,7 @@ def install(
         raise InstallError("No install targets selected; specify --target or --external-home")
     if len({item["home"] for item in selected}) != len(selected):
         raise InstallError("Install target homes must be distinct")
-    for item in selected:
-        destination = item["destination"]
-        if exists(destination) and (is_link(destination) or not destination.is_dir()):
-            raise InstallError(f"Runtime destination must be a real directory: {destination}")
-        for name in item["skills"]:
-            check_skill_link(item["home"], name, destination / "skills" / name)
+    check_targets(selected, accept_breaking)
     stages, activated, changed_links = [], [], []
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:8]
     with ExitStack() as locks:
@@ -344,6 +355,8 @@ def install(
                 install_dependencies(selected[0]["stage"], str(python))
                 for item in selected[1:]:
                     shutil.copytree(selected[0]["stage"] / "runtime-deps", item["stage"] / "runtime-deps")
+            # Another installer may have finished between the read-only preflight and locking.
+            check_targets(selected, accept_breaking)
             # Activate only after every selected source/dependency tree is ready.
             for item in selected:
                 destination = item["destination"]
@@ -363,11 +376,6 @@ def install(
                     change = link_skill(item["home"], name, item["destination"] / "skills" / name)
                     if change is not None:
                         changed_links.append(change)
-                if item["kind"] == "codex":
-                    name = "codex-provider-external"
-                    link = item["home"] / "skills" / name
-                    if linked_to(link, legacy_skill(item["home"], name)):
-                        changed_links.append((link, retire_skill_link(link)))
             output = {
                 "installed": [{"target": item["kind"], "path": str(item["destination"]),
                                "backup": str(item["backup"]) if item["backup"] else None,
@@ -380,20 +388,15 @@ def install(
                 output["stateDir"] = written["stateDir"]
                 output["configFile"] = written["configFile"]
         except BaseException:
-            for link, backup in reversed(changed_links):
+            for link in reversed(changed_links):
                 if exists(link):
                     remove_link(link)
-                if backup is not None:
-                    os.replace(backup, link)
             for item in reversed(activated):
                 os.replace(item["destination"], item["stage"])
                 if item["backup"] is not None:
                     os.replace(item["backup"], item["destination"])
             raise
         else:
-            for _, backup in changed_links:
-                if backup is not None:
-                    remove_link(backup)
             return output
         finally:
             for stage in stages:
@@ -412,6 +415,7 @@ def main(argv=None):
                         help="Additional external agent home (e.g. ~/.gemini/config) to receive the runtime and external skill")
     parser.add_argument("--target", choices=("codex", "claude", "pi", "dsh", "both", "external", "all"), default="both")
     parser.add_argument("--python", default=sys.executable)
+    parser.add_argument("--accept-breaking", action="store_true", help="Confirm replacement of a 0.x or unknown installation")
     parser.add_argument("--skip-deps", action="store_true", help="Skip vendoring; tests or externally supplied dependency environments only")
     parser.add_argument("--state-dir", help="Persist a custom shared state directory into user Harness Mux config (outside agent homes)")
     parser.add_argument("--config-file", type=Path, help="Override Harness Mux config file path used with --state-dir")
@@ -429,9 +433,16 @@ def main(argv=None):
             config_file=args.config_file,
             pi_home=args.pi_home,
             dsh_home=args.dsh_home,
+            accept_breaking=args.accept_breaking,
         )
         print(json.dumps(result, indent=2))
         return 0
+    except BreakingInstallError as error:
+        original = sys.argv[1:] if argv is None else argv
+        retry = [sys.executable, str(Path(__file__).resolve()), *original, "--accept-breaking"]
+        command = subprocess.list2cmdline(retry) if os.name == "nt" else shlex.join(retry)
+        print(json.dumps({"error": f"{error} Retry: {command}", "errorType": type(error).__name__}), file=sys.stderr)
+        return 2
     except (InstallError, ConfigError, OSError, ValueError) as error:
         print(json.dumps({"error": str(error), "errorType": type(error).__name__}), file=sys.stderr)
         return 1

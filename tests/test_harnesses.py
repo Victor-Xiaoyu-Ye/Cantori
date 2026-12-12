@@ -225,7 +225,7 @@ def test_setup_dry_run_apply_and_revert_exact_skill_set(homes, name, tmp_path, c
     assert not other.exists()
 
 
-def test_setup_detects_and_restores_old_codex_links(homes, capsys):
+def test_setup_refuses_old_codex_links(homes, capsys):
     home = homes["codex"]
     seed_codex_sources(home)
     skills = home / "skills"
@@ -244,10 +244,12 @@ def test_setup_detects_and_restores_old_codex_links(homes, capsys):
         else:
             raise
     row = call(capsys, "harness", "doctor", "codex")["harnesses"][0]
-    assert any(skill["status"] == "wrong-harness" for skill in row["skills"])
-    call(capsys, "harness", "setup", "codex", "--apply", "--yes")
-    assert not os.path.lexists(wrong)
-    call(capsys, "harness", "setup", "codex", "--revert", "--apply", "--yes")
+    assert any(skill["status"] == "unrelated" and skill["path"] == str(wrong) for skill in row["skills"])
+    preview = call(capsys, "harness", "setup", "codex")
+    assert str(wrong) in preview["conflicts"] and not preview["changes"]
+    error = call(capsys, "harness", "setup", "codex", "--apply", "--yes", code=2)
+    assert "Back up" in error["error"] and "switch" in error["error"]
+    assert not (home / BACKUP_DIR).exists()
     if used_junction:
         assert wrong.resolve() == (home / "tool-sources/codex-provider-runtime/skills/codex-provider-external").resolve()
     else:

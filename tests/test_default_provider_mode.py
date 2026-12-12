@@ -67,13 +67,12 @@ def test_config_set_unset_env_and_home_override_preserve_default_provider_mode(m
     res_legacy = asyncio.run(cli.run(cli.parser().parse_args(["config", "set", "--default-provider-mode", "auto"])))
     assert res_legacy["defaultProviderMode"] == "managed"
 
-    # Environment variable overrides config file (including legacy CPR_ alias and `auto` -> `managed`).
+    # Environment variable overrides config file (including `auto` -> `managed`).
     monkeypatch.setenv("HMUX_DEFAULT_PROVIDER_MODE", "app-only")
     assert runtime.Runtime(home=home, binary=str(fb)).default_provider_mode == "app-only"
-    monkeypatch.delenv("HMUX_DEFAULT_PROVIDER_MODE")
-    monkeypatch.setenv("CPR_DEFAULT_PROVIDER_MODE", "auto")
+    monkeypatch.setenv("HMUX_DEFAULT_PROVIDER_MODE", "auto")
     assert runtime.Runtime(home=home, binary=str(fb)).default_provider_mode == "managed"
-    monkeypatch.delenv("CPR_DEFAULT_PROVIDER_MODE")
+    monkeypatch.delenv("HMUX_DEFAULT_PROVIDER_MODE")
 
     # Legacy config file with raw `"auto"` reports normalized `"managed"` and raw `"auto"`.
     cfg = config.default_config_path()

@@ -1,7 +1,7 @@
 """Daemon-free agent presence records stored in the Layer 2 bus directory.
 
 Presence files are written opportunistically whenever an agent arms/disarms a
-wait listener or invokes a CPR command. No background heartbeat thread is used.
+wait listener or invokes an hmux command. No background heartbeat thread is used.
 """
 from __future__ import annotations
 
@@ -13,8 +13,7 @@ import uuid
 
 import psutil
 
-from .compat import env_get
-from .state import FileLock, atomic_json, key, read_json
+from .state import FileLock, atomic_json, env_get, key, read_json
 
 
 DEFAULT_PRESENCE_TTL = 300.0
@@ -32,7 +31,8 @@ _SESSION_ENV = {
 
 
 def infer_harness(explicit: str | None = None) -> str:
-    raw = (explicit or env_get("HMUX_HARNESS") or "").strip().lower()
+    configured = env_get("HMUX_HARNESS")
+    raw = (explicit or configured or "").strip().lower()
     if raw in VALID_HARNESSES:
         return raw
     if os.environ.get("DSH_SHELL") == "1":
@@ -49,7 +49,8 @@ def infer_harness(explicit: str | None = None) -> str:
 
 
 def infer_instance_id(harness: str, node_id: str, explicit: str | None = None) -> str:
-    override = (explicit or env_get("HMUX_INSTANCE_ID") or "").strip()
+    configured = env_get("HMUX_INSTANCE_ID")
+    override = (explicit or configured or "").strip()
     if override:
         return override if ":" in override else f"{harness}:{node_id}:{override}"
     session = os.environ.get(_SESSION_ENV.get(harness, ""), "").strip()
