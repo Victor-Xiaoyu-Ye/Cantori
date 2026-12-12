@@ -316,10 +316,7 @@ def install(
         raise InstallError(f"Unsupported legacy source: {source}. {LEGACY_INSTALL_HINT}")
     resolved_state_dir = None
     if state_dir is not None:
-        try:
-            resolved_state_dir = validate_state_dir(state_dir)
-        except ConfigUsageError as error:
-            raise InstallError(str(error)) from error
+        resolved_state_dir = validate_state_dir(state_dir)
         load_user_config(config_file)
     selected = []
     homes = {"codex": codex_home, "claude": claude_home, "pi": pi_home, "dsh": dsh_home}

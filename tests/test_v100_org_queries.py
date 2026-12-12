@@ -305,3 +305,18 @@ def test_filtered_cli_through_remote_receiver(paths, monkeypatch, capsys, argv, 
     assert cli.main(base) == 0
     assert [c["op"] for c in calls] == ["ping", op]
     assert not {"origin", "tags"}.intersection(calls[-1]["args"])
+
+
+@pytest.mark.parametrize("limit", [1, 100])
+async def test_filtered_snapshot_cursor_never_skips_unreturned_matches(paths, monkeypatch, limit):
+    catalog = Catalog([thread(i, updatedAt=102 - i) for i in range(1, 102)])
+    monkeypatch.setattr(observe, "open_existing", catalog.open)
+    args = dict(paths, harness="codex", origin="unknown", limit=limit)
+    result = await snapshot.handle_rpc("snapshot.get", args)
+    assert [row["sessionId"] for row in result["sessions"]] == [sid(i) for i in range(1, limit + 1)]
+    assert result["nextCursor"] == (None if limit == 1 else "100")
+    assert result["truncated"] is True and "truncated" in result["warnings"]
+    assert snapshot._project(result, {"origin": "unknown"})["truncated"] is True
+    if result["nextCursor"]:
+        last = await snapshot.handle_rpc("snapshot.get", dict(args, cursor=result["nextCursor"]))
+        assert [row["sessionId"] for row in last["sessions"]] == [sid(101)]

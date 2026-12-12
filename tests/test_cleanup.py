@@ -222,6 +222,8 @@ async def test_manifest_precedes_archive_replay_restore_and_no_receipts(server, 
     path = root / (hashlib.sha256(b"batch").hexdigest() + ".json")
     states = []
     def write(target, data):
+        if target.name == "archive.key":
+            return atomic(target, data)
         assert target == path
         states.append([e["state"] for e in data["entries"]])
         atomic(target, data)
@@ -281,7 +283,7 @@ async def test_revalidate_after_planning(server, monkeypatch, change, reason):
 
     def write(path, data):
         atomic(path, data)
-        if data["entries"][0]["state"] == "planned":
+        if path.name != "archive.key" and data["entries"][0]["state"] == "planned":
             if change == "turn":
                 s.turns[tid] = [turn(tid="different")]
             elif change == "manual":
@@ -693,3 +695,147 @@ def test_batch_disconnect_retains_known_identity(batch_cli, monkeypatch, capsys,
     result = json.loads(capsys.readouterr().err)
     assert known.items() <= result.items() and result["requestId"] == "R"
     assert result["recoveryHint"] and not result["retryable"]
+
+
+@pytest.mark.parametrize("client", [None, "unrecognized"])
+async def test_manual_takeover_persisted_even_when_queued(server, client):
+    tid = server.add(1)
+    server.turns[tid] = [turn(client)]
+    server.queue[tid] = [{"id": "pending"}]
+    before = organization.read_codex_record(server.state, server.home, tid)
+    preview = await cleanup.preview_cleanup(server.resolved)
+    assert not preview["candidates"]
+    assert organization.read_codex_record(server.state, server.home, tid) == before
+    await server.apply()
+    assert organization.read_codex_record(server.state, server.home, tid)["manualTakeover"] is True
+    assert not server.writes
+
+
+@pytest.mark.parametrize("reason", ["acknowledged", "confirmedArchived"])
+@pytest.mark.parametrize("copy_proof", [False, True])
+async def test_forged_skipped_archive_cannot_be_restored(server, reason, copy_proof):
+    good, skipped = server.add(1), server.add(2)
+
+    def change(method, tid):
+        if method == "thread/archive" and tid == good:
+            server.queue[skipped] = [{"id": "pending"}]
+
+    server.hook = change
+    path = Path((await server.apply())["manifest"])
+    manifest = read_json(path)
+    confirmed, forged = manifest["entries"]
+    assert confirmed["state"] == "archived" and forged["state"] == "skipped"
+    server.archived.add(skipped)  # Independently archived later by the user.
+    assert "proof" not in forged
+    forged.update(state="archived", reason=reason)
+    if copy_proof:
+        forged["proof"] = confirmed["proof"]
+    path.write_text(json.dumps(manifest))
+    with pytest.raises(ConfigUsageError):
+        await server.undo(path)
+    assert "thread/unarchive" not in server.calls
+
+
+@pytest.mark.parametrize("phase", ["undo", "attempting", "unknown"])
+async def test_new_turn_after_manual_rearchive_is_never_undone(server, phase):
+    tid = server.add(1)
+
+    def lose(method, thread):
+        if method == "thread/archive":
+            if phase == "attempting":
+                raise InterruptedErrorForTest
+            raise TransportError("lost")
+
+    class InterruptedErrorForTest(Exception):
+        pass
+
+    if phase != "undo":
+        server.hook = lose
+    if phase == "attempting":
+        with pytest.raises(InterruptedErrorForTest):
+            await server.apply()
+    else:
+        await server.apply()
+    server.hook = None
+    server.archived.add(tid)
+    server.turns[tid].insert(0, turn(None, tid="later"))
+    path, = server.state.glob("organization/cleanup/*/*.json")
+    result = await server.undo(path) if phase == "undo" else await server.apply()
+    assert result["entries"][0]["state"] == "skipped"
+    assert read_json(path)["entries"][0]["state"] == "skipped"
+    assert status_code(await server.undo(path)) == 4
+    assert tid in server.archived and "thread/unarchive" not in server.calls
+    assert server.calls.count("thread/archive") == 1
+
+
+@pytest.mark.parametrize("change", ["queued", "notification", "duringList", "otherThread"])
+async def test_final_queue_fence(server, change):
+    tid = server.add(1)
+    server.notifications = asyncio.Queue()
+
+    def race(method, thread):
+        if method == "thread/read" and server.calls.count(method) == 3:
+            if change == "queued":
+                server.queue[tid] = [{"id": "just-added"}]
+            elif change in ("notification", "otherThread"):
+                target = tid if change == "notification" else uid(99)
+                server.notifications.put_nowait(dict(method="thread/queue/changed", params=dict(threadId=target)))
+        if method == "thread/queue/list" and change == "duringList" and server.calls.count("thread/read") >= 3:
+            server.notifications.put_nowait(dict(method="thread/queue/changed", params=dict(threadId=tid)))
+
+    server.hook = race
+    entry, = (await server.apply())["entries"]
+    if change == "otherThread":
+        assert server.calls[-2:] == ["thread/queue/list", "thread/archive"]
+        assert entry["state"] == "archived"
+    else:
+        assert entry["state"] == "skipped" and not server.writes
+    if change != "queued":
+        assert server.notifications.qsize() == 1
+
+
+async def test_missing_confirmation_key_blocks_restore(server):
+    server.add(1)
+    path = Path((await server.apply())["manifest"])
+    key = path.with_name("archive.key")
+    if os.name != "nt":
+        assert key.stat().st_mode & 0o777 == 0o600
+    key.unlink()
+    with pytest.raises(ConfigUsageError):
+        await server.undo(path)
+    assert not key.exists() and "thread/unarchive" not in server.calls
+
+
+async def test_uncertain_attempt_proof_cannot_acknowledge_archive(server):
+    tid = server.add(1)
+
+    def lose(method, thread):
+        if method == "thread/archive":
+            raise TransportError("lost")
+
+    server.hook = lose
+    path = Path((await server.apply())["manifest"])
+    server.archived.add(tid)
+    data = read_json(path)
+    data["entries"][0].update(state="archived", reason="acknowledged")
+    path.write_text(json.dumps(data))
+    with pytest.raises(ConfigUsageError):
+        await server.undo(path)
+    assert "thread/unarchive" not in server.calls
+
+
+async def test_unverifiable_turn_keeps_attempt_unknown(server):
+    tid = server.add(1)
+
+    def lose(method, thread):
+        if method == "thread/archive":
+            raise TransportError("lost")
+
+    server.hook = lose
+    await server.apply()
+    server.archived.add(tid)
+    server.turns[tid] = []
+    replay = await server.apply()
+    assert status_code(replay) == 7 and replay["entries"][0]["state"] == "unknown"
+    assert status_code(await server.undo(replay["manifest"])) == 7
+    assert server.calls.count("thread/archive") == 1 and "thread/unarchive" not in server.calls

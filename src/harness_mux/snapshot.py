@@ -393,10 +393,13 @@ async def _collect(resolved, args):
     rows = sorted(out["sessions"], key=lambda r: r["updatedAt"] or 0, reverse=True)
     if len(rows) > args["limit"] or out["nextCursor"]:
         out["warnings"].append("truncated")
+    if len(rows) > args["limit"] and (args.get("tags") or args.get("origin")):
+        # The native cursor resumes after the whole page, including matches cut below.
+        out["nextCursor"] = None
     rows = rows[:args["limit"]]
     if any(row["harness"] == "codex" for row in rows):
         await observe.on_disk(_project_codex_org, resolved, rows)
-    out.update(sessions=rows, partial=bool(out["warnings"]),
+    out.update(sessions=rows, partial=bool(out["warnings"]), truncated="truncated" in out["warnings"],
                warnings=sorted(set(out["warnings"])), sampledAt=time.time())
     return out
 
@@ -447,7 +450,7 @@ def _project(data, options=None):
         "sessions": list(rows.values()),
         "warnings": sorted(WARNINGS.intersection(data.get("warnings", []))),
         "failedSources": sorted(set(SOURCES).intersection(data.get("failedSources", []))),
-        "partial": partial, "nextCursor": cursor,
+        "partial": partial, "nextCursor": cursor, "truncated": "truncated" in data.get("warnings", []),
         **{field: _bus(field, data.get(field, [])[:200]) for field in BUS_FIELDS},
     }
 

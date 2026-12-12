@@ -3,9 +3,11 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 import hashlib
+import hmac
 import json
 from pathlib import Path
 import re
+import secrets
 import stat
 
 from . import codex_queue, observe, organization, sections
@@ -187,7 +189,6 @@ async def _check(resolved, catalog, tid, record, warnings, *, apply):
 
     latest = None
     clients = set(record["clientIds"])
-    manual = False
     spawned = set()
     params = dict(threadId=tid, itemsView="full", sortDirection="desc")
     async for turns, _ in _pages(conn, "thread/turns/list", params):
@@ -207,7 +208,11 @@ async def _check(resolved, catalog, tid, record, warnings, *, apply):
                     return None, "historyUnknown"
                 if item["type"] == "userMessage":
                     client = item.get("clientId")
-                    manual |= not nonempty(client) or client not in clients
+                    if not nonempty(client) or client not in clients:
+                        if apply:
+                            organization._update(resolved["effectiveStateDir"], resolved["codexHome"], tid,
+                                                 lambda old: dict(old, manualTakeover=True))
+                        return None, "manualTakeover"
                 elif item["type"] == "collabAgentToolCall" and item.get("tool") == "spawnAgent":
                     receivers = item.get("receiverThreadIds")
                     if not isinstance(receivers, list) or not all(map(is_thread_id, receivers)):
@@ -216,19 +221,17 @@ async def _check(resolved, catalog, tid, record, warnings, *, apply):
                         spawned.update(receivers)
     if latest is None:
         return None, "emptyThread"
-    queue = await codex_queue.pages(conn, tid, limit=1)
-    if queue[0]["data"] or queue[0]["nextCursor"] is not None:
-        return None, "queued"
-    if manual:
-        if apply:
-            organization._update(resolved["effectiveStateDir"], resolved["codexHome"], tid,
-                                 lambda old: dict(old, manualTakeover=True))
-        return None, "manualTakeover"
     reason = catalog.tree_reason(tid, spawned)
     if reason:
         return None, reason
     return dict(threadId=tid, provider=provider, sectionId=sid, turnId=latest, tags=record["tags"],
                 title=current.get("name") or record["rawTitle"] or "", updatedAt=current.get("updatedAt")), None
+
+
+async def _queue_empty(conn, tid):
+    page, = await codex_queue.pages(conn, tid, limit=1)
+    # These connections belong to this scan. Also reject changes received before pagination began.
+    return not page["data"] and page["nextCursor"] is None and not codex_queue._change_count(conn, tid)
 
 
 async def _scan(resolved, pairs, tags, warnings, *, apply):
@@ -240,6 +243,8 @@ async def _scan(resolved, pairs, tags, warnings, *, apply):
         if not reason:
             try:
                 candidate, reason = await _check(resolved, catalog, tid, record, warnings, apply=apply)
+                if not reason and not await _queue_empty(catalog.connection(tid, candidate["provider"]), tid):
+                    reason = "queued"
             except _READ_ERRORS as error:
                 warnings.append(f"{tid}:{type(error).__name__}")
                 reason = "verificationFailed"
@@ -306,7 +311,39 @@ def _plan(root, node, batch, digest, candidates):
     return manifest
 
 
-def _load(path, node):
+def _proof_key(root, *, create=False):
+    path = organization._safe(root / "archive.key")
+    if create and not path.exists():
+        atomic_json(path, secrets.token_hex(32))
+    invalid = ConfigUsageError("Missing or invalid cleanup confirmation key")
+    try:
+        info = path.stat()
+        key = read_json(path) if stat.S_ISREG(info.st_mode) and info.st_nlink == 1 else None
+    except (OSError, ValueError) as error:
+        raise invalid from error
+    if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{64}", key):
+        raise invalid
+    return bytes.fromhex(key)
+
+
+def _proof(key, entry):
+    # archiveRequestId binds the batch, home, node and every thread/turn in the plan.
+    # An attempt can be reconciled, but cannot serve as an archive acknowledgement.
+    data = json.dumps([entry["archiveRequestId"], entry["state"], entry.get("reason")]).encode()
+    return hmac.digest(key, data, "sha256").hex()
+
+
+def _transition(entry, key, state, reason=None):
+    entry["state"] = state
+    if reason is not None:
+        entry["reason"] = reason
+    if state in ("skipped", "failed"):
+        entry.pop("proof", None)
+    else:
+        entry["proof"] = _proof(key, entry)
+
+
+def _load(path, node, key):
     invalid = ConfigUsageError("Invalid or altered cleanup manifest")
     try:
         info = organization._safe(path).stat()
@@ -324,7 +361,7 @@ def _load(path, node):
         for entry, request_id in zip(manifest["entries"], _request_ids(manifest)):
             tid = entry["threadId"]
             sid = entry["sectionId"]
-            if (entry.keys() - {"reason"} != {*_IDENTITY, "archiveRequestId", "state"}
+            if (entry.keys() - {"reason", "proof"} != {*_IDENTITY, "archiveRequestId", "state"}
                     or not is_thread_id(tid) or tid in seen or not nonempty(entry["provider"])
                     or (sid is not None and (not is_thread_id(sid) or sid == sections.PINNED_SECTION_ID))
                     or not nonempty(entry["turnId"]) or entry["archiveRequestId"] != request_id
@@ -334,6 +371,12 @@ def _load(path, node):
                 raise invalid
             confirmed = entry["state"] in ("archived", "restoring", "restored")
             if confirmed != (entry.get("reason") in ("acknowledged", "confirmedArchived")):
+                raise invalid
+            if confirmed or entry["state"] in ("attempting", "unknown"):
+                proof = entry.get("proof")
+                if not isinstance(proof, str) or not hmac.compare_digest(proof, _proof(key, entry)):
+                    raise invalid
+            elif "proof" in entry:
                 raise invalid
             seen.add(tid)
     except ConfigUsageError:
@@ -369,6 +412,18 @@ def _confirmed(resolved, catalog, entry):
             and _stationary(row, archived=True) and _in_domain(row, resolved, archived=True))
 
 
+async def _same_turn(conn, entry):
+    tid = entry["threadId"]
+    page = await conn.request("thread/turns/list", {
+        "threadId": tid, "itemsView": "full", "sortDirection": "desc", "cursor": None, "limit": 1,
+    })
+    head = page.get("data") if isinstance(page, dict) else None
+    if (not isinstance(head, list) or len(head) != 1 or not isinstance(head[0], dict)
+            or head[0].get("threadId", tid) != tid or not nonempty(head[0].get("id"))):
+        raise RuntimeFailure("Cannot verify latest Codex turn")
+    return head[0]["id"] == entry["turnId"] and head[0].get("status") == "completed"
+
+
 async def _recheck(resolved, catalog, entry, tags, warnings):
     tid = entry["threadId"]
     record = organization.read_codex_record(resolved["effectiveStateDir"], resolved["codexHome"], tid,
@@ -383,12 +438,7 @@ async def _recheck(resolved, catalog, entry, tags, warnings):
         return "changed"
     # Paging a long history can race a new turn or a move in the App.
     conn = catalog.connection(tid, entry["provider"])
-    page = await conn.request("thread/turns/list", {
-        "threadId": tid, "itemsView": "full", "sortDirection": "desc", "cursor": None, "limit": 1,
-    })
-    head = page.get("data") if isinstance(page, dict) else None
-    if (not isinstance(head, list) or len(head) != 1 or not isinstance(head[0], dict)
-            or head[0].get("id") != entry["turnId"] or head[0].get("status") != "completed"):
+    if not await _same_turn(conn, entry):
         return "changed"
     row = await _metadata(conn, tid)
     reason = _live_reason(resolved, row, entry["provider"])
@@ -407,7 +457,9 @@ async def apply_cleanup(resolved, *, batch_request_id, tags=None, app_socket=Non
     digest = _digest(dict(tags=sorted(tags), codexSection=_target(resolved)))
     warnings = []
     async with locked(organization._safe(root / "cleanup.lock")):
-        manifest = _load(path, node) if path.exists() else None
+        existing = path.exists()
+        key = _proof_key(root, create=not existing)
+        manifest = _load(path, node, key) if existing else None
         summary = dict(dryRun=False, warnings=warnings, reusedBatch=manifest is not None)
         if manifest:
             if manifest["filterDigest"] != digest:
@@ -419,7 +471,7 @@ async def apply_cleanup(resolved, *, batch_request_id, tags=None, app_socket=Non
             if not pairs and manifest:
                 for entry in manifest["entries"]:
                     if entry["state"] in ("attempting", "unknown"):
-                        entry.update(state="unknown")
+                        _transition(entry, key, "unknown")
                         atomic_json(path, manifest)
                         return _report(path, manifest, unknown=entry, **summary)
             if not pairs:
@@ -437,37 +489,46 @@ async def apply_cleanup(resolved, *, batch_request_id, tags=None, app_socket=Non
                 try:
                     catalog = await _Catalog(pairs).collect(warnings)
                     if state != "planned":
-                        if _confirmed(resolved, catalog, entry):
-                            entry.update(state="archived", reason="confirmedArchived")
+                        conn = catalog.connection(tid, entry["provider"])
+                        if conn is None or not _confirmed(resolved, catalog, entry):
+                            _transition(entry, key, "unknown")
+                        elif not await _same_turn(conn, entry):
+                            _transition(entry, key, "skipped", "turnChanged")
                         else:
-                            entry.update(state="unknown")
+                            _transition(entry, key, "archived", "confirmedArchived")
                     else:
                         reason = await _recheck(resolved, catalog, entry, tags, warnings)
                         if reason:
-                            entry.update(state="skipped", reason=reason)
+                            _transition(entry, key, "skipped", reason)
                 except (RpcError, RuntimeFailure):
                     if state == "planned":
-                        entry.update(state="skipped", reason="verificationFailed")
+                        _transition(entry, key, "skipped", "verificationFailed")
                     else:
-                        entry.update(state="unknown")
+                        _transition(entry, key, "unknown")
                 except (TransportError, OSError):
                     if state != "planned":
-                        entry.update(state="unknown")
+                        _transition(entry, key, "unknown")
                         atomic_json(path, manifest)
                     return _report(path, manifest, unknown=entry, **summary)
 
                 if entry["state"] == "planned":
                     conn = catalog.connection(tid, entry["provider"])
-                    entry.update(state="attempting")
+                    _transition(entry, key, "attempting")
                     atomic_json(path, manifest)
+                    try:
+                        if not await _queue_empty(conn, tid):
+                            _transition(entry, key, "skipped", "queued")
+                    except _READ_ERRORS:
+                        _transition(entry, key, "skipped", "verificationFailed")
+                if state == "planned" and entry["state"] == "attempting":
                     try:
                         if await conn.request("thread/archive", {"threadId": tid}) != {}:
                             raise TransportError("Malformed archive acknowledgement")
-                        entry.update(state="archived", reason="acknowledged")
+                        _transition(entry, key, "archived", "acknowledged")
                     except RpcError:
-                        entry.update(state="failed", reason="archiveRejected")
+                        _transition(entry, key, "failed", "archiveRejected")
                     except (TransportError, OSError):
-                        entry.update(state="unknown")
+                        _transition(entry, key, "unknown")
                 try:
                     atomic_json(path, manifest)
                 except OSError:
@@ -483,12 +544,14 @@ async def unarchive_from_manifest(resolved, manifest_path, *, app_socket=None, r
     root, node = _root(resolved), resolved["effectiveNodeId"]
     path = _path(root, manifest_path)
     async with locked(organization._safe(root / "cleanup.lock")):
-        manifest = _load(path, node)
+        key = _proof_key(root)
+        manifest = _load(path, node, key)
         entries = manifest["entries"]
         pending = [e for e in entries if e["state"] in ("archived", "restoring")]
         if not pending:
             result = _report(path, manifest, request_id=request_id)
-            if result.get("status") == "delivery_unknown" or any(e["state"] == "restored" for e in entries):
+            if result.get("status") == "delivery_unknown" or any(
+                    e["state"] == "restored" or e.get("reason") == "turnChanged" for e in entries):
                 return result
             raise ConfigUsageError("No confirmed archived entries in cleanup manifest")
         warnings, rejected = [], []
@@ -498,14 +561,14 @@ async def unarchive_from_manifest(resolved, manifest_path, *, app_socket=None, r
             # Once undo starts, replay must not start any remaining archives.
             for entry in entries:
                 if entry["state"] == "planned":
-                    entry.update(state="skipped", reason="undoRequested")
+                    _transition(entry, key, "skipped", "undoRequested")
             for entry in pending:
                 tid, provider = entry["threadId"], entry["provider"]
                 catalog = await _Catalog(pairs).collect(warnings)
                 if tid in catalog.live and tid not in catalog.archived:
                     if catalog.live[tid].get("modelProvider") != provider:
                         raise ConfigUsageError("Restored thread provider mismatch")
-                    entry.update(state="restored")
+                    _transition(entry, key, "restored")
                     atomic_json(path, manifest)
                     continue
                 conn = catalog.connection(tid, provider)
@@ -515,9 +578,13 @@ async def unarchive_from_manifest(resolved, manifest_path, *, app_socket=None, r
                 if (row.get("modelProvider") != provider or row.get("ephemeral") is not False
                         or not _stationary(row, archived=True) or not _in_domain(row, resolved, archived=True)):
                     raise ConfigUsageError("Archived thread changed during verification")
+                if not await _same_turn(conn, entry):
+                    _transition(entry, key, "skipped", "turnChanged")
+                    atomic_json(path, manifest)
+                    continue
                 if entry["state"] == "restoring":
                     return _report(path, manifest, request_id=request_id, unknown=entry)
-                entry.update(state="restoring")
+                _transition(entry, key, "restoring")
                 atomic_json(path, manifest)
                 try:
                     response = await conn.request("thread/unarchive", {"threadId": tid})
@@ -525,10 +592,10 @@ async def unarchive_from_manifest(resolved, manifest_path, *, app_socket=None, r
                     if (not isinstance(restored, dict) or restored.get("id") != tid
                             or restored.get("modelProvider") != provider):
                         raise TransportError("Malformed unarchive acknowledgement")
-                    entry.update(state="restored")
+                    _transition(entry, key, "restored")
                     atomic_json(path, manifest)
                 except RpcError:
-                    entry.update(state="archived")
+                    _transition(entry, key, "archived")
                     atomic_json(path, manifest)
                     rejected.append(tid)
                 except (TransportError, OSError):

@@ -281,3 +281,13 @@ def test_install_config_migration_usage_error(install_source, tmp_path, extra):
     assert result.returncode == 2, result.stderr
     assert json.loads(result.stderr)["errorType"] == "ConfigUsageError"
     assert "remoteCpr" in result.stderr and not home.exists()
+
+
+def test_install_invalid_state_dir_is_usage_error(install_source, tmp_path):
+    home = tmp_path / "new"
+    result = subprocess.run([sys.executable, "-I", "-B", "scripts/install.py", "--target", "codex",
+                             "--codex-home", str(home), "--skip-deps", "--state-dir", "pyproject.toml"],
+                            cwd=install_source, text=True, capture_output=True)
+    assert result.returncode == 2, result.stderr
+    assert json.loads(result.stderr)["errorType"] == "ConfigUsageError"
+    assert not home.exists()

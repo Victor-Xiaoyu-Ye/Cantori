@@ -370,7 +370,7 @@ class InstallTests(unittest.TestCase):
         not_a_dir = self.root / 'regular-file'
         not_a_dir.write_text('x', encoding='utf-8')
 
-        with self.assertRaisesRegex(installer.InstallError, 'not a directory'):
+        with self.assertRaisesRegex(config.ConfigUsageError, 'not a directory'):
             self.install(target='claude', state_dir=not_a_dir, config_file=cfg_file)
         self.assertFalse(self.destination(self.claude).exists())
         self.assertFalse(cfg_file.exists())
