@@ -271,6 +271,7 @@ async def run(args, *, registry=None, tasks=None, node_arg=None):
     if required:
         required.add(native.CAPABILITIES[op])
     wire_op, wire_args = strict_request(op, payload, required)
+    remote_error = None
     try:
         result = await transport.call(wire_op, wire_args, request_id=request_id, mutating=write,
                                       sender=registry.qualify_sender(sender), origin_node=registry.local_node_id,
@@ -281,7 +282,11 @@ async def run(args, *, registry=None, tasks=None, node_arg=None):
             error.exit_code == 2 or error.error_type not in ("RemoteRpcError", "TransportError")
         )):
             raise
+        if isinstance(error, RemoteRpcError):
+            remote_error = error
         result = {"status": "delivery_unknown"}
     if write and result.get("status") == "delivery_unknown":
         result = unknown_delivery(request_id, payload["thread"], spec.name, management=True)
+        if remote_error:
+            result = remote_error.queue_recovery(result, management=True)
     return {**result, "routeNode": spec.name, "reportedNode": ping.get("node") or result.get("node")}

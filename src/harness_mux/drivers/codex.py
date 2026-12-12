@@ -58,7 +58,7 @@ async def _create_thread(tasks, *, source, provider, title, cwd, model, effort, 
             description["lastTurnId"] = last_turn_id
             if context:
                 description["context"] = context
-        res = await tasks.mutate(request_id, description, create)
+        res = await tasks.mutate(request_id, description, create, first_turn=message is not None)
     else:
         res = await create()
     if last_turn_id is not None:

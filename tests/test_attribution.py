@@ -211,3 +211,18 @@ async def test_reply_selector_cannot_retarget_watcher(local):
                 await run(*args)
     local.launch_watcher.assert_called_once()
     local.send.assert_awaited_once()
+
+
+@pytest.mark.parametrize("op", ["create", "fork", "resume"])
+async def test_local_orphan_send_receipt_blocks_replay(local, op):
+    target = [] if op == "create" else ["--thread", "T"]
+    args = ["--external", "--as", "alice", op, *target, "--message", "raw", "--request-id", "R"]
+    await run(*args)
+    local.path("R").unlink()
+    before = local.path("R:send").read_bytes()
+    local.create.return_value = {"threadId": "T2", "provider": "p"}
+    with pytest.raises(ConfigUsageError, match="R:send"):
+        await run(*args)
+    assert local.create.await_count + local.resume.await_count == 1
+    assert local.send.await_count == 1 and not local.path("R").exists()
+    assert local.path("R:send").read_bytes() == before

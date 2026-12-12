@@ -1009,6 +1009,7 @@ async def test_resolved_thread_survives_stdio_error_frame(codex_route, monkeypat
     result = await t2_run("--node", "lab", "send", *target, "--mode", "queue", "--message", "hi", "--request-id", "R")
     assert cli.status_code(result) == 7 and result["threadId"] == "T1234"
     assert result["recoveryHint"] == "hmux --node lab queue check --thread T1234 --request-id R"
+    assert result["remoteRecoveryHint"] == "hmux --node there queue check --thread T1234 --request-id R"
     s.tasks.send.assert_awaited_once()
 
 
@@ -1550,3 +1551,74 @@ async def test_remote_prefix_strict_with_legacy_features(remote, driver):
     assert payload["op"] == ("driver.create" if driver else "create")
     assert payload["requires"] == (["acpConfigOptionsV1"] if driver else []) + ["sessionOrganizationV1"]
     assert payload["args"]["message"] == "raw" and payload["args"]["messagePrefix"] == "minimal"
+
+
+@pytest.fixture
+def queue_ssh(monkeypatch):
+    """Exercise the SSH request ID and response parser without launching SSH."""
+    spec = NodeSpec("lab", target="lab", ssh_multiplex=False)
+    registry = NodeRegistry(local_node_id="here", local_bus=None, shared_bus=False, nodes={"lab": spec})
+    monkeypatch.setattr(NodeRegistry, "load", lambda **kw: registry)
+
+    def respond(frame, code):
+        ping = {"ok": True, "result": {"capabilities": rpc.ping_capabilities(), "node": "there"}}
+        processes = [SimpleNamespace(returncode=rc, communicate=AsyncMock(return_value=(data, b"")))
+                     for rc, data in [(0, json.dumps(ping).encode()), (code, json.dumps(frame).encode() if frame else b"")]]
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(side_effect=processes))
+        return processes[-1].communicate
+
+    return respond
+
+
+@pytest.mark.parametrize("op", ["create", "fork", "resume"])
+@pytest.mark.parametrize("failure", ["ssh", "transport", "malformed"])
+async def test_compound_queue_unconfirmed_stage_keeps_parent_id(queue_ssh, op, failure):
+    frame, code = {
+        "ssh": (None, 255),
+        "transport": ({"ok": False, "errorType": "TransportError", "exitCode": 1}, 1),
+        "malformed": ({"ok": True, "result": {"accepted": True}}, 0),
+    }[failure]
+    write = queue_ssh(frame, code)
+    target = [] if op == "create" else ["--thread", "T"]
+    result = await t2_run("--node", "lab", op, *target, "--mode", "queue", "--message", "raw", "--request-id", "R")
+    assert json.loads(write.await_args.args[0])["requestId"] == "R"
+    assert cli.status_code(result) == 7 and result["requestId"] == "R" and result["retryable"] is False
+    assert "R:send" not in result["recoveryHint"] and "queue check" not in result["recoveryHint"]
+
+
+@pytest.mark.parametrize("command,rid", [
+    (["send", "--thread", "T", "--mode", "queue"], "R"),
+    (["create", "--mode", "queue"], "R"),
+    (["create", "--mode", "queue"], "R:send"),
+    (["queue", "update", "--thread", "T", "--id", "Q", "--if-revision", "rev"], "R"),
+])
+def test_queue_exit_7_retains_structured_recovery(queue_ssh, capsys, command, rid):
+    recovery = {"status": "delivery_unknown", "requestId": rid, "threadId": "T", "retryable": False,
+                "recoveryHint": "inspect the retained manifest", "manifest": "/state/batch.json", "batchRequestId": "B"}
+    queue_ssh({"ok": False, "exitCode": 7, **recovery, "private": "secret", "node": "other"}, 7)
+    assert cli.main(["--node", "lab", *command, "--message", "raw", "--request-id", "R"]) == 7
+    result = json.loads(capsys.readouterr().err)
+    assert recovery.items() <= result.items()
+    assert result["node"] == "lab" and "private" not in result
+
+
+async def test_compound_queue_ssh_loss_preserves_transport_request_id(queue_ssh):
+    queue_ssh(None, 255)
+    transport = rpc.SshTransport(NodeSpec("lab", target="lab", ssh_multiplex=False))
+    await transport.call("ping", {})
+    with pytest.raises(rpc.DeliveryUnknownError) as caught:
+        await transport.call("create", {"message": "raw", "mode": "queue"}, request_id="R", mutating=True)
+    assert caught.value.request_id == "R"
+
+
+@pytest.mark.parametrize("command,rid,thread", [
+    (["send", "--thread", "T", "--mode", "queue"], "R:send", "T"),
+    (["create", "--mode", "queue"], "other:send", "T"),
+    (["queue", "update", "--thread", "T", "--id", "Q", "--if-revision", "rev"], "R", "different"),
+])
+async def test_queue_ignores_uncorrelated_remote_recovery(queue_ssh, command, rid, thread):
+    queue_ssh({"ok": False, "exitCode": 7, "status": "delivery_unknown", "requestId": rid,
+               "threadId": thread, "recoveryHint": "unrelated", "manifest": "/other", "batchRequestId": "B"}, 7)
+    result = await t2_run("--node", "lab", *command, "--message", "raw", "--request-id", "R")
+    assert cli.status_code(result) == 7 and result["requestId"] == "R"
+    assert result["recoveryHint"] != "unrelated" and "manifest" not in result and "batchRequestId" not in result

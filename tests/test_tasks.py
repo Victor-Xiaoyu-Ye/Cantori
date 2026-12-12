@@ -1599,3 +1599,21 @@ async def test_legacy_external_child_receipt_blocks_before_thread_creation(codex
     assert child.read_bytes() == before and not (root / (key("R") + ".json")).exists()
     assert not s.calls
     s.tasks.resolve.assert_not_awaited()
+
+
+@pytest.mark.parametrize("external", [False, True])
+@pytest.mark.parametrize("op", ["create", "fork", "resume", "driver.create", "driver.fork"])
+async def test_orphan_send_receipt_blocks_compound_rpc(codex_server, op, external):
+    s = codex_server
+    env = {"protoVersion": 1, "op": op, "requestId": "R", "external": external, "sender": "alice",
+           "args": {"harness": "codex", "thread": "t", "sessionId": "t", "message": "raw"}}
+    await rpc.dispatch_rpc_request(env)
+    root = s.tasks.runtime.state / "receipts"
+    parent = root / (key("R") + ".json")
+    child = root / (key("R:send") + ".json")
+    parent.unlink()
+    before = child.read_bytes()
+    s.calls.clear()
+    with pytest.raises(ConfigUsageError, match="R:send"):
+        await rpc.dispatch_rpc_request(env)
+    assert not s.calls and not parent.exists() and child.read_bytes() == before

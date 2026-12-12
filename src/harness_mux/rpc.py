@@ -205,6 +205,7 @@ class RemoteRpcError(RuntimeFailure):
         node: str | None = None,
         thread_id: str | None = None,
         recovery: dict | None = None,
+        reported_node: str | None = None,
     ):
         super().__init__(message)
         self.exit_code = exit_code
@@ -213,6 +214,21 @@ class RemoteRpcError(RuntimeFailure):
         self.node = node
         self.recovery = recovery or {}
         self.thread_id = thread_id or self.recovery.get("threadId")
+        self.reported_node = reported_node
+
+    def queue_recovery(self, fallback, *, management=False):
+        if (self.exit_code != 7 or self.recovery.get("requestId") != fallback["requestId"]
+                or self.recovery.get("threadId", fallback["threadId"]) != fallback["threadId"]):
+            return fallback
+        result = {**fallback, **self.recovery, "retryable": False}
+        # Only translate an exact built-in command to the client's route alias.
+        # Keep the original too, and never rewrite a custom recovery instruction.
+        if codex_queue.nonempty(self.reported_node) and self.reported_node != fallback["node"]:
+            original = delivery.unknown_delivery(result["requestId"], result["threadId"], self.reported_node,
+                                                 management=management)["recoveryHint"]
+            if self.recovery.get("recoveryHint") == original:
+                result.update(remoteRecoveryHint=original, recoveryHint=fallback["recoveryHint"])
+        return result
 
 
 def _format_remote_command(spec: NodeSpec) -> str:
@@ -327,7 +343,8 @@ class SshTransport:
             "exitOnStdinEof": bool(exit_on_stdin_eof),
         }
 
-    def _parse_response(self, stdout_bytes: bytes, stderr_bytes: bytes, returncode: int, *, mutating: bool, request_id: str | None) -> dict[str, Any]:
+    def _parse_response(self, stdout_bytes: bytes, stderr_bytes: bytes, returncode: int, *,
+                        mutating: bool, request_id: str | None, compound_queue=False) -> dict[str, Any]:
         stdout_text = stdout_bytes.decode("utf-8", errors="replace").strip()
         stderr_text = stderr_bytes.decode("utf-8", errors="replace").strip()
         if stdout_text:
@@ -348,13 +365,15 @@ class SshTransport:
                     if (mutating and payload["ok"] is False and type(payload.get("exitCode")) is int
                             and payload["exitCode"] == 7):
                         recovery = _recovery_fields(payload, request_id)
+                        if not recovery and compound_queue and request_id:
+                            recovery = _recovery_fields(payload, request_id + ":send")
                     raise RemoteRpcError(
                         err_msg,
                         exit_code=int(payload.get("exitCode") or 1),
                         error_type=str(payload.get("errorType") or "RemoteRpcError"),
                         error_code=payload.get("errorCode"),
                         node=self.spec.name,
-                        recovery=recovery,
+                        recovery=recovery, reported_node=payload.get("node"),
                     )
         if returncode == 255:
             detail = stderr_text[-500:] if stderr_text else "SSH transport disconnected (exit 255)"
@@ -374,7 +393,8 @@ class SshTransport:
             node=self.spec.name,
         )
 
-    async def _invoke(self, exchange, *, mutating: bool = False, request_id: str | None = None):
+    async def _invoke(self, exchange, *, mutating: bool = False, request_id: str | None = None,
+                      compound_queue=False):
         spec = self.spec
         popen_extra: dict[str, Any] = {}
         if os.name == "nt":
@@ -395,7 +415,8 @@ class SshTransport:
             if spec.remote_command is None and hmux_command_missing(stdout, stderr, returncode):
                 spec = replace(spec, remote_command=LEGACY_REMOTE_COMMAND)
                 continue
-            return self._parse_response(stdout, stderr, returncode, mutating=mutating, request_id=request_id)
+            return self._parse_response(stdout, stderr, returncode, mutating=mutating, request_id=request_id,
+                                        compound_queue=compound_queue)
 
     async def call(
         self,
@@ -454,9 +475,8 @@ class SshTransport:
 
         logical = args["op"] if op == "v1.strict" else op
         params = args["args"] if op == "v1.strict" else args
-        if logical in codex_queue.COMPOUND_OPS and params.get("mode") == "queue" and request_id:
-            request_id += ":send"
-        return await self._invoke(exchange, mutating=mutating, request_id=request_id)
+        compound_queue = logical in codex_queue.COMPOUND_OPS and params.get("mode") == "queue"
+        return await self._invoke(exchange, mutating=mutating, request_id=request_id, compound_queue=compound_queue)
 
     async def call_wait(
         self,
@@ -622,11 +642,14 @@ async def protected_codex_send(spec, op, args, *, request_id, sender, origin_nod
                 and reported.isprintable() and not any(ch.isspace() for ch in reported)
                 and (not thread or thread == "last" or reported.startswith(thread)))
 
+    # A transport failure alone cannot tell whether thread/start or thread/fork succeeded.
+    recovery_id = request_id
     try:
         result = await transport.call(wire_op, payload, request_id=request_id, sender=sender,
                                       origin_node=origin_node, external=external, mutating=True, timeout=timeout)
         if not isinstance(result, dict) or result.get("requestId") != send_id:
             raise TransportError("Unverified send response")
+        recovery_id = send_id
         if result.get("status") == "delivery_unknown":
             reported = result.get("threadId")
             return delivery.unknown_delivery(send_id, reported if matches_target(reported) else thread, spec.name)
@@ -650,8 +673,19 @@ async def protected_codex_send(spec, op, args, *, request_id, sender, origin_nod
             error.exit_code == 2 or error.error_type not in ("RemoteRpcError", "TransportError")
         ):
             raise
-        reported = error.thread_id if isinstance(error, RemoteRpcError) else None
-        return delivery.unknown_delivery(send_id, reported if matches_target(reported) else thread, spec.name)
+        remote = error if isinstance(error, RemoteRpcError) and error.exit_code == 7 else None
+        reported = remote.thread_id if remote else None
+        target = reported if matches_target(reported) else thread
+        if remote and remote.recovery.get("requestId") == send_id:
+            recovery_id = send_id
+        if compound and recovery_id == request_id:
+            fallback = {"status": "delivery_unknown", "requestId": request_id, "node": spec.name,
+                        "threadId": target, "retryable": False,
+                        "recoveryHint": f"Inspect the {op} receipt {request_id} on node '{spec.name}' "
+                                        "before retrying. First-turn delivery is unconfirmed."}
+        else:
+            fallback = delivery.unknown_delivery(recovery_id, target, spec.name)
+        return remote.queue_recovery(fallback) if remote else fallback
 
 
 async def _dispatch_driver_rpc(
@@ -1353,6 +1387,7 @@ async def dispatch_rpc_request(
                     context=context,
                     **({"last_turn_id": args["lastTurnId"]} if "lastTurnId" in args else {}),
                 ),
+                first_turn=body is not None,
             )
             if "lastTurnId" in args:
                 result = fork_boundary.guard(result, source["id"], args["lastTurnId"])
@@ -1369,6 +1404,7 @@ async def dispatch_rpc_request(
                     {"op": op, "thread": row["id"], "args": args, "actor": sender, **intent},
                     lambda: tasks.resume(row, model=args.get("model"), effort=args.get("effort"),
                                          service_tier=service_tier, context=context, with_message=body is not None),
+                    first_turn=body is not None,
                 )
 
         if body is not None:

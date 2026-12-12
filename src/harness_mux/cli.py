@@ -2648,6 +2648,7 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
                 context=context,
                 **({"last_turn_id": args.last_turn} if hasattr(args, "last_turn") else {}),
             ),
+            first_turn=body is not None,
         )
         if hasattr(args, "last_turn"):
             result = fork_boundary.guard(result, source["id"], args.last_turn)
@@ -2660,6 +2661,7 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
             description,
             lambda: tasks.resume(row, model=args.model, effort=args.effort, service_tier=args.service_tier,
                                  context=context, with_message=body is not None),
+            first_turn=body is not None,
         )
     elif command == "read":
         limit = 1 if args.last else args.limit

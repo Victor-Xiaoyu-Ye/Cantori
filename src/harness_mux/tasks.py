@@ -1492,7 +1492,7 @@ class Tasks:
         for rid in (request_id, request_id + ":send") if first_turn else (request_id,):
             check_legacy(read_json(self.runtime.state / "receipts" / (key(rid) + ".json")), True)
 
-    async def mutate(self, request_id, description, operation, *, bus_only=False, receipt_meta=None):
+    async def mutate(self, request_id, description, operation, *, bus_only=False, receipt_meta=None, first_turn=False):
         request_id = request_id or str(uuid.uuid4())
         protected = receipt_meta is not None or description.get("op") in codex_queue.MANAGEMENT_OPS
         root = self._bus_dir if bus_only else self.runtime.state
@@ -1511,6 +1511,13 @@ class Tasks:
                 if protected and previous["state"] in ("pending", "uncertain", "delivery_unknown"):
                     raise TransportError("Delivery unconfirmed. Check the retained request ID.")
                 raise RuntimeFailure(f"Request {request_id} is {previous['state']}; inspect thread/history and receipt {path}, do not blindly resend")
+            # GC may remove the parent while the first turn is still retained. Refuse
+            # under the parent lock, before reserving the ID or creating another thread.
+            if first_turn and (path.parent / (key(request_id + ":send") + ".json")).exists():
+                raise ConfigUsageError(
+                    f"Parent receipt {request_id} is missing but {request_id}:send still exists. "
+                    "Inspect the original task and retained receipt before proceeding."
+                )
             record = {"requestId": request_id, "fingerprint": fingerprint, "state": "pending", "started": time.time()}
             record.update(receipt_fields(description))
             if receipt_meta is not None:
