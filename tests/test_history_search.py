@@ -372,3 +372,18 @@ async def test_page_budget_requires_valid_continuation(monkeypatch):
     result = await query(conn, scope="text")
     assert not result["available"] and result["nextCursor"] is None
     assert "cursorUnavailable" in result["warnings"]
+
+
+async def test_pre_org_cursor_bytes_and_resumption(tmp_path):
+    # Produced by release/v1.0.0 at 52029c1.
+    legacy = ("eyJiaW5kaW5nIjoiNmYwNWVmM2UxN2M2MmE4N2EzNWMwOTdkMWVlOGI4OTgiLCJkb25lIjpmYWxzZSw"
+              "ibmF0aXZlIjoibW9yZSIsInNlZW4iOltdfQ==")
+    conn = Native({None: {"data": [thread("a", updated=2)], "nextCursor": "more"},
+                   "more": {"data": [thread("b", updated=1)]}})
+    for options in ({}, {"tags": []}):
+        first = await query(conn, limit=1, archived=True, **options)
+        assert first["nextCursor"] == legacy
+    second = await query(conn, limit=1, archived=True, cursor=legacy)
+    assert second["items"][0]["sessionId"] == "b"
+    with pytest.raises(ConfigUsageError, match="cursor"):
+        await query(conn, limit=1, archived=True, cursor=legacy, origin="hmux", home=str(tmp_path))

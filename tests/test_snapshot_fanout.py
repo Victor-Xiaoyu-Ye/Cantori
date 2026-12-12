@@ -245,3 +245,49 @@ async def test_ssh_effective_proxyjump_never_dials_direct_or_starts_unprotected_
     ordinary = rpc.build_ssh_argv(NodeSpec("lab", target="ordinary", ssh_options=("ProxyJump=gateway",)),
                                   multiplex=False)
     assert "ProxyJump=gateway" in ordinary and "ProxyJump=none" not in ordinary
+
+
+def test_remote_org_fields_are_projected_again():
+    data = sample(1)
+    record = data["result"]["sessions"][0]
+    record.update(origin="external", tags=["A", "A", "b"], rawNameKey="a" * 24,
+                  sender="SECRET", rawTitle="SECRET", organization={"rawTitle": "SECRET"},
+                  nativeTitlePrefix="SECRET", path="/SECRET")
+    row, = snapshot.SnapshotCache().update(data)["sessions"]
+    assert row["origin"] == "external" and row["tags"] == ["A", "b"] and row["rawNameKey"] == "a" * 24
+    assert "SECRET" not in json.dumps(row)
+    record.update(origin="SECRET", tags=["/SECRET"], rawNameKey="SECRET")
+    row, = snapshot.SnapshotCache().update(data)["sessions"]
+    assert row["origin"] == "unknown" and not row["tags"] and "rawNameKey" not in row
+    assert "SECRET" not in json.dumps(row)
+
+
+def test_filtered_cache_discards_wrong_rows_and_unsupported_peer():
+    cache = snapshot.SnapshotCache(dict(origin="external", tags=["A"]))
+    data = sample(1)
+    record = data["result"]["sessions"][0]
+    record.update(origin="external", tags=["A"])
+    data["result"]["sessions"].append(dict(record, sessionId="wrong", origin="hmux"))
+    frame = cache.update(data)
+    assert [row["sessionId"] for row in frame["sessions"]] == ["s"] and frame["partial"]
+    unsupported = cache.update(dict(sample(2), health="unsupported", reason="upgradeRequired"))
+    assert unsupported["health"] == "unsupported" and unsupported["partial"] and not unsupported.get("sessions")
+
+
+async def test_closing_sampler_drops_fetch_that_finishes_after_cancellation():
+    started = asyncio.Event()
+
+    async def fetch(route):
+        started.set()
+        try:
+            await asyncio.Future()
+        except asyncio.CancelledError:
+            return {"late": True}
+
+    async with aclosing(observe.iter_node_results(["node"], fetch, repeat=True, interval=60)) as samples:
+        assert (await anext(samples))["health"] == "pending"
+        reading = asyncio.create_task(anext(samples))
+        await started.wait()
+        reading.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(reading, 1)

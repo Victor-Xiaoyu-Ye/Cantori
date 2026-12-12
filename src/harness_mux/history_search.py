@@ -11,7 +11,7 @@ import math
 from pathlib import Path
 import time
 
-from . import native_features, observe, snapshot
+from . import native_features, observe, organization, snapshot
 from .config import ConfigUsageError, normalize_harness_name, resolve_state_dir
 from .drivers.store import SessionOverlayStore
 from .nodes import NodeRegistry
@@ -33,6 +33,8 @@ def add_parser(commands):
     parser.add_argument("--scope", choices=["title", "text"], default="title")
     parser.add_argument("--harness", default="codex")
     parser.add_argument("--provider")
+    parser.add_argument("--tag", dest="tags", action="append")
+    parser.add_argument("--origin", choices=organization.VALID_ORIGINS)
     parser.add_argument("--archived", action="store_true")
     parser.add_argument("--limit", type=int, default=20)
     parser.add_argument("--cursor")
@@ -50,7 +52,7 @@ def _options(op, args):
     if op not in (SEARCH, OCCURRENCES) or not isinstance(args, dict):
         raise ConfigUsageError("Invalid history operation")
     allowed = {"query", "scope", "harness", "provider", "archived", "limit", "cursor", "timeout",
-               "threadId", "home", "stateDir", "busDir", "configFile", "appSocket", "binary"}
+               "tags", "origin", "threadId", "home", "stateDir", "busDir", "configFile", "appSocket", "binary"}
     if args.keys() - allowed:
         raise ConfigUsageError("Unsupported search arguments")
     query, scope = args.get("query"), args.get("scope", "text" if op == OCCURRENCES else "title")
@@ -76,7 +78,7 @@ def _options(op, args):
     if cursor is not None and (not _string(cursor) or len(cursor) > MAX_CURSOR):
         raise ConfigUsageError("Invalid search cursor")
     return dict(query=query, scope=scope, harness=harness, provider=provider, archived=archived,
-                threadId=thread, limit=limit, timeout=timeout, cursor=cursor)
+                threadId=thread, limit=limit, timeout=timeout, cursor=cursor, **observe.org_options(args))
 
 
 def _bytes(obj):
@@ -193,8 +195,10 @@ def _codex_row(row, opts, coverage, snippet=None):
     return hit
 
 
-async def _supplement(connections, initial_ids, sessions_root, opts, budget, hits, seen, warnings):
+async def _supplement(connections, initial_ids, sessions_root, opts, budget, hits, seen, warnings, selection):
     async def read(conn, sid, initial):
+        if selection is not None and (sid not in selection or _hash(sid) in seen):
+            return
         response = await budget.call(conn, "thread/read", {"threadId": sid, "includeTurns": False})
         row = response["thread"]
         path = row.get("path")
@@ -236,7 +240,8 @@ async def _supplement(connections, initial_ids, sessions_root, opts, budget, hit
                 warnings.add("initialIncomplete")
 
 
-async def _native(conn, supports, opts, state, budget, warnings, *, extra_connections, initial_ids, sessions_root):
+async def _native(conn, supports, opts, state, budget, warnings, *, extra_connections, initial_ids, sessions_root,
+                  selection):
     title, thread = opts["scope"] == "title", opts["threadId"]
     if title and not (native_features.supports_use_state_db_only(getattr(conn, "server_user_agent", None))
                       if supports is None else supports(conn, "useStateDbOnly") is True):
@@ -255,33 +260,53 @@ async def _native(conn, supports, opts, state, budget, warnings, *, extra_connec
     exhausted = False
     supplemented = False
     page_limited = False
-    try:
-        while len(hits) < opts["limit"] and budget.pages < MAX_PAGES:
-            page = await budget.call(conn, method, dict(params, cursor=cursor, limit=opts["limit"] - len(hits)))
-            if not isinstance(page["data"], list) or len(page["data"]) > opts["limit"] - len(hits):
+
+    async def pages():
+        if title and selection is not None:
+            async def request(method, params):
+                return await budget.call(conn, method, params)
+
+            async for data, nxt in selection.catalog(request, params, start):
+                yield data, nxt
+            return
+        while True:
+            size = 100 if selection is not None else opts["limit"] - len(hits)
+            page = await budget.call(conn, method, dict(params, cursor=cursor, limit=size))
+            if not isinstance(page["data"], list) or len(page["data"]) > size:
                 raise ValueError
-            for i, item in enumerate(page["data"]):
+            nxt = page.get("nextCursor")
+            if nxt is not None and (not _string(nxt) or nxt == cursor):
+                raise ValueError
+            yield page["data"], nxt
+            if nxt is None:
+                return
+
+    try:
+        async for data, nxt in pages():
+            for i, item in enumerate(data):
                 if thread:
                     hit = _row("codex", thread, None, 0, "occurrence", "occurrences", **_occurrence(item))
                     hits[cursor, i] = hit
                 else:
+                    if not title and selection is not None and item["thread"]["id"] not in selection:
+                        continue
                     hit = (_codex_row(item, opts, "indexedTitle") if title else
                            _codex_row(item["thread"], opts, "nativeText", item["snippet"]))
                     if hit and _hash(hit["sessionId"]) not in seen:
                         hits[hit["sessionId"]] = hit
-            nxt = page.get("nextCursor")
-            if nxt is None:
-                exhausted = True
-                break
-            if not _string(nxt) or nxt == cursor:
-                raise ValueError
-            cursor = nxt
+            if nxt is not None:
+                cursor = nxt
+                if len(hits) >= opts["limit"] or budget.pages >= MAX_PAGES:
+                    break
+        else:
+            exhausted = True
         if not exhausted and len(hits) < opts["limit"]:
             # All pages were read successfully, but filtering left room for more.
             page_limited = True
             warnings.add("nativeTruncated")
         elif title and not opts["archived"] and not state.get("loaded"):
-            await _supplement([conn, *extra_connections], initial_ids, sessions_root, opts, budget, hits, seen, warnings)
+            await _supplement([conn, *extra_connections], initial_ids, sessions_root, opts, budget, hits, seen,
+                              warnings, selection)
             supplemented = True
     except (_Limit, TimeoutError):
         warnings.add("nativeTruncated")
@@ -295,7 +320,7 @@ async def _native(conn, supports, opts, state, budget, warnings, *, extra_connec
         cursor = start
     elif supplemented:
         state["loaded"] = True
-    if title:
+    if title or (selection is not None and overflow):
         seen.update(_hash(row["sessionId"]) for row in rows if overflow or row["coverage"] != "indexedTitle")
         state["seen"] = sorted(seen)
     if cursor:
@@ -343,7 +368,7 @@ def _event_hit(event, opts, state):
 def _overlay(store, opts, state, budget, warnings, info, hits):
     title = opts["scope"] == "title"
     budget.check()
-    rows = store.list_sessions(opts["harness"], provider=opts["provider"])
+    rows = store.list_sessions(opts["harness"], provider=opts["provider"], **observe.org_options(opts))
     info["coverage"] = "retainedTitles" if title else "retainedEvents"
     if "session" in state:
         index = state["index"]
@@ -407,7 +432,9 @@ async def handle_rpc(op, args, *, connection=None, supports=None, extra_connecti
         raise asyncio.CancelledError
     deadline = time.monotonic() + opts["timeout"]
     discover = node_id is None and connection is None and opts["harness"] in ("codex", "all")
-    if node_id is None or (store is None and opts["harness"] != "codex"):
+    options = observe.org_options(opts)
+    native = opts["harness"] in ("codex", "all")
+    if node_id is None or (store is None and opts["harness"] != "codex") or (native and options):
         cfg = await observe.on_disk(lambda: resolve_state_dir(**snapshot.paths(args), inspect_config=True))
         node_id = node_id or cfg["effectiveNodeId"]
         store = store or SessionOverlayStore(cfg["effectiveStateDir"])
@@ -418,8 +445,18 @@ async def handle_rpc(op, args, *, connection=None, supports=None, extra_connecti
     more = False
     available = False
     page_limited = False
-    native = opts["harness"] in ("codex", "all")
     overlay = opts["harness"] != "codex"
+    selection = None
+    if native and options and not state.get("done"):
+        if opts["threadId"]:
+            record = await observe.on_disk(organization.read_codex_record, cfg["effectiveStateDir"],
+                                           cfg["codexHome"], opts["threadId"])
+            if not organization.matches_org_filter(record, **options):
+                state["done"] = available = True
+        else:
+            selection = await observe.on_disk(observe.CodexSelection, cfg, options)
+            if selection.candidates is not None and not selection.candidates:
+                state["done"] = available = True
     if native and not state.get("done"):
         budget = _Budget(deadline, cancel_event)
         coverage = "occurrences" if opts["threadId"] else "indexedTitle" if opts["scope"] == "title" else "nativeText"
@@ -435,7 +472,8 @@ async def handle_rpc(op, args, *, connection=None, supports=None, extra_connecti
                         conns.sort(key=lambda conn: not native_features.supports_use_state_db_only(
                             getattr(conn, "server_user_agent", None)))
                         if conns and not opts["archived"] and not state.get("loaded"):
-                            initial_ids = await observe.on_disk(snapshot._initial, cfg["effectiveStateDir"], MAX_PAGES + 1)
+                            initial_ids = await observe.on_disk(snapshot._initial, cfg["effectiveStateDir"],
+                                                               None if selection else MAX_PAGES + 1, selection)
                             if len(initial_ids) > MAX_PAGES:
                                 warnings.add("initialIncomplete")
                             sessions_root = cfg["codexHome"] / "sessions"
@@ -445,7 +483,7 @@ async def handle_rpc(op, args, *, connection=None, supports=None, extra_connecti
                     raise ConfigUsageError("endpointUnavailable")
                 hits, page_limited = await _native(
                     connection, supports, opts, state, budget, warnings, extra_connections=extra_connections,
-                    initial_ids=initial_ids, sessions_root=sessions_root)
+                    initial_ids=initial_ids, sessions_root=sessions_root, selection=selection)
             more = not state.get("done")
             available = bool(hits) or "nativeTruncated" not in warnings
             info["codex"] = coverage
@@ -498,9 +536,10 @@ async def run(args, *, node_arg=None, registry=None, transport=None, on_result=N
     thread = args.occurrences if args.occurrences is not None else args.thread
     op = OCCURRENCES if thread is not None else SEARCH
     scope = "text" if args.occurrences is not None else args.scope
+    options = {k: getattr(args, k) for k in ("tags", "origin") if getattr(args, k, None) is not None}
     opts = _options(op, dict(query=args.query, scope=scope, harness=args.harness, limit=args.limit,
                              timeout=args.timeout, archived=args.archived, threadId=thread,
-                             cursor=args.cursor, provider=args.provider))
+                             cursor=args.cursor, provider=args.provider, **options))
     node_arg = node_arg or getattr(args, "node", None)
     if node_arg == "all" and (opts["cursor"] is not None or op == OCCURRENCES):
         raise ConfigUsageError("Select one node for cursors or occurrences")
@@ -534,6 +573,7 @@ async def run(args, *, node_arg=None, registry=None, transport=None, on_result=N
                     ping = await call("ping", {})
                     reported = ping.get("node")
                     caps = ping.get("capabilities")
+                    request = observe.filtered_request(op, opts, caps if isinstance(caps, dict) else {})
                     if (ping.get("protoVersion", 1) != 1 or not _string(reported) or not isinstance(caps, dict)
                             or caps.get("historySearchV1") is not True):
                         raise ConfigUsageError("Target lacks historySearchV1")
@@ -544,7 +584,7 @@ async def run(args, *, node_arg=None, registry=None, transport=None, on_result=N
                             and caps.get("codexTextSearchV1") is not True):
                         reason = "textUnsupported"
                         raise ConfigUsageError(reason)
-                    result = await call(op, opts)
+                    result = await call(*request)
                     if result.get("reportedNode") != reported:
                         raise ValueError
                 rows = []
@@ -565,6 +605,8 @@ async def run(args, *, node_arg=None, registry=None, transport=None, on_result=N
                 return dict(items=rows, routeNode=route, reportedNode=reported, coverage=result["coverage"],
                             nextCursor=result["nextCursor"], warnings=result["warnings"],
                             available=result["available"] is True, partial=result["partial"] is True)
+        except observe.Unsupported:
+            reason = "unsupported"
         except ConfigUsageError:
             if node_arg != "all":
                 raise

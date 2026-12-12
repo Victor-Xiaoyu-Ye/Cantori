@@ -375,3 +375,109 @@ async def test_cache_update_wakes_waiting_ui(tty, monkeypatch):
     monkeypatch.setattr(ui, "_input_wakeup", wait_for_cache)
     pending, = await asyncio.wait_for(tty([[]]), 2)
     assert "[local] pending" in pending
+
+
+async def test_tty_org_edit_cancel_commit_and_reset(tty):
+    editing, invalid, cancel, changed, cleared, reset = await tty(
+        ["tqfhnrtxco", "!\r", "\x1b", "tBeta z Beta\r", "t\r", "frx"],
+        "--state", "active", "--tag", "Alpha", "--origin", "hmux")
+    assert "tags: qfhnrtxco_" in editing and "pending" not in editing
+    assert "invalid tag" in invalid and "pending" not in invalid
+    assert "origin=hmux  tags=Alpha" in cancel
+    assert "tags=Beta z" in changed and "pending" in changed
+    assert "tags=-" in cleared
+    assert "origin=hmux  tags=Alpha" in reset and "state=active" in reset
+    await tty(["tqfhnrtxco\x03"], code=130)
+    query, _ = await tty(["/qfhnrtxco", "\r"])
+    assert "/qfhnrtxco_" in query
+
+
+async def test_tty_origin_cycle(tty):
+    screens = await tty(["r"] * 4)
+    for screen, origin in zip(screens, ("external", "hmux", "unknown", "all"), strict=True):
+        assert f"origin={origin}" in screen
+
+
+@pytest.mark.parametrize("change", ["r", "tBlue\r"])
+async def test_tty_rebuild_cancels_backoff_discards_late_frame(tty, monkeypatch, change):
+    calls, cancelled, copied, tails = [], [], [], []
+    release = asyncio.Event()
+
+    async def rpc(op, args):
+        if op == "snapshot.tail":
+            tails.append(args["sessionId"])
+            try:
+                await asyncio.Future()
+            finally:
+                tails.append("cancelled")
+        calls.append(args)
+        sid = "old" if len(calls) == 1 else "new"
+        return dict(schemaVersion=1, sampledAt=1, sessions=[
+            dict(harness="codex", sessionId=sid, nativeStatus="active", origin="external", tags=["Blue"])])
+
+    async def copy(address):
+        copied.append(address)
+        return True
+
+    async def samples(routes, fetch, **kwargs):
+        result = await fetch("local")
+        generation = len(calls)
+        sample = dict(routeNode="local", refresh=1, health="ok", receivedMono=1, receivedAt=1,
+                      startedAt=1, rttMs=0, result=result)
+        yield sample
+        if generation == 2:
+            release.set()
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            cancelled.append(generation)
+            if generation == 1:
+                await release.wait()
+                yield dict(sample, refresh=999)
+
+    monkeypatch.setattr(snapshot, "handle_rpc", rpc)
+    monkeypatch.setattr(observe, "iter_node_results", samples)
+    monkeypatch.setattr(ui, "_copy", copy)
+    screens = await asyncio.wait_for(tty(["\r", change + "c\r", [], "c"], "--session", "local:codex:old"), 2)
+    assert len(calls) == 2 and "previousActive" not in calls[1]
+    assert calls[1].get("origin") == ("external" if change == "r" else None)
+    assert calls[1].get("tags") == (None if change == "r" else ["Blue"])
+    assert sorted(cancelled) == [1, 2] and tails == ["old", "cancelled"]
+    assert "codex:old" in screens[0] and "pending" in screens[1]
+    assert "codex:old" not in "".join(screens[1:]) and "codex:new" in screens[-1]
+    assert copied == ["local:codex:new"]
+
+
+async def test_initial_selection_never_drops_org_filters(tty):
+    for option in ("--origin", "--tag"):
+        with pytest.raises(ConfigUsageError, match="exactly one"):
+            await tty([[]], "--name", "历史", option, "external")
+
+
+async def test_events_keep_startup_org_query_and_project_only_events(registry, monkeypatch):
+    calls, emitted = [], []
+
+    async def read(op, args):
+        calls.append(args)
+        status = "inProgress" if len(calls) == 1 else "completed"
+        row = frame(1, status, origin="hmux", tags=["tag-SECRET"])["sessions"][0]
+        return dict(schemaVersion=1, sessions=[row], sampledAt=1)
+
+    async def samples(routes, fetch, **kwargs):
+        for refresh in (1, 2):
+            yield dict(routeNode="local", refresh=refresh, health="ok", result=await fetch("local"),
+                       receivedMono=1, startedAt=1, receivedAt=1, rttMs=0)
+        await asyncio.Future()
+
+    def emit(event):
+        emitted.append(event)
+        raise BrokenPipeError
+
+    monkeypatch.setattr(snapshot, "handle_rpc", read)
+    monkeypatch.setattr(observe, "iter_node_results", samples)
+    monkeypatch.setattr(ui, "_emit", emit)
+    args = parse("snapshot", "--tag", "tag-SECRET", "--tag", "tag-SECRET", "--origin", "hmux",
+                 "--events", "--format", "jsonl")
+    assert await asyncio.wait_for(ui.run(args, node_arg="local"), 2) == 0
+    assert len(calls) == 2 and all(a["tags"] == ["tag-SECRET"] and a["origin"] == "hmux" for a in calls)
+    assert [event["kind"] for event in emitted] == ["completed"] and "SECRET" not in str(emitted)

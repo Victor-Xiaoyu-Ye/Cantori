@@ -545,3 +545,21 @@ async def test_input_wakeup_and_fallback(monkeypatch):
         monkeypatch.setattr(loop, "add_reader", unsupported)
         with ui._input_wakeup(wake) as timeout:
             assert timeout == .02
+
+
+@pytest.mark.parametrize("filters", [dict(tags=["A"]), dict(origin="unknown")])
+async def test_org_reads_never_initialize_state_or_lock(args, tmp_path, monkeypatch, filters):
+    from harness_mux import history_search, organization
+
+    def forbidden(*a, **kw):
+        pytest.fail("organization index write")
+
+    before = fingerprint(tmp_path)
+    monkeypatch.setattr(organization, "atomic_json", forbidden)
+    guard(monkeypatch)
+    result = await snapshot.handle_rpc("snapshot.get", dict(args, **filters))
+    assert not result["sessions"]
+    result = await history_search.handle_rpc("history.search", dict(args, query="q", **filters),
+                                             connection=Native(), node_id="lab")
+    assert not result["items"]
+    assert fingerprint(tmp_path) == before

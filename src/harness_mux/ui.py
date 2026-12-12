@@ -11,9 +11,10 @@ import os
 import re
 import shutil
 import sys
+from typing import Literal
 import unicodedata
 
-from . import observe, snapshot
+from . import observe, organization, snapshot
 from .config import ConfigUsageError
 from .nodes import NodeRegistry
 from .snapshot_events import EventStream
@@ -30,6 +31,8 @@ def add_parser(commands):
         parser = commands.add_parser(name, help=help_text)
         parser.add_argument("--harness", default="all")
         parser.add_argument("--provider")
+        parser.add_argument("--tag", dest="tags", action="append")
+        parser.add_argument("--origin", choices=organization.VALID_ORIGINS)
         parser.add_argument("--state", choices=STATES, default=None,
                             help="Filter sessions (default: loaded for interactive ui, all otherwise)")
         parser.add_argument("--limit", type=int, default=50)
@@ -87,7 +90,17 @@ class Filters:
     harness: str = "all"
     node: str = "all"
     query: str = ""
-    editing: bool = False
+    editing: Literal["query", "tags"] | None = None
+    tags: tuple[str, ...] = ()
+    origin: str = "all"
+    draft: str = ""
+    invalid: bool = False
+
+    def options(self):
+        options = {"tags": list(self.tags)} if self.tags else {}
+        if self.origin != "all":
+            options["origin"] = self.origin
+        return options
 
     def apply(self, frames):
         return [self.filter_frame(frame) for frame in frames if self.node in ("all", frame["routeNode"])]
@@ -108,16 +121,29 @@ class Filters:
 
     def handle(self, char, frames, routes, default):
         if self.editing:
+            field = "draft" if self.editing == "tags" else "query"
+            self.invalid = False
             if char in ("\r", "\n", "\x1b"):
-                self.editing = False
-                if char == "\x1b":
+                if self.editing == "tags":
+                    if char != "\x1b":
+                        try:
+                            self.tags = tuple(organization.normalize_tags(self.draft.split()))
+                        except ConfigUsageError:
+                            self.invalid = True
+                            return True
+                elif char == "\x1b":
                     self.query = ""
+                self.editing = None
             elif char in ("\b", "\x7f"):
-                self.query = self.query[:-1]
+                setattr(self, field, getattr(self, field)[:-1])
             elif len(char) == 1 and char.isprintable():
-                self.query += char
+                setattr(self, field, getattr(self, field) + char)
         elif char == "/":
-            self.editing = True
+            self.editing = "query"
+        elif char == "t":
+            self.editing, self.draft = "tags", ""
+        elif char == "r":
+            self.origin = _cycle(self.origin, ("all", *organization.VALID_ORIGINS))
         elif char == "f":
             self.state = _cycle(self.state, STATES)
         elif char == "h":
@@ -126,19 +152,25 @@ class Filters:
         elif char == "n":
             self.node = _cycle(self.node, ["all", *routes])
         elif char == "x":
-            self.state, self.harness, self.node, self.query = default, "all", "all", ""
+            self.state, self.harness, self.node, self.query = default.state, "all", "all", ""
+            self.tags, self.origin = default.tags, default.origin
         else:
             return False
         return True
 
     def label(self, hidden):
+        if self.editing == "tags":
+            error = "invalid tag · " if self.invalid else ""
+            return f"{error}tags: {self.draft}_  (space separated)"
         query = f"/{self.query}{'_' if self.editing else ''}  " if self.query or self.editing else ""
-        return f"{query}filter: state={self.state} ({hidden} hidden)  harness={self.harness}  node={self.node}"
+        return (f"{query}filter: state={self.state} ({hidden} hidden)  harness={self.harness}  node={self.node}"
+                f"  origin={self.origin}  tags={' '.join(self.tags) or '-'}")
 
 
 def _select(rows, session, name):
     if name:
-        matches = [addr for addr, row in rows.items() if row.get("nameKey") == key(name)]
+        digest = key(name)
+        matches = [addr for addr, row in rows.items() if digest in (row.get("nameKey"), row.get("rawNameKey"))]
     elif session == "last":
         matches = [addr for addr, row in rows.items() if row.get("updatedAt") is not None]
         if matches:
@@ -187,8 +219,9 @@ def render(frames, *, width=100, height=None, selected=None, details=(), filters
                 lines.append(f"  {field}  {', '.join(labels)}")
     if height:
         footer = [filters.label(hidden)] if filters else []
-        footer.append("Enter keep  Esc clear  Backspace delete" if filters and filters.editing else
-                      "↑↓/jk move  PgUp/Dn  f state  h harness  n node  / filter  x reset  Enter expand  c copy  q quit")
+        footer.append("Enter apply  Esc cancel  Backspace delete" if filters and filters.editing == "tags" else
+                      "Enter keep  Esc clear  Backspace delete" if filters and filters.editing else
+                      "↑↓/jk move  PgUp/Dn  f state  h harness  n node  r origin  t tags  / filter  x reset  Enter expand  c copy  q quit")
         extra = [line for value in details for line in _wrap(value, width)][-max(1, height // 3):]
         count = max(1, height - len(extra) - len(footer))
         start = max(0, min(focus - count // 2, len(lines) - count))
@@ -367,11 +400,12 @@ def _input_wakeup(wake):
         loop.remove_reader(fd)
 
 
-async def _interactive(cache, registry, fetch, *, initial=None, routes=(), state=None, wake=None):
+async def _interactive(cache, registry, fetch, *, initial=None, routes=(), state=None, wake=None,
+                       tags=(), origin="all", restart=None):
     panel = Panel(fetch)
     wake = wake or asyncio.Event()
-    default = state or "loaded"
-    filters = Filters(default)
+    default = Filters(state or "loaded", tags=tuple(tags), origin=origin)
+    filters = Filters(default.state, tags=default.tags, origin=origin)
     pending = bytearray()
     last = None
     with _terminal(), _input_wakeup(wake) as timeout:
@@ -407,7 +441,14 @@ async def _interactive(cache, registry, fetch, *, initial=None, routes=(), state
                             index = min(max(0, index), len(addresses) - 1) if page_delta else index % len(addresses)
                             selected = addresses[index]
                         delta = page_delta = 0
+                    before = filters.tags, filters.origin
                     if char and filters.handle(char, frames, routes, default):
+                        if before != (filters.tags, filters.origin):
+                            # Invalidate selection synchronously, before the next key in this batch.
+                            selected = initial = None
+                            cache = restart(filters.options())
+                            frames = [cache.view(k) for k in cache.frames]
+                            await panel.select(None)
                         visible = None
                         continue
                     if visible is None:
@@ -482,8 +523,11 @@ async def run(args, *, node_arg=None):
         raise ConfigUsageError("--events requires --format jsonl")
     if events and state not in (None, "all"):
         raise ConfigUsageError("--events only supports --state all")
+    options = {k: getattr(args, k) for k in ("tags", "origin") if getattr(args, k, None) is not None}
     query = snapshot.validate("snapshot.get", {"harness": args.harness, "provider": args.provider,
-                                               "limit": args.limit})
+                                               "limit": args.limit, **options})
+    tags = query.pop("tags", [])
+    origin = query.pop("origin", "all")
     local = {k: getattr(args, attr, None) for k, attr in (
         ("home", "home"), ("configFile", "config_file"), ("stateDir", "state_dir"),
         ("busDir", "bus_dir"), ("appSocket", "app_socket"))}
@@ -512,10 +556,10 @@ async def run(args, *, node_arg=None):
         routes = [spec.name if spec else "local"]
     tty = (ui and sys.stdin.isatty() and sys.stdout.isatty() and os.getenv("TERM") != "dumb"
            and (os.name != "nt" or os.getenv("WT_SESSION") or os.getenv("TERM")))
-    cache = snapshot.SnapshotCache()
     stream = EventStream() if events else None
     wake = asyncio.Event() if tty else None
-    filters = Filters(state or "all")
+    filters = Filters(state or "all", tags=tuple(tags), origin=origin)
+    generation = 0
 
     async def fetch(route, op, params):
         async with asyncio.timeout(args.timeout):
@@ -524,17 +568,21 @@ async def run(args, *, node_arg=None):
             return await observe.remote(registry.get(route), op, params, origin_node=registry.local_node_id,
                                         external=getattr(args, "external", False))
 
-    async def produce():
+    async def produce(cache, epoch):
         async def get(route):
             previous = [row["sessionId"] for row in cache.frames.get(route, {}).get("sessions", [])
                         if row["harness"] == "codex" and row["nativeStatus"] == "active"]
-            params = {**query, "previousActive": previous} if previous else query
+            params = {**query, **cache.options}
+            if previous:
+                params["previousActive"] = previous
             return await fetch(route, "snapshot.get", params)
 
         samples = observe.iter_node_results(routes, get,
                                             repeat=bool(tty or events), timeout=args.timeout)
         async with aclosing(samples):
             async for sample in samples:
+                if epoch != generation:
+                    return
                 frame = cache.update(sample)
                 if frame is None:
                     continue
@@ -545,13 +593,45 @@ async def run(args, *, node_arg=None):
                 elif fmt == "jsonl":
                     _emit(filters.filter_frame(frame))
 
+    async def interactive():
+        tasks = set()
+        current = None
+
+        def restart(options):
+            nonlocal generation, current
+            generation += 1
+            if current:
+                current.cancel()
+            fresh = snapshot.SnapshotCache(options)
+            for route in routes:
+                fresh.update(dict(routeNode=route, health="pending", refresh=0))
+            current = asyncio.create_task(produce(fresh, generation))
+            tasks.add(current)
+            return fresh
+
+        first = restart(filters.options())
+        display = asyncio.create_task(_interactive(first, registry, fetch, initial=initial, routes=routes,
+                                                   state=state, wake=wake, tags=tags, origin=origin, restart=restart))
+        tasks.add(display)
+        try:
+            while True:
+                done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                for task in done:
+                    if task is display or task is current:
+                        return task.result()
+                    tasks.remove(task)
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
     try:
-        if stream:
-            return await _live(produce(), _events(stream))
         if tty:
-            return await _live(produce(), _interactive(cache, registry, fetch, initial=initial, routes=routes,
-                                                       state=state, wake=wake))
-        await produce()
+            return await interactive()
+        cache = snapshot.SnapshotCache(filters.options())
+        if stream:
+            return await _live(produce(cache, generation), _events(stream))
+        await produce(cache, generation)
         frames = filters.apply(snapshot.deduplicate_bus([cache.view(k) for k in routes], registry))
         if fmt == "json":
             _emit({"schemaVersion": 1, "nodes": frames, "partial": any(f.get("partial") for f in frames)})

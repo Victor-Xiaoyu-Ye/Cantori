@@ -7,10 +7,10 @@ from pathlib import Path
 import re
 import time
 
-from . import observe
+from . import observe, organization
 from .config import CANONICAL_HARNESSES, ConfigUsageError, normalize_harness_name, resolve_state_dir
 from .drivers.runner import pid_matches_alive
-from .drivers.store import SessionOverlayStore, validate_session_id
+from .drivers.store import SessionOverlayStore, matches_organization, validate_session_id
 from .inbox import InboxStore
 from .mail import MailStore
 from .native_features import supports_use_state_db_only
@@ -46,19 +46,21 @@ def number(value):
 def validate(op, args):
     fields = {"harness", "provider", "limit", "home", "binary", "stateDir", "busDir", "configFile", "appSocket"}
     if op == "snapshot.get":
-        fields.update(("cursor", "previousActive"))
+        fields.update(("cursor", "previousActive", "tags", "origin"))
     elif op == "snapshot.tail":
         fields.update(("sessionId", "position", "waitSeconds"))
     else:
         raise ConfigUsageError("Unknown snapshot operation")
     if not isinstance(args, dict) or args.keys() - fields:
         raise ConfigUsageError("Invalid snapshot arguments")
-    for name in fields - {"limit", "waitSeconds", "previousActive"}:
+    for name in fields - {"limit", "waitSeconds", "previousActive", "tags", "origin"}:
         value = args.get(name)
         if value is not None and (not isinstance(value, str) or not value.strip()
                                   or len(value) > (32768 if name == "position" else 4096)):
             raise ConfigUsageError(f"Invalid {name}")
     result = dict(args)
+    result.pop("tags", None)
+    result.update(observe.org_options(args))
     harness = normalize_harness_name(args.get("harness")) or "all"
     result["harness"] = harness
     if args.get("provider") is not None and not identifier(args["provider"]):
@@ -82,6 +84,23 @@ def validate(op, args):
     return result
 
 
+def _org_fields(record, *, local=False):
+    origin = record.get("origin")
+    try:
+        tags = organization.normalize_tags(record.get("tags"))
+    except ConfigUsageError:
+        tags = []
+    fields = {"origin": origin if origin in organization.VALID_ORIGINS else "unknown", "tags": tags}
+    if local:
+        if isinstance(record.get("rawTitle"), str):
+            fields["rawNameKey"] = key(record["rawTitle"])
+    else:
+        raw = record.get("rawNameKey")
+        if isinstance(raw, str) and re.fullmatch("[0-9a-f]{24}", raw):
+            fields["rawNameKey"] = raw
+    return fields
+
+
 def _session(row):
     """Re-project even remote data. Never merge an untrusted row into a result."""
     harness, sid = row.get("harness"), identifier(row.get("sessionId"))
@@ -99,6 +118,7 @@ def _session(row):
         attention = "needs_input"
     name_key = row.get("nameKey")
     return {
+        **_org_fields(row),
         "harness": harness, "sessionId": sid, "provider": identifier(row.get("provider")),
         "nameKey": name_key if isinstance(name_key, str) and re.fullmatch("[0-9a-f]{24}", name_key) else None,
         "nativeSessionId": identifier(row.get("nativeSessionId")),
@@ -109,11 +129,12 @@ def _session(row):
     }
 
 
-def _overlay(row, harness):
+def _overlay(row, harness, org):
     active = row.get("activeTurnId")
     alive = any(type(row.get(pid)) is int and number(row.get(pid + "Created")) is not None
                 and pid_matches_alive(row[pid], row[pid + "Created"]) for pid in ("runnerPid", "childPid"))
     return _session({
+        **_org_fields(org, local=True),
         "harness": harness, "sessionId": row["sessionId"], "nativeSessionId": row.get("nativeSessionId"),
         "nameKey": key(row["title"]) if isinstance(row.get("title"), str) else None,
         "provider": row.get("provider"), "nativeStatus": row.get("status"),
@@ -167,8 +188,11 @@ def _metadata(resolved, args, out):
                 if not row or row.get("sessionId") != path.parent.name:
                     out["warnings"].append("invalidRecord")
                     continue
-                if not args.get("provider") or row.get("provider") == args["provider"]:
-                    rows.append(_overlay(store.public_session(row), harness))
+                org = row.get("organization")
+                org = org if isinstance(org, dict) else {}
+                if (not args.get("provider") or row.get("provider") == args["provider"]) and matches_organization(
+                        org, args.get("tags", []), args.get("origin")):
+                    rows.append(_overlay(store.public_session(row), harness, org))
             out["sessions"].extend(rows)
         except (ValueError, TypeError, KeyError, OSError):
             out["failedSources"].append(harness)
@@ -187,14 +211,15 @@ def _metadata(resolved, args, out):
             out["failedSources"].append(field)
 
 
-def _initial(state, limit):
+def _initial(state, limit, selection=None):
     rows = []
     for path in islice((state / "initial").glob("*.json"), limit):
         if path.is_symlink() or not path.is_file() or path.stat().st_size > 65536:
             continue
         record = read_json(path)
         if isinstance(record, dict) and identifier(record.get("threadId")):
-            rows.append(record["threadId"])
+            if selection is None or record["threadId"] in selection:
+                rows.append(record["threadId"])
     return rows
 
 
@@ -247,6 +272,8 @@ async def _codex(resolved, args, out):
     provider, limit = args.get("provider"), args["limit"]
     rows, from_initial = {}, set()
     indexed = None
+    options = observe.org_options(args)
+    selection = await observe.on_disk(observe.CodexSelection, resolved, options) if options else None
     async with observe.open_existing(resolved, app_socket=args.get("appSocket"), warnings=warnings) as pairs:
         try:
             owners, ambiguous = await loaded_owners(pairs)
@@ -261,15 +288,32 @@ async def _codex(resolved, args, out):
         for ep, conn in pairs:
             if supports_use_state_db_only(getattr(conn, "server_user_agent", None)):
                 try:
-                    page = await conn.request("thread/list", {
-                        "useStateDbOnly": True, "archived": False, "sourceKinds": SOURCE_KINDS,
-                        "modelProviders": [provider] if provider else [], "sortKey": "updated_at",
-                        "limit": limit, "cursor": args.get("cursor")})
-                    for row in page["data"][:limit]:
-                        if (row["id"] not in ambiguous and not row.get("archived")
-                                and (not provider or row.get("modelProvider") == provider)):
-                            rows[row["id"]] = _native(row)
-                    out["nextCursor"] = page.get("nextCursor")
+                    params = dict(useStateDbOnly=True, archived=False, sourceKinds=SOURCE_KINDS,
+                                  modelProviders=[provider] if provider else [], sortKey="updated_at")
+                    catalog = {}
+
+                    def collect(data):
+                        for row in data:
+                            if (row["id"] in ambiguous or row.get("archived")
+                                    or (provider and row.get("modelProvider") != provider)):
+                                continue
+                            item = _native(row)
+                            old = catalog.get(row["id"])
+                            if old is None or (item["updatedAt"] or 0) > (old["updatedAt"] or 0):
+                                catalog[row["id"]] = item
+
+                    cursor = args.get("cursor")
+                    if selection is None:
+                        page = await conn.request("thread/list", dict(params, limit=limit, cursor=cursor))
+                        collect(page["data"][:limit])
+                        cursor = page.get("nextCursor")
+                    else:
+                        async for data, cursor in selection.catalog(conn.request, params, cursor):
+                            collect(data)
+                            if cursor and len(catalog) >= limit:
+                                break
+                    rows.update(catalog)
+                    out["nextCursor"] = cursor
                     indexed = conn
                     break
                 except Exception:
@@ -278,18 +322,20 @@ async def _codex(resolved, args, out):
             warnings.append("indexUnsupported")
         loaded = {sid: conn for sid, (ep, conn) in owners.items()
                   if sid not in ambiguous and (not provider or ep.provider == provider)
+                  and (selection is None or sid in selection)
                   and (not args.get("cursor") or sid in rows)}
         if indexed and not args.get("cursor"):
-            initial = await observe.on_disk(_initial, resolved["effectiveStateDir"], limit + 1)
-            if len(initial) > limit:
+            initial = await observe.on_disk(_initial, resolved["effectiveStateDir"],
+                                            None if selection else limit + 1, selection)
+            if not selection and len(initial) > limit:
                 warnings.append("truncated")
             for sid in initial:
                 if sid not in rows and sid not in owners:
                     loaded[sid] = indexed
                     from_initial.add(sid)
-        if len(loaded) > limit:
+        if not selection and len(loaded) > limit:
             warnings.append("truncated")
-        for sid, conn in islice(loaded.items(), limit):
+        for sid, conn in islice(loaded.items(), None if selection else limit):
             try:
                 row = (await conn.request("thread/read", {"threadId": sid, "includeTurns": False}))["thread"]
                 path = row.get("path")
@@ -321,6 +367,16 @@ async def _codex(resolved, args, out):
     out["sessions"].extend(rows.values())
 
 
+def _project_codex_org(resolved, rows):
+    # Point reads only for visible rows, even when no index scan was needed.
+    for row in rows:
+        if row["harness"] == "codex":
+            record = organization.read_codex_record(
+                resolved["effectiveStateDir"], resolved["codexHome"], row["sessionId"])
+            if record:
+                row.update(_org_fields(record, local=True))
+
+
 async def _collect(resolved, args):
     out = {"schemaVersion": 1, "reportedNode": resolved["effectiveNodeId"],
            "sessions": [], "failedSources": [], "warnings": [], "nextCursor": None,
@@ -337,7 +393,10 @@ async def _collect(resolved, args):
     rows = sorted(out["sessions"], key=lambda r: r["updatedAt"] or 0, reverse=True)
     if len(rows) > args["limit"] or out["nextCursor"]:
         out["warnings"].append("truncated")
-    out.update(sessions=rows[:args["limit"]], partial=bool(out["warnings"]),
+    rows = rows[:args["limit"]]
+    if any(row["harness"] == "codex" for row in rows):
+        await observe.on_disk(_project_codex_org, resolved, rows)
+    out.update(sessions=rows, partial=bool(out["warnings"]),
                warnings=sorted(set(out["warnings"])), sampledAt=time.time())
     return out
 
@@ -366,7 +425,7 @@ async def handle_rpc(op, args, *, cancel_event=None):
         raise RuntimeError("Observation unavailable") from None
 
 
-def _project(data):
+def _project(data, options=None):
     if (data.get("schemaVersion") != 1 or number(data.get("sampledAt")) is None
             or not isinstance(data.get("sessions"), list)):
         raise ValueError
@@ -374,8 +433,13 @@ def _project(data):
     if cursor is not None and (not isinstance(cursor, str) or not re.fullmatch(r"[\w=+:.-]{1,4096}", cursor)):
         cursor = None
     rows = {}
+    partial = data.get("partial") is True
     for record in data["sessions"][:200]:
         row = _session(record)
+        if options and (("origin" in options and record.get("origin") != options["origin"])
+                        or not organization.matches_org_filter(row, **options)):
+            partial = True
+            continue
         rows[row["harness"], row["sessionId"]] = row
     return {
         "schemaVersion": 1, "sampledAt": data["sampledAt"], "reportedNode": identifier(data.get("reportedNode")),
@@ -383,7 +447,7 @@ def _project(data):
         "sessions": list(rows.values()),
         "warnings": sorted(WARNINGS.intersection(data.get("warnings", []))),
         "failedSources": sorted(set(SOURCES).intersection(data.get("failedSources", []))),
-        "partial": data.get("partial") is True, "nextCursor": cursor,
+        "partial": partial, "nextCursor": cursor,
         **{field: _bus(field, data.get(field, [])[:200]) for field in BUS_FIELDS},
     }
 
@@ -391,7 +455,8 @@ def _project(data):
 class SnapshotCache:
     """Create one per filter set. Never persist these frames or observation positions."""
 
-    def __init__(self):
+    def __init__(self, options=None):
+        self.options = options or {}
         self.frames = {}
         self.success = {}
         self.source_times = {}
@@ -408,7 +473,7 @@ class SnapshotCache:
         health, reason = sample["health"], sample.get("reason")
         if health == "ok":
             try:
-                frame = _project(sample["result"])
+                frame = _project(sample["result"], self.options)
             except (ValueError, AttributeError, KeyError, TypeError):
                 health, reason = "offline", "invalidResponse"
         if health == "ok":
@@ -430,6 +495,9 @@ class SnapshotCache:
             frame.update(clockOffsetMs=offset, clockErrorMs=rtt / 2)
             frame["partial"] |= bool(failed or frame["warnings"])
         else:
+            if health == "unsupported" and self.options:
+                self.success.pop(route, None)
+                old = {}
             frame = {**old, "partial": True, "warnings": [reason]}
             if route in self.success:
                 health = "stale"

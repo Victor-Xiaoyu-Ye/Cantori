@@ -14,12 +14,14 @@ import sys
 import threading
 import time
 
+from . import organization
+from .config import ConfigUsageError
 from .nodes import NodeSpec
-from .rpc import SshTransport, build_ssh_argv
+from .rpc import FILTERS, SshTransport, build_ssh_argv, strict_request
 from .runtime import Endpoint, Runtime, doorbell_base
 from .socket_acl import inspect_socket_directory
 from .state import HOME_STATE_NAME, RUNTIME_PREFIX, env_get, key, read_json
-from .transport import Rpc
+from .transport import Rpc, RpcError
 
 
 class Unsupported(Exception):
@@ -62,6 +64,79 @@ async def on_disk(fn, *args):
         _slots.release()
         raise
     return await result
+
+
+def org_options(args):
+    """Canonical optional wire keys, also used for binding history cursors."""
+    if "tags" in args and not isinstance(args["tags"], list):
+        raise ConfigUsageError("Expected a list of tags")
+    tags = organization.normalize_tags(args.get("tags"))
+    options = {"tags": tags} if tags else {}
+    if "origin" in args:
+        if args["origin"] not in organization.VALID_ORIGINS:
+            raise ConfigUsageError("Invalid organization origin")
+        options["origin"] = args["origin"]
+    return options
+
+
+def filtered_request(op, args, caps):
+    if not (args.get("tags") or args.get("origin")):
+        return op, args
+    if caps.get(FILTERS) is not True:
+        raise Unsupported
+    return strict_request(op, args, {FILTERS})
+
+
+class CodexSelection:
+    """One read-only index lookup per filtered query, shared by all native sources."""
+
+    def __init__(self, resolved, options):
+        state, home = resolved["effectiveStateDir"], resolved["codexHome"]
+        self.candidates = organization.candidate_codex_ids(state, home, **options)
+        self.excluded = (set(organization.scan_codex_index(state, home))
+                         if self.candidates is None else set())
+
+    def __contains__(self, sid):
+        return sid in self.candidates if self.candidates is not None else sid not in self.excluded
+
+    async def catalog(self, request, params, cursor=None):
+        """Batch positive IDs. Only the ordinary ordered catalog has a global cursor."""
+        async def pages(batch):
+            pos = cursor
+            seen = set()
+            while True:
+                query = dict(params, limit=100, cursor=pos)
+                if batch is not None:
+                    query["includedThreadIds"] = batch
+                page = await request("thread/list", query)
+                data, pos = page["data"], page.get("nextCursor")
+                if not isinstance(data, list) or (pos is not None and (
+                        not isinstance(pos, str) or not pos or pos in seen or pos == cursor)):
+                    raise ValueError
+                yield data, pos
+                if not pos:
+                    break
+                seen.add(pos)
+
+        if self.candidates is not None and not cursor:
+            ids = sorted(self.candidates)
+            try:
+                for start in range(0, len(ids), 100):
+                    batch = ids[start:start + 100]
+                    async for data, _ in pages(batch):
+                        if any(row["id"] not in batch for row in data):
+                            break  # Server ignored includedThreadIds. Restart without it.
+                        yield data, None
+                    else:
+                        continue
+                    break
+                else:
+                    return
+            except RpcError as error:
+                if error.error.get("code") not in (-32600, -32601, -32602):
+                    raise
+        async for data, pos in pages(None):
+            yield [row for row in data if row["id"] in self], pos
 
 
 def _trusted_socket(path):
@@ -220,7 +295,7 @@ async def remote(spec, op, args, *, origin_node=None, external=False):
     caps = ping.get("capabilities")
     if ping.get("protoVersion", 1) != 1 or not isinstance(caps, dict) or caps.get(capability) is not True:
         raise Unsupported
-    return await call(op, args)
+    return await call(*filtered_request(op, args, caps))
 
 
 async def iter_node_results(nodes, fetch, *, repeat=False, timeout=4, interval=5,
@@ -256,6 +331,10 @@ async def iter_node_results(nodes, fetch, *, repeat=False, timeout=4, interval=5
                 end, t1 = clock(), wall()
                 frame.update(receivedAt=t1, receivedMono=end, startedAt=t0,
                              rttMs=max(0, end - start) * 1000)
+            # A transport may finish a read while handling cancellation. Never
+            # enqueue its late result or start another retry after iterator close.
+            if asyncio.current_task().cancelling():
+                return
             await ready.put(frame)
             if not repeat:
                 return
