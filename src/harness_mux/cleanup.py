@@ -25,10 +25,10 @@ _READ_ERRORS = (RpcError, RuntimeFailure, TransportError, OSError)
 _IDENTITY = ("threadId", "provider", "sectionId", "turnId")
 
 
-def _stationary(row, *, archived=False):
+def _stationary(row):
     status = row.get("status")
     return (isinstance(status, dict) and not status.get("activeFlags") and not row.get("activeFlags")
-            and (status.get("type") == "idle" or (archived and status.get("type") == "notLoaded")))
+            and status.get("type") in ("idle", "notLoaded"))
 
 
 def _in_domain(row, resolved, *, archived):
@@ -122,7 +122,7 @@ class _Catalog:
             row = self.archived.get(tid)
             if row is None or tid in self.unknown:
                 uncertain = True
-            elif not _stationary(row, archived=True):
+            elif not _stationary(row):
                 status = row.get("status")
                 if isinstance(status, dict) and (status.get("type") == "active" or status.get("activeFlags")):
                     return "activeChildTree"
@@ -411,7 +411,7 @@ def _confirmed(resolved, catalog, entry):
     row = catalog.archived.get(tid)
     return (row is not None and tid not in catalog.live and tid not in catalog.unknown
             and row.get("modelProvider") == entry["provider"] and row.get("ephemeral") is False
-            and _stationary(row, archived=True) and _in_domain(row, resolved, archived=True))
+            and _stationary(row) and _in_domain(row, resolved, archived=True))
 
 
 async def _same_turn(conn, entry):
@@ -579,7 +579,7 @@ async def unarchive_from_manifest(resolved, manifest_path, *, app_socket=None, r
                     raise ConfigUsageError("Cannot confirm archived thread identity and status")
                 row = await _metadata(conn, tid)
                 if (row.get("modelProvider") != provider or row.get("ephemeral") is not False
-                        or not _stationary(row, archived=True) or not _in_domain(row, resolved, archived=True)):
+                        or not _stationary(row) or not _in_domain(row, resolved, archived=True)):
                     raise ConfigUsageError("Archived thread changed during verification")
                 if not await _same_turn(conn, entry):
                     _transition(entry, key, "skipped", "turnChanged")

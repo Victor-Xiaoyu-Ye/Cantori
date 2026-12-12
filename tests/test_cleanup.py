@@ -137,7 +137,7 @@ async def test_read_only_first_reason_and_full_history(server, monkeypatch):
     s.add(6, ephemeral=True)
     s.add(7, status={"type": "active"})
     s.add(8, status={"type": "idle", "activeFlags": ["waitingOnApproval"]})
-    s.add(9, status={"type": "notLoaded"})
+    s.add(9, status={"type": "systemError"})
     s.turns[s.add(10)] = []
     s.turns[s.add(11)] = [turn(status="interrupted")]
     s.turns[s.add(12)] = [turn(), turn(status="inProgress", tid="old")]
@@ -167,6 +167,17 @@ async def test_read_only_first_reason_and_full_history(server, monkeypatch):
         notExternal=1, tagMismatch=1, pinned=1, otherSection=1, notPersistent=1, notIdle=3, emptyThread=1,
         notCompleted=1, activeTurn=1, queued=1, manualTakeover=2, providerMismatch=1, verificationFailed=1,
         sectionUnknown=1, notLive=1)
+
+
+async def test_live_not_loaded_completed_thread_is_eligible_and_reversible(server):
+    cold = server.add(31, section=DEFAULT, status={"type": "notLoaded"})
+    preview = await cleanup.preview_cleanup(server.resolved, tags=["a"])
+    assert [c["threadId"] for c in preview["candidates"]] == [cold]
+    assert not preview["skippedByReason"]
+    applied = await cleanup.apply_cleanup(server.resolved, batch_request_id="cold-batch", tags=["a"])
+    assert [e["state"] for e in applied["entries"]] == ["archived"]
+    restored = await cleanup.unarchive_from_manifest(server.resolved, applied["manifest"], request_id="cold-undo")
+    assert [e["state"] for e in restored["entries"]] == ["restored"]
 
 
 @pytest.mark.parametrize("target,expected", [(None, 1), ("", 1), ("Agent Tasks", 1), ("id:" + DEFAULT["id"], 2)])
@@ -564,6 +575,17 @@ def test_remote_preview_read_only_exchange(batch_cli, monkeypatch, capsys):
     assert cli.main(["--node", "lab", "cleanup", "--tag", "a"]) == 0
     assert json.loads(capsys.readouterr().out)["candidates"][0]["threadId"] == tid
     assert not batch_cli.writes
+
+
+def test_remote_preview_unsupported_op_exits_2(batch_cli, monkeypatch, capsys):
+    async def exchange(spec, envelope):
+        raise observe.Unsupported("Unsupported RPC op: cleanup")
+
+    monkeypatch.setattr(observe, "_exchange", exchange)
+    assert cli.main(["--node", "lab", "cleanup", "--tag", "a"]) == 2
+    err = json.loads(capsys.readouterr().err)
+    assert err["errorType"] == "ConfigUsageError"
+    assert "Unsupported RPC op: cleanup" in err["error"]
 
 
 @pytest.mark.parametrize("restore", [False, True])

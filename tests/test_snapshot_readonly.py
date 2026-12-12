@@ -435,6 +435,46 @@ def test_discover_missing_managed_runtime_dir_has_no_spurious_unsafe_warning(tmp
     assert "unsafeEndpoint" not in warnings
 
 
+@pytest.mark.skipif(not hasattr(observe.os, "getuid"), reason="POSIX Unix socket discovery")
+def test_discover_managed_provider_symlink_socket_is_trusted(tmp_path, monkeypatch):
+    import socket as sockmod
+    import tempfile
+    from harness_mux import runtime
+    from harness_mux.state import HOME_STATE_NAME, RUNTIME_PREFIX, key
+
+    with tempfile.TemporaryDirectory(prefix="hmux-mgd-") as short_tmp:
+        base = Path(short_tmp)
+        home = base / "home"
+        home.mkdir(mode=0o700)
+        state_dir = home / HOME_STATE_NAME
+        rt_base = base / "rt"
+        rt_base.mkdir(mode=0o700)
+        seed = str(home) + str(observe.os.getuid())
+        root = rt_base / (RUNTIME_PREFIX + key(seed)[:12])
+        root.mkdir(mode=0o700)
+        daemon_dir = base / "daemon"
+        daemon_dir.mkdir(mode=0o700)
+        target = daemon_dir / "sock"
+        srv = sockmod.socket(sockmod.AF_UNIX, sockmod.SOCK_STREAM)
+        try:
+            srv.bind(str(target))
+            provider = "custom-prov"
+            link = root / (key(provider)[:12] + ".sock")
+            link.symlink_to(target)
+            rec = {"provider": provider, "socket": str(link), "pid": observe.os.getpid()}
+            (root / f"{key(provider)}.json").write_text(json.dumps(rec), encoding="utf-8")
+            monkeypatch.setenv("HMUX_RUNTIME_DIR", str(rt_base))
+            monkeypatch.setattr(runtime.Runtime, "process_matches", staticmethod(lambda r: True))
+            warnings = []
+            endpoints = observe._discover({"codexHome": home, "effectiveStateDir": state_dir}, None, warnings)
+            assert warnings == []
+            assert len(endpoints) == 1
+            assert endpoints[0].provider == provider
+            assert endpoints[0].socket == str(target.resolve())
+        finally:
+            srv.close()
+
+
 @pytest.mark.parametrize("field,values", [
     ("attention", ("approval", "needs_input")),
     ("nativeStatus", ("active", "running", "inProgress")),

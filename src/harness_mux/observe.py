@@ -194,12 +194,13 @@ def _discover(resolved, app_socket, warnings):
             rec = read_json(path)
             provider = rec["provider"]
             sock = root / (key(provider)[:12] + ".sock")
+            trusted = sock if _trusted_socket(sock) else _trusted_app_socket(sock)
             if (not provider or path.stem != key(provider) or rec["socket"] != str(sock)
                     or type(rec.get("pid")) is not int or rec["pid"] <= 0
-                    or not Runtime.process_matches(rec) or not _trusted_socket(sock)):
+                    or not Runtime.process_matches(rec) or trusted is None):
                 raise ValueError
-            if all(ep.socket != str(sock) for ep in endpoints):
-                endpoints.append(Endpoint(provider, str(sock), "", owned=True, pid=rec["pid"]))
+            if all(ep.socket != str(trusted) for ep in endpoints):
+                endpoints.append(Endpoint(provider, str(trusted), "", owned=True, pid=rec["pid"]))
         except (KeyError, TypeError, ValueError, AttributeError, OSError):
             warnings.append("unsafeEndpoint")
     return endpoints
@@ -276,10 +277,13 @@ async def _exchange(spec, envelope):
             raise ValueError
         code = await proc.wait()
         packet = json.loads(line)
-        if packet.get("error") in ("doubleLoaded", "incompleteCoverage"):
-            raise Unsupported(packet["error"])
+        error = packet.get("error")
+        if isinstance(error, str) and (
+                error in ("doubleLoaded", "incompleteCoverage")
+                or error.startswith("Unsupported RPC op:")):
+            raise Unsupported(error)
         if code != 0 or packet.get("ok") is not True or not isinstance(packet.get("result"), dict):
-            raise ValueError
+            raise ValueError(error if isinstance(error, str) else "")
         return packet["result"]
 
 
