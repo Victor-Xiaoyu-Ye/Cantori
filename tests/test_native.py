@@ -19,10 +19,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'experiments'))
 from mock_responses import MockResponses
-from harness_mux.compat import env_get
+from harness_mux.state import env_get
 from harness_mux.tasks import SOURCE_KINDS
 from harness_mux.transport import Rpc
-from codex_provider_runtime.runtime import private_socket_directory
+from harness_mux.runtime import private_socket_directory
 
 
 BINARY = env_get("HMUX_TEST_BINARY")
@@ -54,7 +54,7 @@ class NativeFixture:
             HTTP_PROXY='http://127.0.0.1:1', HTTPS_PROXY='http://127.0.0.1:1',
             ALL_PROXY='http://127.0.0.1:1', NO_PROXY='127.0.0.1,localhost',
         )
-        self.argv = [sys.executable, '-m', 'codex_provider_runtime.cli', '--home', str(self.home),
+        self.argv = [sys.executable, '-m', 'harness_mux.cli', '--home', str(self.home),
                      '--binary', BINARY, '--app-socket', str(self.sock)]
         self.home.joinpath('config.toml').write_text(f'''model="gpt-6.1-sol"
 model_provider="fixture-a"

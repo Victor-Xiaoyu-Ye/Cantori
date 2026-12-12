@@ -26,7 +26,7 @@ def normalize_tags(tags):
         raise ConfigUsageError("Expected a list of tags")
     for tag in tags:
         if not isinstance(tag, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,32}", tag):
-            raise ConfigUsageError("Each tag must match [A-Za-z0-9._-]{1,32}")
+            raise ConfigUsageError("All tags must match [A-Za-z0-9._-]{1,32}")
     return list(dict.fromkeys(tags))
 
 
@@ -55,6 +55,18 @@ def render_native_title(raw_title, prefix_template, *, sender=None, first_tag=No
     prefix = re.sub(r"\{(?:sender|tag)\}", lambda m: values[m[0]], prefix_template)
     prefix = re.sub(r"\[ *\]|\( *\)|【 *】|（ *）", "", prefix)
     return raw_title if not prefix.strip() or raw_title.startswith(prefix) else prefix + raw_title
+
+
+def driver_creation_options(harness, *, external, sender, title, tags, section, settings, fork):
+    """Preserve raw title intent when applying the execution node's display prefix."""
+    if harness == "codex":
+        # CodexDriver infers origin from attribution without adding it to the request digest.
+        return dict(title=title, tags=tags, section=section, organization_config=settings)
+    native = title
+    if external and not fork and settings["enabled"]:
+        native = render_native_title(title, settings["nativeTitlePrefix"], sender=sender,
+                                     first_tag=tags[0] if tags else None)
+    return dict(title=native, raw_title=title, tags=tags, origin="external" if external else "hmux")
 
 
 def codex_home_key(codex_home):

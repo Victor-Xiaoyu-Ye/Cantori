@@ -14,11 +14,11 @@ from harness_mux.drivers import UnsupportedCapabilityError
 from harness_mux.drivers.codex import CodexDriver
 from harness_mux.nodes import NodeRegistry, NodeSpec
 
-from codex_provider_runtime.cli import parser, run, status_code
-from codex_provider_runtime.runtime import RuntimeFailure, Runtime
-from codex_provider_runtime.state import FileLock, atomic_json, key, read_json
-from codex_provider_runtime.tasks import Tasks, select_name
-from codex_provider_runtime.transport import RpcError, TransportError
+from harness_mux.cli import parser, run, status_code
+from harness_mux.runtime import RuntimeFailure, Runtime
+from harness_mux.state import FileLock, atomic_json, key, read_json
+from harness_mux.tasks import Tasks, select_name
+from harness_mux.transport import RpcError, TransportError
 
 
 def test_exact_name_and_ambiguity():
@@ -38,7 +38,6 @@ def legacy_provider(tmp_path, monkeypatch):
     home.mkdir()
     (home / "config.toml").write_text("[model_providers.fixture]\nname='fixture'\n")
     monkeypatch.setenv("HMUX_RUNTIME_DIR", str(run_root))
-    monkeypatch.setenv("CPR_RUNTIME_DIR", str(run_root))
     service = Runtime(home=home, binary=sys.executable, state_dir=state, config_path=tmp_path / "config.json")
     service._app_checked = True
     user = str(os.getuid() if hasattr(os, "getuid") else Path.home())
@@ -253,7 +252,7 @@ def test_json_error_roundtrips_unicode_in_gbk_console(tmp_path):
     import subprocess
     import sys
     missing = tmp_path/"不存在\u00a0\U0001f9ea.txt"
-    result = subprocess.run([sys.executable, "-m", "codex_provider_runtime.cli", "send", "--thread", "unused",
+    result = subprocess.run([sys.executable, "-m", "harness_mux.cli", "send", "--thread", "unused",
         "--message-file", str(missing)], capture_output=True,
         env={**os.environ, "PYTHONIOENCODING": "gbk"})
     assert result.returncode == 1
@@ -264,7 +263,6 @@ def test_json_error_roundtrips_unicode_in_gbk_console(tmp_path):
 def test_json_result_roundtrips_unicode_in_gbk_console():
     import io
     from unittest.mock import patch
-    from codex_provider_runtime import cli
     buffer = io.BytesIO()
     stream = io.TextIOWrapper(buffer, encoding="gbk")
     result = {"name": "中文\u00a0\U0001f9ea"}
@@ -383,7 +381,6 @@ def codex_server(tmp_path, monkeypatch):
     monkeypatch.setenv("HMUX_CONFIG_FILE", str(tmp_path / "config.json"))
     monkeypatch.setenv("HMUX_STATE_DIR", str(tmp_path))
     monkeypatch.delenv("HMUX_NODE", raising=False)
-    monkeypatch.delenv("CPR_NODE", raising=False)
     registry = NodeRegistry(local_node_id="here", local_bus=None, shared_bus=False,
                             nodes={"other": NodeSpec(name="other", target="other")})
     monkeypatch.setattr(NodeRegistry, "load", lambda **kw: registry)

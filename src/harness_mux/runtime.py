@@ -26,7 +26,7 @@ from .socket_acl import (
     windows_is_elevated,
 )
 from .state import (
-    HOME_STATE_NAME, RUNTIME_PREFIX, atomic_json, check_config_env, detect_network_fs, env_get, key,
+    HOME_STATE_NAME, RUNTIME_PREFIX, atomic_json, detect_network_fs, env_get, key,
     locked, private_dir, read_json,
 )
 from .transport import Rpc, RpcError, TransportError
@@ -282,7 +282,6 @@ class Runtime:
                  config_path=None, require_binary: bool = True, bus_only: bool = False,
                  resolve_legacy_state: bool = False, strict_socket_dir: bool = True,
                  default_provider_mode: str | None = None):
-        check_config_env()
         resolved = resolve_state_dir(home=home, state_dir=state_dir, bus_dir=bus_dir, config_path=config_path,
                                      bus_only=bus_only and not resolve_legacy_state)
         self.home = resolved["codexHome"]
@@ -295,6 +294,7 @@ class Runtime:
         self.shared_bus = bool(resolved["sharedBus"])
         self.node_id = resolved["effectiveNodeId"]
         self.nodes_config = resolved["nodes"]
+        self.organization = resolved["organization"]
         self.message_prefix = resolved["attribution"]["messagePrefix"]
         self.drivers_config = dict(resolved.get("drivers") or {})
         self.socket_dir = resolved["effectiveSocketDir"]

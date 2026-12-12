@@ -14,12 +14,11 @@ import sys
 import unicodedata
 
 from . import observe, snapshot
-from .compat import env_get
 from .config import ConfigUsageError
 from .nodes import NodeRegistry
 from .snapshot_events import EventStream
 from .snapshot_watch import clean
-from .state import key
+from .state import env_get, key
 
 
 STATES = ("all", "loaded", "active")

@@ -14,12 +14,11 @@ import sys
 import threading
 import time
 
-from .compat import HOME_STATE_NAME, RUNTIME_PREFIX, env_get
 from .nodes import NodeSpec
 from .rpc import SshTransport, build_ssh_argv
 from .runtime import Endpoint, Runtime, doorbell_base
 from .socket_acl import inspect_socket_directory
-from .state import key, read_json
+from .state import HOME_STATE_NAME, RUNTIME_PREFIX, env_get, key, read_json
 from .transport import Rpc
 
 

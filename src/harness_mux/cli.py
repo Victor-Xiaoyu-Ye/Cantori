@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-from dataclasses import asdict, replace
+from dataclasses import asdict
 import json
 import os
 import shlex
@@ -12,9 +12,8 @@ from pathlib import Path
 import sys
 import uuid
 
-from . import __version__, codex_queue, delivery, fork_boundary, handoff, history_search, queue_cli, ui
+from . import __version__, codex_queue, delivery, fork_boundary, handoff, history_search, organization, queue_cli, sections, ui
 from .attribution import Attribution, add_parser as add_prefix_argument, fingerprint_fields, validate_override
-from .compat import REMOTE_COMMAND_FLAGS, env_get, main_cpr_compat
 from .config import (
     ConfigError,
     ConfigUsageError,
@@ -75,17 +74,20 @@ from .nodes import NodeRegistry, format_inventory_text, format_node_list_text
 from .rpc import (
     DeliveryUnknownError,
     RemoteRpcError,
+    SECTIONS,
     SshTransport,
     build_local_inventory,
+    organization_requirements,
     probe_node,
     prefix_requirements,
     protected_codex_send,
+    require_remote_features,
     strict_request,
     run_rpc_stdio,
     wait_across_nodes,
 )
 from .runtime import Runtime, RuntimeFailure, build_doctor_report, doorbell_base
-from .state import private_dir, read_json
+from .state import env_get, private_dir, read_json
 from .tasks import Tasks, TERMINAL, THREAD_OPERATIONS, run_watcher, select_name, validate_native_command
 from .transport import RpcError, TransportError
 from .tunnel import (
@@ -152,6 +154,16 @@ def parser():
         q.add_argument("--provider")
         q.add_argument("--harness", help="Target Layer 1 harness (codex [default], claude, pi, agy, dsh, acp)")
 
+    def exact_target(q):
+        group = q.add_mutually_exclusive_group(required=True)
+        group.add_argument("--thread")
+        group.add_argument("--session", help="[NODE:]HARNESS:ID")
+        q.set_defaults(harness=None)
+
+    def tags(q):
+        q.add_argument("--tag", dest="tags", action="append", default=argparse.SUPPRESS,
+                       help="Case-sensitive tag (repeatable)")
+
     def mutation(q):
         q.add_argument("--request-id")
 
@@ -190,8 +202,24 @@ def parser():
         q.add_argument("--harness", help="Filter by harness (codex [default], claude, pi, agy, dsh, acp, or 'all' for list)")
         q.add_argument("--archived", action="store_true")
         if name == "list":
+            tags(q)
+            q.add_argument("--origin", choices=organization.VALID_ORIGINS, default=argparse.SUPPRESS)
             q.add_argument("--limit", type=int, help="Limit returned rows (newest first)")
             q.add_argument("--format", choices=["json", "text"], default="json")
+    q = commands.add_parser("rename", help="Rename a session by exact ID")
+    exact_target(q)
+    q.add_argument("--title", required=True)
+    mutation(q)
+    section = commands.add_parser("section", help="Manage Codex sections").add_subparsers(
+        dest="section_command", required=True)
+    section.add_parser("list")
+    q = section.add_parser("create")
+    q.add_argument("--name", required=True)
+    mutation(q)
+    q = section.add_parser("move")
+    exact_target(q)
+    q.add_argument("--section", required=True, metavar="NAME|id:UUID")
+    mutation(q)
     q = commands.add_parser("models", help="List models from the reachable Codex catalog")
     q.add_argument("--provider")
     q.add_argument("--node", dest="models_node")
@@ -220,6 +248,8 @@ def parser():
             q.add_argument("--format", choices=["json", "text", "quiet"], default="json")
         q.add_argument("--permission-mode", choices=VALID_DRIVER_PERMISSION_MODES)
         q.add_argument("--title")
+        tags(q)
+        q.add_argument("--section", default=argparse.SUPPRESS, metavar="NAME|id:UUID|none", help="Codex only")
         q.add_argument("--cwd")
         config(q)
         message(q)
@@ -364,7 +394,7 @@ def parser():
     nadd = node_p.add_parser("add")
     nadd.add_argument("name", help="Logical node name (e.g. cpu05, win-pc)")
     nadd.add_argument("--ssh", required=True, help="SSH host alias or user@host from ~/.ssh/config")
-    nadd.add_argument(*REMOTE_COMMAND_FLAGS, help="Command to invoke Harness Mux on remote host (e.g. 'python3 /abs/run.py')")
+    nadd.add_argument("--remote-command", help="Command to invoke Harness Mux on remote host (e.g. 'python3 /abs/run.py')")
     nadd.add_argument("--remote-os", choices=["auto", "posix", "windows"], default="auto")
     nadd.add_argument("--bus", help="Shared Layer 2 bus name (only when sharing CephFS/NFSv4 busDir)")
     nadd.add_argument("--codex-home", help="Optional remote CODEX_HOME override (must be node-local)")
@@ -1083,6 +1113,13 @@ async def _run_local_driver_command(
                                           service_tier_for_turn=args.service_tier_for_turn, service_tier=service_tier)
         write_kwargs["service_tier_for_turn"] = args.service_tier_for_turn
 
+    if command == "rename":
+        return await drv_registry.rename(canonical, resolved_sid, args.title, request_id=request_id, actor=actor)
+    if command in {"create", "fork"}:
+        write_kwargs.update(organization.driver_creation_options(
+            canonical, external=args.external, sender=actor, title=args.title, tags=getattr(args, "tags", None),
+            section=getattr(args, "section", None), settings=resolved["organization"], fork=command == "fork"))
+
     if command == "list":
         return await drv_registry.list_all_sessions(
             harness=canonical,
@@ -1090,6 +1127,7 @@ async def _run_local_driver_command(
             provider=getattr(args, "provider", None),
             archived=bool(getattr(args, "archived", False)),
             limit=getattr(args, "limit", None),
+            tags=getattr(args, "tags", None), origin=getattr(args, "origin", None),
         )
 
     driver = drv_registry.get(canonical)
@@ -1129,7 +1167,6 @@ async def _run_local_driver_command(
 
     if command == "create":
         create_kwargs: dict = {
-            "title": getattr(args, "title", None),
             "cwd": getattr(args, "cwd", None),
             "provider": getattr(args, "provider", None),
             "model": getattr(args, "model", None),
@@ -1215,7 +1252,6 @@ async def _run_local_driver_command(
         res = await driver.fork(
             str(resolved_sid),
             **write_kwargs,
-            title=getattr(args, "title", None),
             cwd=getattr(args, "cwd", None),
             provider=getattr(args, "provider", None),
             model=getattr(args, "model", None),
@@ -1242,6 +1278,29 @@ async def _run_local_driver_command(
     if command == "interrupt":
         return await driver.interrupt(str(resolved_sid), turn_id=getattr(args, "turn", None))
     raise UsageFailure(f"Unsupported driver command: {command}")
+
+
+def _organization_route(args, harness):
+    if args.command == "section":
+        op = f"section.{args.section_command}"
+        if op == "section.list":
+            return op, {}
+        if op == "section.create":
+            return op, {"name": args.name}
+        if harness not in (None, "codex"):
+            raise UsageFailure("section move requires --thread ID or --session codex:ID")
+        return op, {"thread": args.thread or args.session, "section": args.section}
+    if args.command == "rename":
+        if harness == "__session_auto__":
+            raise UsageFailure("rename requires --thread ID or --session [NODE:]HARNESS:ID")
+        op, _, canonical = resolve_driver_route("rename", harness)
+        if op == "driver.rename":
+            return op, {"harness": canonical, "sessionId": args.session, "title": args.title}
+        return op, {"thread": args.thread or args.session, "title": args.title}
+    fields = {k: vars(args)[k] for k in ("tags", "section", "origin") if k in vars(args)}
+    if "section" in fields and harness not in (None, "codex"):
+        raise UsageFailure("--section requires Codex")
+    return args.command, fields
 
 
 def _validate_target_options(args, harness, actor):
@@ -1278,8 +1337,6 @@ async def _dispatch_remote_command(args, registry: NodeRegistry, spec, *, actor:
     exact_fork = command == "fork" and hasattr(args, "last_turn")
     prefix = getattr(args, "message_prefix", None)
     protected = getattr(args, "mode", None) == "queue" or hasattr(args, "service_tier_for_turn")
-    if (exact_fork or prefix is not None) and not spec.remote_command:
-        spec = replace(spec, remote_command="hmux")
     transport = SshTransport(spec)
     qualified_sender = registry.qualify_sender(explicit_actor if args.external else actor)
     mutating = (
@@ -1329,14 +1386,24 @@ async def _dispatch_remote_command(args, registry: NodeRegistry, spec, *, actor:
             command, params, request_id=request_id, sender=qualified_sender,
             origin_node=registry.local_node_id, external=args.external, mutating=True, timeout=60.0,
         )
-    required = set()
+    org_op, org_args = _organization_route(args, eff_harness)
+    required = organization_requirements(org_op, org_args)
     ping = None
     check_prefix = args.external and command in {"create", "fork", "resume", "send"} and not protected
-    if service_tier is not None or exact_fork or check_prefix:
+    if command in {"section", "rename"}:
+        ping = await transport.call("ping", {}, origin_node=registry.local_node_id, timeout=30.0)
+        require_remote_features(ping, spec.name, required or {SECTIONS})
+        if org_op == "section.list":
+            return await transport.call(org_op, org_args, origin_node=registry.local_node_id, timeout=45.0)
+        op, params = strict_request(org_op, org_args, required)
+        return await transport.call(op, params, request_id=request_id, sender=qualified_sender,
+                                    origin_node=registry.local_node_id, external=args.external, mutating=True)
+    if service_tier is not None or exact_fork or check_prefix or (required and not protected):
         ping = await transport.call("ping", {}, origin_node=registry.local_node_id, timeout=30.0)
         caps = ping.get("capabilities")
+        require_remote_features(ping, spec.name, required)
         if check_prefix:
-            required = prefix_requirements(ping, spec.name, True, prefix)
+            required.update(prefix_requirements(ping, spec.name, True, prefix))
         if exact_fork and (not isinstance(caps, dict) or caps.get(fork_boundary.CAPABILITY) is not True):
             raise RemoteRpcError(f"Remote node '{spec.name}' lacks {fork_boundary.CAPABILITY}",
                                  exit_code=2, error_type="UnsupportedRemoteCapability", node=spec.name)
@@ -1373,6 +1440,7 @@ async def _dispatch_remote_command(args, registry: NodeRegistry, spec, *, actor:
         if remote_drv_consumer and not registry.is_same_bus(spec):
             remote_drv_consumer = registry.qualify_sender(remote_drv_consumer)
         drv_args: dict = {
+            **org_args,
             **acp_fields,
             **({"messagePrefix": prefix} if prefix is not None else {}),
             **({"serviceTier": service_tier} if service_tier is not None else {}),
@@ -1453,12 +1521,14 @@ async def _dispatch_remote_command(args, registry: NodeRegistry, spec, *, actor:
 
     if command in {"list", "find"}:
         rpc_args = {
+            **org_args,
             "provider": args.provider,
             "archived": args.archived,
             "name": getattr(args, "name", None),
             "limit": getattr(args, "limit", None),
         }
-        return await transport.call(command, rpc_args, origin_node=registry.local_node_id, timeout=45.0)
+        op, rpc_args = strict_request(command, rpc_args, required)
+        return await transport.call(op, rpc_args, origin_node=registry.local_node_id, timeout=45.0)
 
     if command == "read":
         rpc_args = {"thread": args.thread or getattr(args, "session", None), "name": args.name, "provider": args.provider}
@@ -1480,6 +1550,7 @@ async def _dispatch_remote_command(args, registry: NodeRegistry, spec, *, actor:
                 "use cross-node `wait` or have the remote task write to its own/shared bus"
             )
         rpc_args: dict = {
+            **org_args,
             **({"serviceTier": service_tier} if service_tier is not None else {}),
             "provider": getattr(args, "provider", None),
             "thread": getattr(args, "thread", None) or getattr(args, "session", None),
@@ -1911,7 +1982,6 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
             "configFile": str(resolved["configFile"]),
             "configExists": resolved["configExists"],
             "configSource": str(resolved["configSource"]) if resolved["configSource"] is not None else None,
-            "legacyFallback": resolved["legacyFallback"],
             "configuredStateDir": resolved["configuredStateDir"],
             "effectiveStateDir": str(resolved["effectiveStateDir"]),
             "stateSource": resolved["stateSource"],
@@ -2004,7 +2074,8 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
     if command in {"snapshot", "ui"}:
         return await ui.run(args, node_arg=_resolve_node_arg(args))
     mutating = (
-        command in {"create", "fork", "resume", "send", "reply", "interrupt"} or command in THREAD_OPERATIONS
+        command in {"create", "fork", "resume", "send", "reply", "interrupt", "rename"} or command in THREAD_OPERATIONS
+        or (command == "section" and args.section_command != "list")
         or (command == "server" and args.server_command != "status")
         or (command == "inbox" and args.inbox_command == "push")
         or (command == "mail" and args.mail_command in {"send", "ack"})
@@ -2033,7 +2104,7 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
 
     # Fast check whether multi-node or qualified-target resolution is needed at all.
     single_session_has_colon = (
-        (command in {"status", "send", "read", "interrupt", "fork", "resume", "queue"} or command in THREAD_OPERATIONS)
+        (command in {"status", "send", "read", "interrupt", "fork", "resume", "queue", "rename", "section"} or command in THREAD_OPERATIONS)
         and isinstance(getattr(args, "session", None), str)
         and ":" in str(args.session)
     )
@@ -2079,6 +2150,12 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
                 raise UsageFailure(f"Conflicting harness targets: --harness '{args.harness}' vs --session '{raw_sess}'")
             patched_vars["harness"] = q_harness
         args = argparse.Namespace(**patched_vars)
+
+    if command in {"section", "rename", "create", "fork", "list"}:
+        org_op, org_args = _organization_route(args, _infer_effective_harness(args))
+        organization_requirements(org_op, org_args)
+        if org_args and getattr(args, "request_id", None) is not None and not codex_queue.nonempty(args.request_id):
+            raise UsageFailure("--request-id must not be empty")
 
     if command == "queue":
         return await queue_cli.run(args, registry=registry, node_arg=node_arg or "local")
@@ -2146,7 +2223,10 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
                 )
                 return {"node": spec.name, "ok": True, **res, "requestedNode": spec.name}
             except Exception as error:
-                return {"node": spec.name, "ok": False, "error": str(error)}
+                failure = {"node": spec.name, "ok": False, "error": str(error)}
+                if isinstance(error, RemoteRpcError) and error.error_type == "UnsupportedRemoteCapability":
+                    failure.update(status="unsupported", errorType=error.error_type)
+                return failure
 
         per_node = list(await asyncio.gather(_local_fanout(), *(_remote_fanout(s) for s in registry.list_nodes())))
         if command == "list":
@@ -2165,6 +2245,8 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
                 merged_threads = merged_threads[:lim]
                 merged_sessions = merged_sessions[:lim]
             out_fanout: dict = {"nodes": per_node, "threads": merged_threads}
+            if any(not entry.get("ok") for entry in per_node):
+                out_fanout["partial"] = True
             if merged_sessions or getattr(args, "harness", None):
                 out_fanout["sessions"] = merged_sessions
             return out_fanout
@@ -2179,6 +2261,11 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
                 args, registry, remote_spec, actor=actor, explicit_actor=explicit_actor, body=body, request_id=request_id
             )
             return _mail_result(args, result, remote_spec.name) if command == "mail" else result
+
+    if command == "section" and org_op == "section.list":
+        resolved = resolve_state_dir(home=args.home, state_dir=args.state_dir, bus_dir=args.bus_dir,
+                                     config_path=args.config_file)
+        return await sections.list_existing(resolved, args.app_socket)
 
     # Local Layer 1 SessionDriver dispatch (zero Codex dependency for claude/pi/agy/dsh and `list --harness all`)
     eff_harness = _infer_effective_harness(args)
@@ -2382,10 +2469,14 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
         strict_socket_dir=(command != "doctor"),
     )
     tasks = Tasks(runtime)
+    if command == "section":
+        return await sections.mutate_section(tasks, org_op, org_args, request_id)
+    if command == "rename":
+        return await tasks.rename(org_args["thread"], args.title, request_id=request_id)
     description = {
         k: v
         for k, v in vars(args).items()
-        if k not in {"request_id", "wait", "reply_to", "timeout", "consumer", "format", "config_file"}
+        if k not in {"request_id", "wait", "reply_to", "timeout", "consumer", "format", "config_file", "tags", "section"}
     }
     # Preserve v0.7.1 Codex request receipt fingerprint compatibility:
     # fold `--session` into `thread` and omit new v0.8.0 default-only fields (`harness`, `session`, `permission_mode`).
@@ -2571,7 +2662,7 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
         if command == "find":
             return {"thread": select_name(await tasks.list(args.provider, args.archived), args.name)}
         filters = {k: v for k, v in (("name", args.name), ("limit", args.limit)) if v is not None}
-        return {"threads": await tasks.list(args.provider, args.archived, **filters)}
+        return {"threads": await tasks.list(args.provider, args.archived, **filters, **org_args)}
     if command == "models":
         return await tasks.models(args.provider)
     if command in THREAD_OPERATIONS:
@@ -2634,6 +2725,8 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
         if getattr(args, attr, None) is not None:
             context[field] = getattr(args, attr)
     if command in {"create", "fork"}:
+        if org_args:
+            description["organization"] = org_args
         result = await tasks.mutate(
             request_id,
             description,
@@ -2646,6 +2739,8 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
                 effort=args.effort,
                 service_tier=args.service_tier,
                 context=context,
+                origin="external" if args.external else "hmux", sender=actor,
+                organization_config=getattr(runtime, "organization", None), **org_args,
                 **({"last_turn_id": args.last_turn} if hasattr(args, "last_turn") else {}),
             ),
             first_turn=body is not None,

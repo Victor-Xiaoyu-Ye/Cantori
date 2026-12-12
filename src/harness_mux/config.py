@@ -7,10 +7,10 @@ import math
 import os
 from pathlib import Path
 import re
+import shlex
 import socket
 
-from .compat import HOME_STATE_NAME, env_get, get_remote_command, legacy_config_path
-from .state import FileLock, atomic_json
+from .state import HOME_STATE_NAME, FileLock, atomic_json, check_config_env, env_get
 
 
 _IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -437,7 +437,9 @@ def validate_node_spec(name: str, spec: dict, *, source_name: str = "node config
         "target": target,
         "remoteOs": remote_os,
     }
-    remote_command = get_remote_command(spec)
+    from .nodes import get_remote_command
+
+    remote_command = get_remote_command(name, spec)
     if remote_command is not None:
         if isinstance(remote_command, str):
             rc = remote_command.strip()
@@ -469,12 +471,6 @@ def validate_node_spec(name: str, spec: dict, *, source_name: str = "node config
 
 
 def _write_config_file(path: Path, data: dict) -> None:
-    if isinstance(data.get("nodes"), dict):
-        data = {**data, "nodes": {
-            name: {**spec, "remoteCommand": get_remote_command(spec), "remoteCpr": get_remote_command(spec)}
-            if "remoteCommand" in spec or "remoteCpr" in spec else spec
-            for name, spec in data["nodes"].items()
-        }}
     atomic_json(path, data)
     if os.name != "nt":
         try:
@@ -485,6 +481,7 @@ def _write_config_file(path: Path, data: dict) -> None:
 
 def load_user_config(config_path: str | Path | None = None) -> tuple[Path, dict, bool]:
     """Load user config JSON. Returns (path, data, exists)."""
+    check_config_env()
     path = default_config_path(config_path)
     data, source = _read_user_config(path, config_path=config_path, normalize_nodes=True)
     return path, data, source is not None
@@ -494,12 +491,14 @@ def _read_user_config(path: Path, *, config_path: str | Path | None, normalize_n
     data, exists = _load_config_file(path, normalize_nodes=normalize_nodes)
     if exists:
         return data, path
-    if config_path is None and env_get("HMUX_CONFIG_FILE") is None:
-        legacy = legacy_config_path(_config_base()).expanduser().resolve()
-        if legacy != path:
-            data, exists = _load_config_file(legacy, normalize_nodes=normalize_nodes)
-            if exists:
-                return data, legacy
+    if config_path is None and "HMUX_CONFIG_FILE" not in os.environ:
+        legacy = (_config_base() / "cpr" / "config.json").expanduser().resolve()
+        if legacy.is_file():
+            if os.name == "nt":
+                command = f'mkdir "{path.parent}" & copy "{legacy}" "{path}"'
+            else:
+                command = f"mkdir -p {shlex.quote(str(path.parent))} && cp {shlex.quote(str(legacy))} {shlex.quote(str(path))}"
+            raise ConfigUsageError(f"Legacy config found. Copy it manually: {command}")
     return {}, None
 
 
@@ -591,6 +590,13 @@ def _load_config_file(path: Path, *, normalize_nodes: bool) -> tuple[dict, bool]
     if "nodes" in data and data["nodes"] is not None:
         if not isinstance(data["nodes"], dict):
             raise ConfigError(f"Invalid Harness Mux config file {path}: nodes must be a JSON object")
+        # Migration errors are actionable usage errors, even for persisted nodes.
+        from .nodes import get_remote_command
+
+        for name, spec in data["nodes"].items():
+            if isinstance(spec, dict):
+                get_remote_command(name, spec)
+                spec.pop("remoteCpr", None)
         try:
             nodes = {
                 name: validate_node_spec(name, spec, source_name=f"config file {path}")
@@ -622,6 +628,7 @@ def _load_config_file(path: Path, *, normalize_nodes: bool) -> tuple[dict, bool]
 
 @contextmanager
 def _edit_user_config(config_path: str | Path | None):
+    check_config_env()
     path = default_config_path(config_path)
     with FileLock(path.with_name(path.name + ".lock")):
         # Preserve the original representation and unknown fields on unrelated edits.
@@ -834,11 +841,12 @@ def resolve_state_dir(
 ) -> dict:
     """Resolve directories without writing, honoring CLI, environment, home and config."""
     codex_home = Path(home or os.environ.get("CODEX_HOME") or (Path.home() / ".codex")).expanduser().absolute()
+    check_config_env()
     cfg_path = default_config_path(config_path)
     cfg_exists = cfg_path.exists()
     cfg_source: Path | None = None
-    env_state = env_get("HMUX_STATE_DIR")
-    env_bus = env_get("HMUX_BUS_DIR")
+    env_state = os.environ.get("HMUX_STATE_DIR")
+    env_bus = os.environ.get("HMUX_BUS_DIR")
     configured_state: str | None = None
     configured_bus_dir: str | None = None
     configured_bus_path: Path | None = None
@@ -965,7 +973,7 @@ def resolve_state_dir(
         bus_path = effective
         bus_source = "state"
 
-    env_bus_name = env_get("HMUX_BUS")
+    env_bus_name = os.environ.get("HMUX_BUS")
     if env_bus_name is not None:
         effective_bus_name: str | None = validate_bus_name(env_bus_name)
     else:
@@ -974,7 +982,7 @@ def resolve_state_dir(
     # Explicit shared bus declaration implies hybrid wake + cross-host POSIX locking.
     shared_bus = bool(effective_bus_name and bus_source in {"cli", "env", "config"})
     effective_node_id = default_local_node_id(configured_node_id)
-    env_socket = env_get("HMUX_SOCKET_DIR")
+    env_socket = os.environ.get("HMUX_SOCKET_DIR")
 
     if not bus_only and not cfg_loaded:
         # Ensure non-bus Codex commands (including --home / SSH codexHome) still read defaultProviderMode.
@@ -985,7 +993,7 @@ def resolve_state_dir(
 
     effective_default_provider_mode = "managed"
     if not bus_only or inspect_config:
-        env_dpm = env_get("HMUX_DEFAULT_PROVIDER_MODE")
+        env_dpm = os.environ.get("HMUX_DEFAULT_PROVIDER_MODE")
         if env_dpm is not None:
             effective_default_provider_mode = validate_default_provider_mode(env_dpm.strip())
         elif configured_default_provider_mode is not None:
@@ -999,7 +1007,6 @@ def resolve_state_dir(
         "configFile": cfg_path,
         "configExists": cfg_exists,
         "configSource": cfg_source,
-        "legacyFallback": cfg_source is not None and cfg_source != cfg_path,
         "configuredStateDir": configured_state,
         "effectiveStateDir": effective,
         "stateSource": source,
@@ -1058,7 +1065,7 @@ def format_config_text(result: dict) -> str:
     """Format `hmux config show` output for human reading."""
     lines = [
         f"configFile: {result['configFile']} ({'exists' if result.get('configExists') else 'not created'})",
-        f"configSource: {result.get('configSource') or '(none)'} (legacyFallback: {str(result.get('legacyFallback', False)).lower()})",
+        f"configSource: {result.get('configSource') or '(none)'}",
         f"configuredStateDir: {result.get('configuredStateDir') or '(unset)'}",
         f"effectiveStateDir: {result['effectiveStateDir']} (source: {result['stateSource']})",
     ]

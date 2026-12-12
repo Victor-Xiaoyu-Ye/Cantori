@@ -79,6 +79,8 @@ def handle_rpc(op: str, args: dict, *, harness: str, trusted_defaults: dict | No
         "message", "messagePrefix", "wait", "timeout", "limit", "cursor", "turn", "stateDir", "busDir", "home",
         "configFile", "binary", "appSocket", "serviceTier", *_FIELDS.values(),
     }
+    if op == "driver.create":
+        allowed.add("tags")
     if args.keys() - allowed or args.get("harness") not in (None, "acp"):
         raise ConfigUsageError("Unexpected ACP request fields")
     if op == "driver.status":

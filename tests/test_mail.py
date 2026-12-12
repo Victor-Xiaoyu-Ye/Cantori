@@ -9,12 +9,12 @@ import time
 
 import pytest
 
-from codex_provider_runtime import cli, gc as gc_mod
-from codex_provider_runtime.config import ConfigUsageError
-from codex_provider_runtime.gc import run_gc
-from codex_provider_runtime.inbox import CursorStore, InboxStore, MAX_INBOX_EVENT_BYTES
-from codex_provider_runtime.mail import MAX_MAIL_BODY_BYTES, MailStore, MailUsageError
-from codex_provider_runtime.state import FileLock
+from harness_mux import cli, gc as gc_mod
+from harness_mux.config import ConfigUsageError
+from harness_mux.gc import run_gc
+from harness_mux.inbox import CursorStore, InboxStore, MAX_INBOX_EVENT_BYTES
+from harness_mux.mail import MAX_MAIL_BODY_BYTES, MailStore, MailUsageError
+from harness_mux.state import FileLock
 
 
 async def test_mail_single_table_concurrent_send_and_per_reader_ack(tmp_path):
@@ -308,8 +308,8 @@ async def test_size_guardrails_and_similar_inbox_channel_warning(tmp_path):
 def test_cli_identity_precedence_formatting_and_exit_codes(tmp_path, monkeypatch, capsys):
     state_dir = tmp_path / "state"
     home_dir = tmp_path / "home"
-    monkeypatch.setenv("CPR_AGENT", "env-agent")
-    monkeypatch.setenv("CPR_SCOPE", "env-scope")
+    monkeypatch.setenv("HMUX_AGENT", "env-agent")
+    monkeypatch.setenv("HMUX_SCOPE", "env-scope")
 
     # Conflicting --as and --sender -> exit 2.
     rc = cli.main([
@@ -320,7 +320,7 @@ def test_cli_identity_precedence_formatting_and_exit_codes(tmp_path, monkeypatch
     assert rc == 2
     assert "Conflicting" in capsys.readouterr().err
 
-    # CPR_AGENT + CPR_SCOPE fallback works cleanly.
+    # HMUX_AGENT + HMUX_SCOPE fallback works cleanly.
     rc = cli.main([
         "--home", str(home_dir), "--state-dir", str(state_dir),
         "mail", "send", "--to", "receiver", "--new", "--subject", "Hello", "--body", "Line 1\nLine 2",
@@ -330,7 +330,7 @@ def test_cli_identity_precedence_formatting_and_exit_codes(tmp_path, monkeypatch
     assert sent_out["scope"] == "env-scope"
     assert sent_out["message"]["from"] == "env-agent"
 
-    # --as overrides CPR_AGENT; text & md formatting include resolved scope & storePath.
+    # --as overrides HMUX_AGENT; text & md formatting include resolved scope & storePath.
     rc = cli.main([
         "--home", str(home_dir), "--state-dir", str(state_dir),
         "mail", "check", "--as", "receiver", "--format", "text",
@@ -497,7 +497,7 @@ async def test_hydrogen_review_regressions(tmp_path):
     # --limit 0 text check distinguishes omitted previews from empty mailbox
     chk0 = await mail.check(scope="edge", reader="worker", limit=0)
     assert chk0["unreadCount"] >= 1
-    from codex_provider_runtime.mail import format_mail_check_text
+    from harness_mux.mail import format_mail_check_text
     assert "omitted by --limit 0" in format_mail_check_text(chk0)
 
     # 2. GC: 0-byte lock not mutated on dry-run; pending watcher without pid skipped; corrupt JSON skipped; full inbox trim preserves lastSeq
@@ -545,8 +545,8 @@ async def test_hydrogen_review_regressions(tmp_path):
 
 def test_hydrogen_review_cli_regressions(tmp_path, monkeypatch, capsys):
     state_dir = tmp_path / "state"
-    # Whitespace --as / --scope rejected (exit 2); --external rejects env-only CPR_AGENT for mail send
-    monkeypatch.setenv("CPR_AGENT", "env-only")
+    # Whitespace --as / --scope rejected (exit 2); --external rejects env-only HMUX_AGENT for mail send
+    monkeypatch.setenv("HMUX_AGENT", "env-only")
     assert cli.main(["--home", str(tmp_path / "h"), "--state-dir", str(state_dir), "--as", "   ", "mail", "check"]) == 2
     capsys.readouterr()
     assert cli.main(["--home", str(tmp_path / "h"), "--state-dir", str(state_dir), "mail", "check", "--scope", ""]) == 2

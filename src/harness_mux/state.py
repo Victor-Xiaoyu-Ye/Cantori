@@ -59,7 +59,8 @@ def env_get(primary: str) -> str | None:
 def check_config_env() -> None:
     # Check addressing settings before resolving any paths or node identities.
     for suffix in ("CONFIG_FILE", "STATE_DIR", "BUS_DIR", "BUS", "NODE", "NODE_ID", "SOCKET_DIR",
-                   "DEFAULT_PROVIDER_MODE", "AGENT", "SCOPE"):
+                   "DEFAULT_PROVIDER_MODE", "AGENT", "SCOPE", "RUNTIME_DIR", "CODEX_BINARY",
+                   "FORCE_PROXY", "HARNESS", "INSTANCE_ID"):
         env_get("HMUX_" + suffix)
 
 

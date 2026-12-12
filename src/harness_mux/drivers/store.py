@@ -10,7 +10,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import time
 from typing import Any
@@ -18,6 +17,7 @@ import uuid
 
 from ..attribution import check_legacy, receipt_fields
 from ..config import CANONICAL_HARNESSES, ConfigUsageError, normalize_harness_name
+from ..organization import normalize_tags
 from ..state import FileLock, atomic_json, key, private_dir, read_json
 from .acp_profiles import BUILTIN_ACP_PROFILES
 from .base import ACTIVE_SESSION_STATUSES, DriverDeliveryUnknownError
@@ -39,16 +39,6 @@ _RECEIPT_STATE_RANK = {
     "interrupted": 3,
     "finished": 3,
 }
-
-
-def normalize_tags(tags: list[str] | None) -> list[str]:
-    if tags is None:
-        return []
-    if not isinstance(tags, (list, tuple)) or any(
-        not isinstance(tag, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,32}", tag) for tag in tags
-    ):
-        raise ConfigUsageError("Expected tags matching [A-Za-z0-9._-]{1,32}")
-    return list(dict.fromkeys(tags))
 
 
 def validate_filters(tags: list[str] | None, origin: str | None) -> list[str]:

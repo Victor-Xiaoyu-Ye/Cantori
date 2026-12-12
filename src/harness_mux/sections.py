@@ -47,16 +47,25 @@ def _custom(section):
     return section
 
 
-async def resolve_or_create_section(conn, target, *, allow_create=False, lock_dir=None):
+def validate_target(target, *, name_only=False):
     if not isinstance(target, str) or not target.strip() or not target.isprintable():
         raise ConfigUsageError("Expected a section name or id:<UUID>")
     target = target.strip()
     by_id = target.startswith("id:")
     value = target[3:].lower() if by_id else target
+    if name_only and by_id:
+        raise ConfigUsageError("Section creation requires a name")
     if by_id and not is_thread_id(value):
         raise ConfigUsageError("Expected id:<UUID>")
     if value.casefold() in ("pinned", PINNED_SECTION_ID):
-        raise SectionError("pinned", "Pinned cannot be a destination")
+        raise ConfigUsageError("Pinned cannot be a destination")
+    return target
+
+
+async def resolve_or_create_section(conn, target, *, allow_create=False, lock_dir=None):
+    target = validate_target(target)
+    by_id = target.startswith("id:")
+    value = target[3:].lower() if by_id else target
 
     async def lookup():
         matches = [row for row in await list_sections(conn) if row["id" if by_id else "name"] == value]
@@ -118,3 +127,31 @@ async def organize_created_thread(conn, thread_id, target, *, provider, lock_dir
     except (ConfigUsageError, RuntimeFailure, RpcError, TransportError, OSError) as error:
         return {"sectionMoveWarning": {"stage": stage, "code": getattr(error, "code", type(error).__name__),
                                        "retryable": False}}
+
+
+async def list_existing(resolved, app_socket):
+    from . import observe
+
+    async with observe.open_existing(resolved, app_socket=app_socket) as connections:
+        if not connections:
+            raise RuntimeFailure("No reachable Codex endpoint for section list")
+        return {"sections": await list_sections(connections[0][1])}
+
+
+async def mutate_section(tasks, op, params, request_id):
+    async def operation():
+        if op == "section.create":
+            endpoint = await tasks.runtime.endpoint()
+            async with endpoint.rpc() as conn:
+                section = await resolve_or_create_section(
+                    conn, params["name"], allow_create=True, lock_dir=tasks.runtime.run)
+                return {"section": section}
+        thread = params["thread"]
+        row = await tasks.resolve(thread=thread)
+        if row["id"] != thread:
+            raise ConfigUsageError("Cannot confirm exact Codex thread ID")
+        async with tasks.connection(row) as (_, conn):
+            section = await resolve_or_create_section(conn, params["section"])
+            return await move_thread_to_section(conn, thread, section["id"], expected_provider=row["modelProvider"])
+
+    return await tasks.mutate(request_id, {"op": op, **params}, operation)

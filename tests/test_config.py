@@ -8,9 +8,9 @@ import stat
 
 import pytest
 
-from codex_provider_runtime import cli
-from codex_provider_runtime.config import ConfigError, ConfigUsageError, load_user_config, resolve_state_dir
-from codex_provider_runtime.runtime import Runtime
+from harness_mux import cli
+from harness_mux.config import ConfigError, ConfigUsageError, load_user_config, resolve_state_dir
+from harness_mux.runtime import Runtime
 
 
 def _run_cli(argv: list[str], capsys) -> tuple[int, str, str]:
@@ -23,10 +23,10 @@ def test_config_lifecycle_and_zero_agent_home_pollution(tmp_path: Path, monkeypa
     cfg_file = tmp_path / "neutral-config" / "config.json"
     fake_codex_home = tmp_path / "never-created-codex-home"
     custom_state = tmp_path / "clean-shared-bus"
-    monkeypatch.setenv("CPR_CONFIG_FILE", str(cfg_file))
+    monkeypatch.setenv("HMUX_CONFIG_FILE", str(cfg_file))
     monkeypatch.setenv("CODEX_HOME", str(fake_codex_home))
     monkeypatch.setenv("LOCALAPPDATA" if os.name == "nt" else "XDG_STATE_HOME", str(tmp_path / "isolated-state"))
-    monkeypatch.delenv("CPR_STATE_DIR", raising=False)
+    monkeypatch.delenv("HMUX_STATE_DIR", raising=False)
 
     # 1. Unconfigured show is strictly read-only
     code, out, err = _run_cli(["config", "show"], capsys)
@@ -101,9 +101,9 @@ def test_state_dir_precedence_and_shared_doorbell_run_dir(tmp_path: Path, monkey
 
     cfg_file.parent.mkdir(parents=True)
     cfg_file.write_text(json.dumps({"stateDir": str(cfg_state)}), encoding="utf-8")
-    monkeypatch.setenv("CPR_CONFIG_FILE", str(cfg_file))
+    monkeypatch.setenv("HMUX_CONFIG_FILE", str(cfg_file))
     monkeypatch.setenv("CODEX_HOME", str(codex_home_a))
-    monkeypatch.delenv("CPR_STATE_DIR", raising=False)
+    monkeypatch.delenv("HMUX_STATE_DIR", raising=False)
 
     # Config wins over CODEX_HOME for persistent state, and the bus is shared.
     rt_a = Runtime(require_binary=False)
@@ -121,8 +121,8 @@ def test_state_dir_precedence_and_shared_doorbell_run_dir(tmp_path: Path, monkey
     assert res_home["effectiveStateDir"] == (explicit_home / "provider-runtime").resolve()
     assert res_home["usingCustomState"] is False
 
-    # CPR_STATE_DIR overrides explicit --home and config.json
-    monkeypatch.setenv("CPR_STATE_DIR", str(env_state))
+    # HMUX_STATE_DIR overrides explicit --home and config.json
+    monkeypatch.setenv("HMUX_STATE_DIR", str(env_state))
     res_env = resolve_state_dir(home=explicit_home)
     assert res_env["stateSource"] == "env"
     assert res_env["effectiveStateDir"] == env_state.resolve()
@@ -136,7 +136,7 @@ def test_state_dir_precedence_and_shared_doorbell_run_dir(tmp_path: Path, monkey
 
 
 def test_explicit_shared_bus_isolates_managed_services(tmp_path, monkeypatch):
-    monkeypatch.setenv("CPR_CONFIG_FILE", str(tmp_path / "config.json"))
+    monkeypatch.setenv("HMUX_CONFIG_FILE", str(tmp_path / "config.json"))
     bus = tmp_path / "bus"
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "home-a"))
     first = Runtime(state_dir=tmp_path / "state-a", bus_dir=bus, require_binary=False)
@@ -159,8 +159,8 @@ def test_explicit_state_dir_isolates_configured_bus_and_loads_normalized_nodes(t
         "bus": "shared",
         "nodes": {"peer": {"target": " host ", "remoteOs": " POSIX ", "sshOptions": ["Port 22"]}},
     }), encoding="utf-8")
-    monkeypatch.setenv("CPR_CONFIG_FILE", str(cfg))
-    monkeypatch.delenv("CPR_BUS_DIR", raising=False)
+    monkeypatch.setenv("HMUX_CONFIG_FILE", str(cfg))
+    monkeypatch.delenv("HMUX_BUS_DIR", raising=False)
     state = tmp_path / "isolated"
     resolved = resolve_state_dir(state_dir=state)
     assert resolved["effectiveBusDir"] == state
@@ -170,15 +170,15 @@ def test_explicit_state_dir_isolates_configured_bus_and_loads_normalized_nodes(t
     assert resolved["nodes"] == loaded["nodes"] == {
         "peer": {"transport": "ssh", "target": "host", "remoteOs": "posix", "sshOptions": ["Port=22"]},
     }
-    monkeypatch.setenv("CPR_BUS_DIR", str(tmp_path / "env"))
+    monkeypatch.setenv("HMUX_BUS_DIR", str(tmp_path / "env"))
     assert resolve_state_dir(state_dir=state)["effectiveBusDir"] == tmp_path / "env"
     assert resolve_state_dir(state_dir=state, bus_dir=tmp_path / "explicit")["effectiveBusDir"] == tmp_path / "explicit"
 
 
 def test_config_validation_and_corrupt_config_handling(tmp_path: Path, monkeypatch, capsys):
     cfg_file = tmp_path / "cfg" / "config.json"
-    monkeypatch.setenv("CPR_CONFIG_FILE", str(cfg_file))
-    monkeypatch.delenv("CPR_STATE_DIR", raising=False)
+    monkeypatch.setenv("HMUX_CONFIG_FILE", str(cfg_file))
+    monkeypatch.delenv("HMUX_STATE_DIR", raising=False)
 
     # Existing regular file rejected as --state-dir (exit 2)
     not_a_dir = tmp_path / "file.txt"
@@ -214,8 +214,8 @@ def test_config_validation_and_corrupt_config_handling(tmp_path: Path, monkeypat
     assert code == 0, err
     assert json.loads(out)["unreadCount"] == 0
 
-    # Empty CPR_STATE_DIR fails with ConfigUsageError (exit 2)
-    monkeypatch.setenv("CPR_STATE_DIR", "  ")
+    # Empty HMUX_STATE_DIR fails with ConfigUsageError (exit 2)
+    monkeypatch.setenv("HMUX_STATE_DIR", "  ")
     with pytest.raises(ConfigUsageError):
         resolve_state_dir()
 
@@ -232,34 +232,26 @@ def neutral_home(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("command", ["config-set", "node-add"])
-def test_first_write_preserves_all_legacy_fields(neutral_home, capsys, command):
+def test_mirrored_remote_command_removed_only_on_write(neutral_home, capsys, command):
     home = neutral_home
-    legacy = home / "config/cpr/config.json"
     primary = home / "config/hmux/config.json"
-    legacy.parent.mkdir(parents=True)
     fields = {
         "stateDir": str(home / "original-state"),
         "busDir": str(home / "shared-bus"),
         "bus": "cluster",
-        "nodes": {"old-peer": {"target": "host", "remoteCpr": ["python3", "/old/run.py"], "future": True}},
+        "nodes": {"old-peer": {"target": "host", "remoteCpr": "python3 /old/run.py",
+                               "remoteCommand": "python3 /old/run.py", "future": True}},
         "unknown": {"preserve": ["exactly"]},
     }
-    legacy.write_text(json.dumps(fields), encoding="utf-8")
-    original_bytes = legacy.read_bytes()
+    primary.parent.mkdir(parents=True)
+    primary.write_text(json.dumps(fields), encoding="utf-8")
+    original_bytes = primary.read_bytes()
 
     code, out, err = _run_cli(["config", "show"], capsys)
-    assert code == 0, err
+    assert code == 0 and "nodes.old-peer.remoteCpr is deprecated" in err
     shown = json.loads(out)
-    assert shown["configFile"] == str(primary)
-    assert shown["configSource"] == str(legacy) and shown["legacyFallback"] is True
-    assert shown["effectiveBusDir"] == fields["busDir"]
-    assert shown["nodeCount"] == 1
-    assert not primary.exists()
-
-    code, out, err = _run_cli(["--config-file", str(primary), "config", "show"], capsys)
-    assert code == 0, err
-    assert json.loads(out)["configSource"] is None
-    assert json.loads(out)["legacyFallback"] is False
+    assert shown["configSource"] == str(primary) and "legacyFallback" not in shown
+    assert primary.read_bytes() == original_bytes
     if command == "config-set":
         args = ["config", "set", "--state-dir", str(home / "override")]
         fields["stateDir"] = str(home / "override")
@@ -268,13 +260,12 @@ def test_first_write_preserves_all_legacy_fields(neutral_home, capsys, command):
         fields["nodes"]["new-peer"] = {"transport": "ssh", "target": "new-host", "remoteOs": "auto"}
     code, _, err = _run_cli(args, capsys)
     assert code == 0, err
-    fields["nodes"]["old-peer"]["remoteCommand"] = ["python3", "/old/run.py"]
+    del fields["nodes"]["old-peer"]["remoteCpr"]
     assert json.loads(primary.read_bytes()) == fields
-    assert legacy.read_bytes() == original_bytes
 
     code, out, err = _run_cli(["config", "show", "--format", "text"], capsys)
     assert code == 0, err
-    assert f"configSource: {primary} (legacyFallback: false)" in out
+    assert f"configSource: {primary}" in out and "legacyFallback" not in out
 
 
 def test_unset_empty_primary_masks_remaining_legacy_config(neutral_home, capsys):
@@ -292,30 +283,29 @@ def test_unset_empty_primary_masks_remaining_legacy_config(neutral_home, capsys)
     code, out, err = _run_cli(["config", "show"], capsys)
     assert code == 0, err
     assert json.loads(out)["effectiveStateDir"] == str(home / "state/harness-mux")
-    assert json.loads(out)["legacyFallback"] is False
+    assert "legacyFallback" not in json.loads(out)
 
 
-def test_removing_last_legacy_node_creates_empty_primary(neutral_home, capsys):
+@pytest.mark.parametrize("argv", [["config", "show"], ["node", "remove", "peer"]])
+def test_legacy_config_requires_manual_copy(neutral_home, capsys, argv):
     legacy = neutral_home / "config/cpr/config.json"
+    primary = neutral_home / "config/hmux/config.json"
     legacy.parent.mkdir(parents=True)
-    legacy.write_text('{"nodes":{"peer":{"target":"host"}}}')
-    code, out, err = _run_cli(["node", "remove", "peer"], capsys)
-    assert code == 0, err
-    assert json.loads(out)["removed"]
-    assert json.loads((neutral_home / "config/hmux/config.json").read_bytes()) == {}
-    code, out, err = _run_cli(["node", "list"], capsys)
-    assert code == 0, err
-    assert json.loads(out)["nodes"] == []
-    assert json.loads(legacy.read_bytes())["nodes"]
+    legacy.write_text("not even valid JSON")
+    code, out, err = _run_cli(argv, capsys)
+    assert code == 2 and not out
+    message = json.loads(err)["error"]
+    assert str(legacy) in message and str(primary) in message
+    assert ("copy " if os.name == "nt" else "cp ") in message
+    assert not primary.exists()
 
 
-@pytest.mark.parametrize("variable", ["HMUX_CONFIG_FILE", "CPR_CONFIG_FILE"])
-def test_explicit_missing_config_environment_never_falls_back(neutral_home, capsys, monkeypatch, variable):
+def test_explicit_missing_config_environment_never_falls_back(neutral_home, capsys, monkeypatch):
     legacy = neutral_home / "config/cpr/config.json"
     legacy.parent.mkdir(parents=True)
     legacy.write_text(json.dumps({"busDir": str(neutral_home / "legacy-bus"), "nodes": {"peer": {"target": "host"}}}))
     explicit = neutral_home / "isolated.json"
-    monkeypatch.setenv(variable, str(explicit))
+    monkeypatch.setenv("HMUX_CONFIG_FILE", str(explicit))
     code, out, err = _run_cli(["config", "show"], capsys)
     assert code == 0, err
     assert json.loads(out)["configSource"] is None
@@ -390,48 +380,35 @@ def test_new_environment_wins_over_legacy_and_cli_wins_over_both(neutral_home, m
 
     for setting in ("STATE_DIR", "BUS_DIR", "CONFIG_FILE", "BUS", "NODE_ID"):
         monkeypatch.delenv("HMUX_" + setting)
-    resolved = resolve_state_dir()
-    assert resolved["effectiveStateDir"] == home / "old-state_dir"
-    assert resolved["effectiveBusDir"] == home / "old-bus_dir"
-    assert resolved["configFile"] == home / "old-config_file"
-    assert resolved["effectiveBus"] == "old-bus"
-    assert resolved["effectiveNodeId"] == "old-node"
+    with pytest.raises(ConfigUsageError, match="CPR_"):
+        resolve_state_dir()
 
 
 @pytest.mark.parametrize("suffix", [
     "STATE_DIR", "BUS_DIR", "BUS", "NODE_ID", "RUNTIME_DIR", "AGENT", "HARNESS", "INSTANCE_ID",
     "CODEX_BINARY", "CONFIG_FILE", "SCOPE", "FORCE_PROXY", "TEST_BINARY",
 ])
-def test_legacy_environment_aliases(monkeypatch, suffix):
-    from harness_mux.compat import env_get
+def test_legacy_environment_aliases(monkeypatch, suffix, capsys):
+    from harness_mux.state import env_get
 
     primary = "HMUX_" + suffix
     legacy = "CPR_" + suffix
     monkeypatch.delenv(primary, raising=False)
     monkeypatch.setenv(legacy, "old")
-    assert env_get(primary) == "old"
+    with pytest.raises(ConfigUsageError, match=primary):
+        env_get(primary)
     monkeypatch.setenv(primary, "new")
     assert env_get(primary) == "new"
+    assert legacy in capsys.readouterr().err
     monkeypatch.setenv(primary, "")
     assert env_get(primary) == ""
 
 
-def test_cli_entry_points_share_bus_and_exit_status(neutral_home, capsys):
-    from harness_mux import cli as hmux_cli
-
-    assert cli is hmux_cli
-    common = ["--state-dir", str(neutral_home / "shared")]
-    sent = ["mail", "send", "--as", "from", "--to", "to", "--new", "--subject", "hello", "--body", "world"]
-    assert hmux_cli.main([*common, *sent]) == 0
-    capsys.readouterr()
-    check = [*common, "mail", "check", "--as", "to"]
-    assert hmux_cli.main(check) == 0
-    direct = json.loads(capsys.readouterr().out)
-    assert hmux_cli.main_cpr_compat(check) == 0
-    assert json.loads(capsys.readouterr().out) == direct
-    assert direct["unreadCount"] == 1
-    invalid = ["config", "set"]
-    assert hmux_cli.main(invalid) == hmux_cli.main_cpr_compat(invalid) == 2
+def test_only_hmux_entry_point():
+    assert not hasattr(cli, "main_cpr_compat")
+    with pytest.raises(SystemExit) as exc:
+        cli.parser().parse_args(["node", "add", "peer", "--ssh", "host", "--remote-cpr", "hmux"])
+    assert exc.value.code == 2
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Fixture requires Unix symlinks")

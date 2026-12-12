@@ -38,7 +38,8 @@ def strict(op, args, *keys):
 ])
 async def test_bad_strict_envelopes_fail_before_runtime_or_receipt(monkeypatch, patch):
     assert rpc.STRICT_LOGICAL_OPS == {"create", "send", "resume", "fork", "driver.create", "driver.send",
-                                      "driver.fork", "queue.update"}
+                                      "driver.fork", "queue.update", "rename", "driver.rename",
+                                      "section.create", "section.move", "list", "driver.list"}
     monkeypatch.setattr(rpc, "Runtime", lambda *_a, **_k: pytest.fail("started runtime"))
     monkeypatch.setattr(rpc, "resolve_state_dir", lambda **_k: pytest.fail("read config"))
     envelope = strict("driver.create", {"harness": "acp"}, "acpResumeV1")
@@ -1622,3 +1623,257 @@ async def test_queue_ignores_uncorrelated_remote_recovery(queue_ssh, command, ri
     result = await t2_run("--node", "lab", *command, "--message", "raw", "--request-id", "R")
     assert cli.status_code(result) == 7 and result["requestId"] == "R"
     assert result["recoveryHint"] != "unrelated" and "manifest" not in result and "batchRequestId" not in result
+
+
+ORG_THREAD = "01984de2-8f74-7c91-a3b2-5c5e937cf311"
+ORG_CHILD = "01984de2-8f74-7c91-a3b2-5c5e937cf312"
+ORG_SECTION = "01984de2-8f74-7c91-a3b2-5c5e937cf313"
+
+
+@pytest.fixture
+def organized(codex_route, tmp_path):
+    """Keep native state across CLI invocations and real RPC receipt replays."""
+    env = codex_route
+    rt = env.tasks.runtime
+    rt.run = tmp_path / "run"
+    rt.organization = {"enabled": True, "codexSection": "Auto", "nativeTitlePrefix": "[{sender}/{tag}] "}
+    env.rows = {}
+    env.sections = []
+    env.tasks.resolve.side_effect = lambda thread=None, *a, **kw: env.rows[thread]
+    env.tasks.catalogs = AsyncMock(return_value=[rt.endpoint.return_value])
+    env.tasks._loaded_rows = AsyncMock(return_value=({}, set()))
+
+    async def request(method, params):
+        env.calls.append((method, params))
+        if method in {"thread/start", "thread/fork"}:
+            tid = ORG_CHILD if method == "thread/fork" else ORG_THREAD
+            row = dict(id=tid, modelProvider="p", model="m", ephemeral=False, section=None, updatedAt=len(env.rows))
+            env.rows[tid] = row
+            return {"thread": row}
+        if method == "threadSection/list":
+            return {"data": list(env.sections)}
+        if method == "threadSection/create":
+            env.sections.append({"name": params["name"], "id": ORG_SECTION})
+            return {"section": env.sections[-1]}
+        if method == "thread/list":
+            return {"data": list(reversed(env.rows.values()))}  # Older servers ignore includedThreadIds.
+        row = env.rows[params["threadId"]]
+        if method == "thread/read":
+            return {"thread": dict(row)}
+        if method == "thread/name/set":
+            row["name"] = params["name"]
+            return {}
+        assert method == "thread/section/move"
+        row["section"] = {"id": params["sectionId"]}
+        return {}
+
+    env.request = request
+    return env
+
+
+@pytest.mark.parametrize("node", [[], ["--node", "lab"]])
+async def test_org_codex_routes(organized, node):
+    s = organized
+    argv = [*node, "--external", "--as", "A", "create", "--title", "task", "--request-id", "C",
+            "--tag", "one", "--tag", "two", "--tag", "one"]
+    await t2_run(*argv)
+    assert s.rows[ORG_THREAD]["name"] == ("[A@here/one] task" if node else "[A/one] task")
+    assert s.rows[ORG_THREAD]["section"]["id"] == ORG_SECTION and s.sections[0]["name"] == "Auto"
+    assert (await t2_run(*argv[:-2]))["reusedReceipt"]
+    with pytest.raises(runtime.RuntimeFailure, match="different operation"):
+        await t2_run(*argv, "--tag", "changed")
+    if node:
+        payload = s.wire[1]["args"]
+        assert payload["requires"] == ["sessionOrganizationV1"]
+        assert payload["args"]["tags"] == ["one", "two"] and "organization" not in payload["args"]
+
+    await t2_run(*node, "fork", "--thread", ORG_THREAD, "--tag", "child", "--section", "id:" + ORG_SECTION)
+    assert s.rows[ORG_CHILD]["section"]["id"] == ORG_SECTION
+    if node:
+        assert s.wire[-1]["args"]["requires"] == ["codexSectionsV1", "sessionOrganizationV1"]
+    result = await t2_run(*node, "list", "--tag", "two", "--tag", "one", "--origin", "external", "--limit", "1")
+    assert [r["id"] for r in result["threads"]] == [ORG_THREAD]
+    if node:
+        assert s.wire[-1]["args"]["requires"] == ["sessionOrgFiltersV1"]
+    assert not (await t2_run(*node, "list", "--tag", "one", "--origin", "hmux"))["threads"]
+    renamed = [*node, "rename", "--session", "codex:" + ORG_CHILD, "--title", "Plain", "--request-id", "N"]
+    await t2_run(*renamed)
+    assert (await t2_run(*renamed))["reusedReceipt"]
+    assert s.rows[ORG_CHILD]["name"] == "Plain"
+    assert [op for op, _ in s.calls].count("thread/name/set") == 2
+    if node:
+        assert s.wire[-1]["args"]["op"] == "rename"
+
+
+@pytest.mark.parametrize("node", [[], ["--node", "lab"]])
+async def test_org_section_routes(organized, node):
+    s = organized
+    await t2_run(*node, "--external", "--as", "A", "create", "--section", "none")
+    assert not s.sections
+    create = [*node, "section", "create", "--name", "Team", "--request-id", "S"]
+    assert (await t2_run(*create))["section"]["id"] == ORG_SECTION
+    assert (await t2_run(*create))["reusedReceipt"]
+    before = list(s.calls)
+    listing = await t2_run(*node, "section", "list")
+    assert listing["sections"] == [{"id": ORG_SECTION, "name": "Team", "pinned": False}]
+    assert [method for method, _ in s.calls[len(before):]] == ["threadSection/list"]
+    if node:
+        assert s.wire[-1]["op"] == "section.list"
+    move = [*node, "section", "move", "--session", "codex:" + ORG_THREAD, "--section", "Team", "--request-id", "M"]
+    assert (await t2_run(*move))["sectionId"] == ORG_SECTION
+    assert (await t2_run(*move))["reusedReceipt"]
+    assert [op for op, _ in s.calls].count("thread/section/move") == 1
+    if node:
+        for frame in s.wire:
+            if frame["op"] == "v1.strict" and frame["args"]["op"].startswith("section."):
+                assert frame["args"]["requires"] == ["codexSectionsV1"]
+
+
+@pytest.mark.parametrize("harness", ["claude", "pi", "agy", "dsh", "acp"])
+@pytest.mark.parametrize("node", [[], ["--node", "lab"]])
+async def test_org_overlay_routes(adapter, codex_route, node, harness, monkeypatch):
+    from harness_mux.drivers import detached
+
+    state, path, _ = adapter
+    cfg = read_json(path)
+    cfg["organization"] = {"enabled": True, "nativeTitlePrefix": "[{tag}] "}
+    atomic_json(path, cfg)
+    monkeypatch.setattr(DetachedCliDriver, "require_binary", lambda self: "fixture")
+    monkeypatch.setattr(detached, "spawn_detached_turn", lambda store, **kw: {"accepted": True})
+    agent = ["--agent", "demo", "--acp-mode", "edit"] if harness == "acp" else []
+    created = await t2_run(*node, "--as", "A", "--external", "create", "--harness", harness, *agent,
+                           "--title", "task", "--tag", "X", "--tag", "X", "--request-id", "C")
+    sid = created["sessionId"]
+    store = SessionOverlayStore(state)
+    row = store.read_session(harness, sid)
+    assert row["title"] == "[X] task" and row["organization"]["rawTitle"] == "task"
+    if node and agent:
+        assert codex_route.wire[-1]["args"]["requires"] == ["acpConfigOptionsV1", "sessionOrganizationV1"]
+    target = ("lab:" if node else "") + harness + ":" + sid
+    rename = ["rename", "--session", target, "--title", "new", "--request-id", "N"]
+    with pytest.raises(config.ConfigUsageError):
+        await t2_run(*[target[:-1] if a == target else a for a in rename])
+    await t2_run(*rename)
+    assert (await t2_run(*rename))["idempotent"]
+    if node:
+        assert codex_route.wire[-1]["args"]["op"] == "driver.rename"
+    result = await t2_run(*node, "list", "--harness", harness, "--origin", "external", "--tag", "X")
+    assert [(r["title"], r["tags"]) for r in result["sessions"]] == [("new", ["X"])]
+    if node:
+        assert codex_route.wire[-1]["args"]["requires"] == ["sessionOrgFiltersV1"]
+    if harness in ("pi", "claude"):
+        store.update_session(harness, sid, {"nativeSessionId": "native", "turnCount": 1})
+        child = await t2_run("fork", "--session", target, "--tag", "Y")
+        org = store.read_session(harness, child["sessionId"])["organization"]
+        assert org["tags"] == ["Y"] and org["origin"] == "hmux"
+
+
+@pytest.mark.parametrize("argv", [
+    ["create", "--tag", "bad tag"], ["create", "--harness", "pi", "--section", "none"],
+    ["fork", "--session", "claude:session", "--section", "Team"], ["create", "--section", "id:bad"],
+    ["section", "move", "--thread", "last", "--section", "Team"],
+    ["section", "move", "--session", "pi:session", "--section", "Team"],
+    ["rename", "--thread", ORG_THREAD[:8], "--title", "new"],
+    ["rename", "--session", "pi:last", "--title", "new"],
+    ["rename", "--session", "pi:session", "--title", " "],
+])
+def test_org_invalid_before_ping(remote, argv):
+    assert cli.main(["--node", "other", *argv]) == 2
+    remote.assert_not_called()
+
+
+@pytest.mark.parametrize("argv", [
+    ["create", "--tag", "T"], ["create", "--section", "none"], ["section", "list"],
+    ["section", "create", "--name", "Team"], ["section", "move", "--thread", ORG_THREAD, "--section", "Team"],
+    ["rename", "--thread", ORG_THREAD, "--title", "x"], ["rename", "--session", "agy:session", "--title", "x"],
+    ["list", "--origin", "unknown"], ["list", "--harness", "all", "--tag", "T"],
+])
+def test_org_old_remote_only_gets_ping(remote, argv):
+    remote.return_value = {"version": "0.10.3", "capabilities": {rpc.ORGANIZATION: 1, rpc.FILTERS: "true"}}
+    assert cli.main(["--node", "other", *argv]) == 2
+    assert remote.await_count == 1 and remote.await_args.args == ("ping", {})
+
+
+async def test_org_mixed_fanout(codex_route, monkeypatch, tmp_path):
+    registry = NodeRegistry(local_node_id="here", local_bus=None, shared_bus=False, nodes={
+        "lab": NodeSpec("lab", target="lab", state_dir=str(tmp_path / "other")),
+        "old": NodeSpec("old", target="old")})
+    monkeypatch.setattr(NodeRegistry, "load", lambda **kw: registry)
+    original = rpc.SshTransport.call
+
+    async def call(self, op, args, **kw):
+        if self.spec.name == "old":
+            assert op == "ping"
+            return {"version": "0.10.3", "capabilities": {}}
+        return await original(self, op, args, **kw)
+
+    monkeypatch.setattr(rpc.SshTransport, "call", call)
+    for root, sid in [(codex_route.state, "local-hit"), (tmp_path / "other", "remote-hit")]:
+        store = SessionOverlayStore(root)
+        store.create_session("pi", session_id=sid, extra={"organization": {"origin": "hmux", "tags": ["A", "B"]}})
+        store.create_session("pi", session_id="miss")
+    result = await t2_run("--node", "all", "list", "--harness", "pi", "--tag", "A", "--origin", "hmux")
+    assert result["partial"] is True and result["nodes"][-1]["status"] == "unsupported"
+    assert {r["sessionId"] for r in result["sessions"]} == {"local-hit", "remote-hit"}
+
+
+async def test_org_receiver_rejects_mismatch_before_write(codex_route):
+    for env in [
+        strict("create", {"section": "none"}, rpc.ORGANIZATION),
+        strict("driver.create", {"harness": "pi", "section": "team"}, rpc.ORGANIZATION, rpc.SECTIONS),
+        strict("list", {"origin": "hmux"}, rpc.ORGANIZATION),
+        strict("rename", {"thread": ORG_THREAD, "name": "tempting", "title": "x"}, rpc.ORGANIZATION),
+        {"protoVersion": 1, "op": "section.create", "args": {"name": "Team"}},
+        {"protoVersion": 1, "op": "create", "args": {"tags": ["T"]}},
+    ]:
+        with pytest.raises(config.ConfigUsageError):
+            await rpc.dispatch_rpc_request({**env, "requestId": "bad"})
+    assert not codex_route.calls and not codex_route.receipt("bad").exists()
+
+
+@pytest.mark.parametrize("argv", [
+    ["section", "list"], ["section", "create", "--name", "Team"],
+    ["section", "move", "--thread", ORG_THREAD, "--section", "Team"],
+    ["rename", "--thread", ORG_THREAD, "--title", "x"],
+])
+def test_org_single_node_only(remote, argv):
+    assert cli.main(["--node", "all", *argv]) == 2
+    remote.assert_not_called()
+
+
+async def test_org_queue_features_combine(codex_route):
+    codex_route.tasks.create = AsyncMock(return_value={"threadId": "T", "provider": "p"})
+    await t2_run("--node", "lab", "create", "--mode", "queue", "--tag", "X", "--section", "none",
+                 "--message", "raw", "--request-id", "C")
+    assert codex_route.wire[-1]["args"]["requires"] == [
+        "codexQueueAddV1", "codexSectionsV1", "sessionOrganizationV1"]
+    assert codex_route.tasks.create.await_args.kwargs["tags"] == ["X"] and len(codex_route.queue) == 1
+
+
+async def test_org_all_harnesses_filter_before_limit(organized, monkeypatch):
+    monkeypatch.setattr(CodexDriver, "probe", lambda self, **kw: {"installed": True})
+    await t2_run("create", "--tag", "hit")
+    await t2_run("fork", "--thread", ORG_THREAD, "--tag", "miss")
+    store = SessionOverlayStore(organized.state)
+    store.create_session("pi", session_id="target", extra={"organization": {"tags": ["hit"], "origin": "hmux"}})
+    store.create_session("claude", session_id="other")
+    result = await t2_run("--node", "lab", "list", "--harness", "all", "--tag", "hit", "--origin", "hmux",
+                          "--limit", "2")
+    assert [r["sessionId"] for r in result["sessions"]] == ["target", ORG_THREAD]
+    assert (await t2_run("list", "--harness", "all", "--origin", "unknown"))["sessions"][0]["sessionId"] == "other"
+
+
+async def test_org_remote_create_preserves_v010_digest(organized, monkeypatch):
+    monkeypatch.delenv("HMUX_AGENT", raising=False)
+    await t2_run("--node", "lab", "create", "--request-id", "plain")
+    assert [frame["op"] for frame in organized.wire] == ["create"]
+    assert not {"tags", "section", "origin", "organization"}.intersection(organized.wire[0]["args"])
+    assert read_json(organized.receipt("plain"))["fingerprint"] == (
+        "e596f0c6e3432965abac5eb5613941c24d7d52ee184862196e92abc349b335b7")
+
+
+@pytest.mark.parametrize("flags", [[], ["--origin", "unknown"]])
+async def test_org_external_driver_list_needs_no_write_identity(codex_route, flags):
+    result = await t2_run("--external", "--node", "lab", "list", "--harness", "pi", *flags)
+    assert result["sessions"] == []
+    assert codex_route.wire[-1]["op"] == ("v1.strict" if flags else "driver.list")

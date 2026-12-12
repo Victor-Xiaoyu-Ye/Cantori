@@ -835,7 +835,8 @@ def test_remote_command_config(tmp_path, capsys, legacy):
 @pytest.mark.parametrize("wait", [False, True])
 @pytest.mark.parametrize("hmux_available", [False, True])
 @pytest.mark.asyncio
-async def test_explicit_hmux_does_not_retry_missing_command(monkeypatch, wait, hmux_available):
+@pytest.mark.parametrize("launcher", [None, "hmux"])
+async def test_hmux_does_not_retry_missing_command(monkeypatch, wait, hmux_available, launcher):
     attempts = []
     build = rpc_mod.build_ssh_argv
     missing = 'import sys; print("sh: 1: hmux: not found", file=sys.stderr); sys.exit(127)'
@@ -851,7 +852,7 @@ async def test_explicit_hmux_does_not_retry_missing_command(monkeypatch, wait, h
         return [sys.executable, "-c", response]
 
     monkeypatch.setattr(rpc_mod, "build_ssh_argv", fake_ssh)
-    transport = SshTransport(NodeSpec(name="peer", target="host", remote_command="hmux"))
+    transport = SshTransport(NodeSpec(name="peer", target="host", remote_command=launcher))
     if wait:
         call = transport.call_wait({"inbox": ["demo"]}, timeout=1)
     else:

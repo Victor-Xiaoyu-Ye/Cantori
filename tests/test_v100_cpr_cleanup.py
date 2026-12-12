@@ -141,18 +141,26 @@ def test_install_lock_excludes_both_generations(tmp_path):
     assert not lock.exists()
 
 
+@pytest.fixture(scope="module")
+def install_source(tmp_path_factory):
+    # The checkout itself may still have the retired directory name.
+    source = tmp_path_factory.mktemp("source") / "harness-mux"
+    installer.copy_source(ROOT, source)
+    return source
+
+
 @pytest.mark.parametrize("file, content", [
     ("BUILD_META.json", '{"version":"0.10.3"}'),
     ("pyproject.toml", '[project]\nversion="0.9.0rc1"'),
     ("BUILD_META.json", "unreadable metadata"),
     ("old-only.txt", "unknown"),
 ])
-def test_install_refuses_before_any_target_writes(tmp_path, file, content, monkeypatch, capsys):
+def test_install_refuses_before_any_target_writes(install_source, tmp_path, file, content, monkeypatch, capsys):
     first, second = tmp_path / "new home", tmp_path / "old"
     dest = second / "tool-sources/harness-mux"
     dest.mkdir(parents=True)
     (dest / file).write_text(content, encoding="utf-8")
-    args = ["--codex-home", str(first), "--claude-home", str(second)]
+    args = ["--source", str(install_source), "--codex-home", str(first), "--claude-home", str(second)]
     with monkeypatch.context() as guard:
         guard.setattr(Path, "mkdir", lambda *a, **kw: pytest.fail("mkdir before consent"))
         for name in ("install_lock", "copy_source", "install_dependencies"):
@@ -167,7 +175,7 @@ def test_install_refuses_before_any_target_writes(tmp_path, file, content, monke
     assert (Path(result["installed"][1]["backup"]) / file).read_text() == content
 
 
-def test_activation_rechecks_locked_destinations(tmp_path, monkeypatch):
+def test_activation_rechecks_locked_destinations(install_source, tmp_path, monkeypatch):
     home = tmp_path / "codex"
     dest = home / "tool-sources/harness-mux"
     dest.mkdir(parents=True)
@@ -180,22 +188,22 @@ def test_activation_rechecks_locked_destinations(tmp_path, monkeypatch):
 
     monkeypatch.setattr(installer, "install_dependencies", change_during_staging)
     with pytest.raises(installer.BreakingInstallError, match="0.8.1"):
-        installer.install(ROOT, home, None, target="codex")
+        installer.install(install_source, home, None, target="codex")
     assert list(dest.parent.iterdir()) == [dest]
     assert json.loads(stamp.read_bytes())["version"] == "0.8.1"
 
 
-def test_new_and_empty_destinations_need_no_confirmation(tmp_path):
+def test_new_and_empty_destinations_need_no_confirmation(install_source, tmp_path):
     home = tmp_path / "codex"
     (home / "tool-sources/harness-mux").mkdir(parents=True)
-    cmd = [sys.executable, "-I", "-B", str(ROOT / "scripts/install.py"), "--skip-deps",
+    cmd = [sys.executable, "-I", "-B", str(install_source / "scripts/install.py"), "--skip-deps",
            "--codex-home", str(home), "--claude-home", str(tmp_path / "claude")]
     result = subprocess.run(cmd, text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
     assert len(json.loads(result.stdout)["installed"]) == 2
 
 
-def test_unreadable_installation_is_not_fresh(tmp_path, monkeypatch):
+def test_unreadable_installation_is_not_fresh(install_source, tmp_path, monkeypatch):
     home = tmp_path / "codex"
     dest = home / "tool-sources/harness-mux"
     dest.mkdir(parents=True)
@@ -209,5 +217,37 @@ def test_unreadable_installation_is_not_fresh(tmp_path, monkeypatch):
 
     monkeypatch.setattr(Path, "iterdir", unreadable)
     with pytest.raises(installer.BreakingInstallError, match="--accept-breaking"):
-        installer.install(ROOT, home, None, target="codex")
+        installer.install(install_source, home, None, target="codex")
     assert list(dest.parent.iterdir()) == [dest]
+
+
+def test_no_retired_python_imports():
+    import ast
+
+    assert not (ROOT / "src/harness_mux/compat.py").exists()
+    for directory in ("src", "scripts", "tests", "experiments"):
+        for path in (ROOT / directory).rglob("*.py"):
+            for node in ast.walk(ast.parse(path.read_bytes(), filename=str(path))):
+                if isinstance(node, ast.ImportFrom):
+                    modules = [node.module or "", *((node.module or "") + "." + a.name for a in node.names)]
+                elif isinstance(node, ast.Import):
+                    modules = [a.name for a in node.names]
+                else:
+                    continue
+                for name in modules:
+                    assert name.lstrip(".").split(".")[0] not in {"codex_provider_runtime", "compat"}, path
+                    assert not name.startswith("harness_mux.compat"), path
+
+
+@pytest.mark.parametrize("suffix", ["CONFIG_FILE", "STATE_DIR", "BUS_DIR", "NODE", "AGENT", "RUNTIME_DIR"])
+def test_config_refuses_retired_env_before_write(tmp_path, monkeypatch, capsys, suffix):
+    path = tmp_path / "settings.json"
+    argv = ["--config-file", str(path), "config", "set", "--node-id", "peer"]
+    monkeypatch.setenv("CPR_" + suffix, "old-secret")
+    assert cli.main(argv) == 2 and not path.exists()
+    error = capsys.readouterr().err
+    assert "CPR_" + suffix in error and "old-secret" not in error
+    monkeypatch.setenv("HMUX_" + suffix, "new-secret")
+    assert cli.main(argv) == 0 and path.is_file()
+    warning = capsys.readouterr().err
+    assert "HMUX_" + suffix in warning and "secret" not in warning

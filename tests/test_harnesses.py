@@ -169,7 +169,7 @@ def test_dsh_doctor_preserves_dynamic_config_at_the_effective_layer(homes, capsy
 
 
 def seed_codex_sources(home):
-    for name in ("agent-mailbox", "hmux-sessions", "codex-provider-tasks"):
+    for name in harness_base.ALL_SKILLS:
         path = home / "tool-sources/harness-mux/skills" / name / "SKILL.md"
         path.parent.mkdir(parents=True)
         path.write_text("fixture")
@@ -273,7 +273,7 @@ def test_codex_setup_refuses_missing_or_external_source(homes, tmp_path, capsys,
 
 def test_pi_async_install_runs_only_on_apply_and_restores_backup(homes, capsys, monkeypatch):
     home = homes["pi"]
-    home.mkdir()
+    seed_codex_sources(home)
     settings = home / "settings.json"
     original = '{"packages":["npm:prior@1.0.0"],"theme":"editor"}\n'
     settings.write_text(original)

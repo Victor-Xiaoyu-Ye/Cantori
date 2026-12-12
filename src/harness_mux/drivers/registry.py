@@ -12,7 +12,7 @@ from .claude import ClaudeDriver
 from .codex import CodexDriver
 from .dsh import DshDriver
 from .pi import PiDriver
-from .store import SessionOverlayStore, matches_organization, validate_filters
+from .store import SessionOverlayStore, validate_filters
 
 _DETACHED_DRIVER_CLASSES = {
     "claude": ClaudeDriver,
@@ -113,18 +113,12 @@ class DriverRegistry:
     ) -> dict[str, Any]:
         """List sessions across one or all harnesses, gracefully reporting missing harnesses."""
         tags = validate_filters(tags, origin)
+        filters = {"tags": tags, "origin": origin} if tags or origin else {}
 
         async def list_one(canonical: str) -> list[dict[str, Any]]:
             driver = self.get(canonical)
-            if canonical != "codex":
-                return await driver.list_sessions(name=name, provider=provider, archived=archived,
-                                                  tags=tags, origin=origin, limit=limit)
-            # Native Codex rows without organization metadata have unknown provenance.
-            rows = await driver.list_sessions(name=name, provider=provider, archived=archived,
-                                              limit=None if tags or origin else limit)
-            if tags or origin:
-                rows = [row for row in rows if matches_organization(row, tags, origin)]
-            return rows
+            return await driver.list_sessions(name=name, provider=provider, archived=archived,
+                                              limit=limit, **filters)
 
         if harness != "all":
             canonical = normalize_harness_name(harness)

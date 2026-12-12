@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Run the shared CLI from a source checkout or installed runtime tree."""
-import os
 from pathlib import Path
 import sys
 
@@ -56,7 +55,14 @@ def _extract_local_upgrade_argv(argv: list[str]) -> tuple[list[str], dict[str, o
         if tok == "upgrade":
             if node_val is not None and node_val.strip() not in ("", "local"):
                 return None
-            if node_val is None and (os.environ.get("HMUX_NODE") or os.environ.get("CPR_NODE")):
+            from harness_mux.config import ConfigUsageError
+            from harness_mux.state import env_get
+
+            try:
+                default_node = env_get("HMUX_NODE")
+            except ConfigUsageError:
+                return None  # Let the CLI report the migration error.
+            if node_val is None and default_node:
                 return None
             return argv[i + 1 :], {
                 "home_override": home_val,

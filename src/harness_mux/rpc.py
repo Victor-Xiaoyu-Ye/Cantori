@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import suppress
-from dataclasses import asdict, replace
+from dataclasses import asdict
 import json
 import os
 from pathlib import Path
@@ -16,9 +16,8 @@ import time
 from typing import Any
 import uuid
 
-from . import __version__, codex_queue, delivery, fork_boundary, queue_cli
+from . import __version__, codex_queue, delivery, fork_boundary, organization, queue_cli, sections
 from .attribution import Attribution, fingerprint_fields, validate_override
-from .compat import LEGACY_REMOTE_COMMAND, RUNTIME_PREFIX, env_get, hmux_command_missing
 from .config import ConfigUsageError, normalize_harness_name, resolve_state_dir
 from .drivers import (
     DriverDeliveryUnknownError,
@@ -36,9 +35,9 @@ from .drivers.detached import select_last_turn, validate_detached_effort
 from .drivers.wait import session_cursor_key
 from .inbox import ConsumerBusyError, CursorStore, InboxUsageError
 from .mail import MailUsageError
-from .nodes import NodeRegistry, NodeSpec
+from .nodes import NodeRegistry, NodeSpec, get_remote_command
 from .runtime import Runtime, RuntimeFailure, build_doctor_report, doorbell_base
-from .state import FileLock, atomic_json, detect_network_fs, key, locked, private_dir, read_json
+from .state import RUNTIME_PREFIX, env_get, FileLock, atomic_json, detect_network_fs, key, locked, private_dir, read_json
 from .tasks import Tasks, TERMINAL, THREAD_OPERATIONS, select_name, validate_native_command, validate_send_mode
 from .transport import RpcError, TransportError
 from .tunnel import TunnelUsageError, deregister_ephemeral_tunnel, register_ephemeral_tunnel
@@ -47,6 +46,7 @@ from .tunnel import TunnelUsageError, deregister_ephemeral_tunnel, register_ephe
 PROTO_VERSION = 1
 DRIVER_RPC_OPS = (
     "driver.create",
+    "driver.rename",
     "driver.send",
     "driver.list",
     "driver.read",
@@ -60,9 +60,78 @@ TUNNEL_RPC_OPS = (
     "tunnel.register",
     "tunnel.deregister",
 )
-STRICT_LOGICAL_OPS = frozenset({"create", "resume", "send", "fork", "driver.create", "driver.send",
-                                "driver.fork", "queue.update"})
 ORGANIZATION = "sessionOrganizationV1"
+SECTIONS = "codexSectionsV1"
+FILTERS = "sessionOrgFiltersV1"
+ORG_WRITES = {
+    "rename": {"thread", "title"},
+    "driver.rename": {"harness", "sessionId", "title"},
+    "section.create": {"name"},
+    "section.move": {"thread", "section"},
+}
+MESSAGE_OPS = frozenset({"create", "resume", "send", "fork", "driver.create", "driver.send",
+                         "driver.fork", "queue.update"})
+STRICT_WRITES = MESSAGE_OPS.union(ORG_WRITES)
+STRICT_LOGICAL_OPS = STRICT_WRITES | {"list", "driver.list"}
+
+
+def organization_requirements(op, args):
+    """Validate explicit organization inputs before dispatch on either side of SSH."""
+    if op in ORG_WRITES:
+        allowed = ORG_WRITES[op] | {"home", "stateDir", "busDir", "configFile", "binary", "appSocket"}
+        if args.keys() - allowed:
+            raise ConfigUsageError(f"Unexpected {op} arguments")
+        if "thread" in ORG_WRITES[op] and not organization.is_thread_id(args.get("thread")):
+            raise ConfigUsageError(f"{op} requires a complete Codex thread UUID")
+        if op in {"rename", "driver.rename"}:
+            title = args.get("title")
+            if not codex_queue.nonempty(title) or not title.isprintable():
+                raise ConfigUsageError("Rename requires a non-empty printable title")
+            if op == "driver.rename":
+                sid = args.get("sessionId")
+                if (not codex_queue.nonempty(sid) or sid == "last"
+                        or not isinstance(args.get("harness"), str)
+                        or normalize_harness_name(args["harness"]) in ("all", "codex")):
+                    raise ConfigUsageError("Expected a harness and exact non-Codex session ID")
+            return {ORGANIZATION}
+        if op == "section.create":
+            args["name"] = sections.validate_target(args.get("name"), name_only=True)
+        else:
+            args["section"] = sections.validate_target(args.get("section"))
+            if args["section"] == "none":
+                raise ConfigUsageError("section move requires an existing section")
+        return {SECTIONS}
+
+    if "tags" in args:
+        args["tags"] = organization.normalize_tags(args["tags"])
+        if not args["tags"]:
+            raise ConfigUsageError("Expected at least one tag")
+    if op in {"list", "driver.list"}:
+        if {"section", "organization"} & args.keys():
+            raise ConfigUsageError("Unexpected list options")
+        if "origin" in args and args["origin"] not in organization.VALID_ORIGINS:
+            raise ConfigUsageError("Invalid organization origin")
+        return {FILTERS} if {"tags", "origin"} & args.keys() else set()
+    if "origin" in args or "organization" in args:
+        raise ConfigUsageError("Creation origin and organization settings belong to the execution node")
+    if not {"tags", "section"} & args.keys():
+        return set()
+    if op not in {"create", "fork", "driver.create", "driver.fork"}:
+        raise ConfigUsageError("Unexpected organization options")
+    if "section" in args:
+        if args.get("harness", None if op.startswith("driver.") else "codex") != "codex":
+            raise ConfigUsageError("--section requires Codex")
+        args["section"] = sections.validate_target(args["section"])
+        return {ORGANIZATION, SECTIONS}
+    return {ORGANIZATION}
+
+
+def require_remote_features(ping, node, features):
+    caps = ping.get("capabilities")
+    for key in sorted(features):
+        if not isinstance(caps, dict) or caps.get(key) is not True:
+            raise RemoteRpcError(f"Remote node '{node}' lacks {key}. Upgrade the remote node.",
+                                 exit_code=2, error_type="UnsupportedRemoteCapability", node=node)
 
 
 def supports_v1(ping):
@@ -98,8 +167,8 @@ def ping_capabilities() -> dict[str, Any]:
     return {
         "driverOps": list(DRIVER_RPC_OPS),
         ORGANIZATION: True,
-        "codexSectionsV1": True,
-        "sessionOrgFiltersV1": True,
+        SECTIONS: True,
+        FILTERS: True,
         "tunnelOps": list(TUNNEL_RPC_OPS),
         "readOnlyWatch": True,
         "driverReadCursor": True,
@@ -237,11 +306,12 @@ def _format_remote_command(spec: NodeSpec) -> str:
     No user payloads or untrusted arguments ever appear on this command line; all
     parameters travel inside the UTF-8 JSON envelope on stdin.
     """
+    command = get_remote_command(spec.name, {"remoteCommand": spec.remote_command})
     is_win = spec.remote_os == "windows"
-    if isinstance(spec.remote_command, list):
-        tokens = [*spec.remote_command, "rpc"]
-    elif isinstance(spec.remote_command, str) and spec.remote_command.strip():
-        raw = spec.remote_command.strip()
+    if isinstance(command, list):
+        tokens = [*command, "rpc"]
+    elif isinstance(command, str) and command.strip():
+        raw = command.strip()
         if raw.endswith(" rpc") or raw == "rpc":
             return raw
         if is_win:
@@ -395,28 +465,23 @@ class SshTransport:
 
     async def _invoke(self, exchange, *, mutating: bool = False, request_id: str | None = None,
                       compound_queue=False):
-        spec = self.spec
         popen_extra: dict[str, Any] = {}
         if os.name == "nt":
             popen_extra["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        while True:
-            proc = await asyncio.create_subprocess_exec(
-                *build_ssh_argv(spec),
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                **popen_extra,
-            )
-            result = await exchange(proc)
-            if isinstance(result, dict):
-                return result  # Wait cancelled or timed out locally.
-            stdout, stderr = result
-            returncode = int(proc.returncode or 0)
-            if spec.remote_command is None and hmux_command_missing(stdout, stderr, returncode):
-                spec = replace(spec, remote_command=LEGACY_REMOTE_COMMAND)
-                continue
-            return self._parse_response(stdout, stderr, returncode, mutating=mutating, request_id=request_id,
-                                        compound_queue=compound_queue)
+        proc = await asyncio.create_subprocess_exec(
+            *build_ssh_argv(self.spec),
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            **popen_extra,
+        )
+        result = await exchange(proc)
+        if isinstance(result, dict):
+            return result  # Wait cancelled or timed out locally.
+        stdout, stderr = result
+        returncode = int(proc.returncode or 0)
+        return self._parse_response(stdout, stderr, returncode, mutating=mutating, request_id=request_id,
+                                    compound_queue=compound_queue)
 
     async def call(
         self,
@@ -621,14 +686,16 @@ async def build_local_inventory(runtime: Runtime, tasks: Tasks) -> dict[str, Any
 
 
 async def protected_codex_send(spec, op, args, *, request_id, sender, origin_node, external, timeout):
-    """Pin the bootstrap so a failed write cannot be repeated through a compatibility alias."""
+    """Check negotiated capabilities before a protected Codex write."""
     feature = codex_queue.send_feature(op, args)
     if not feature or not codex_queue.nonempty(request_id):
         raise ConfigUsageError("Expected a protected Codex send and request ID")
-    transport = SshTransport(spec if spec.remote_command else replace(spec, remote_command="hmux"))
+    transport = SshTransport(spec)
     ping = await transport.call("ping", {}, origin_node=origin_node, timeout=30.0)
     codex_queue.require_capability(ping, feature)
-    required = prefix_requirements(ping, spec.name, external, args.get("messagePrefix"))
+    required = organization_requirements(op, args)
+    require_remote_features(ping, spec.name, required)
+    required.update(prefix_requirements(ping, spec.name, external, args.get("messagePrefix")))
     compound = op in codex_queue.COMPOUND_OPS
     if not compound or supports_v1(ping):
         required.add(codex_queue.CAPABILITIES[feature])
@@ -775,6 +842,9 @@ async def _dispatch_driver_rpc(
         )
 
     harness = str(args.get("harness") or "").strip() or None
+    if op == "driver.rename":
+        result = await registry.rename(harness, args["sessionId"], args["title"], request_id=request_id, actor=sender)
+        return {"node": node_id, **result}
     if op == "driver.list":
         res = await registry.list_all_sessions(
             harness=harness or "all",
@@ -782,6 +852,7 @@ async def _dispatch_driver_rpc(
             provider=args.get("provider"),
             archived=bool(args.get("archived")),
             limit=args.get("limit"),
+            tags=args.get("tags"), origin=args.get("origin"),
         )
         res["node"] = node_id
         return res
@@ -819,6 +890,11 @@ async def _dispatch_driver_rpc(
                 sender, origin_node, args.get("messagePrefix"), resolved["attribution"]["messagePrefix"],
             )
 
+    if op in {"driver.create", "driver.fork"}:
+        write_kwargs.update(organization.driver_creation_options(
+            harness, external=external, sender=sender, title=args.get("title"), tags=args.get("tags"),
+            section=args.get("section"), settings=resolved["organization"], fork=op == "driver.fork"))
+
     consumer_anchor = args.get("consumer")
 
     async def _anchor_remote_consumer(
@@ -849,7 +925,6 @@ async def _dispatch_driver_rpc(
             raise ConfigUsageError("driver.create requires 'harness'")
         drv = registry.get(harness)
         create_kwargs: dict[str, Any] = {
-            "title": args.get("title"),
             "cwd": args.get("cwd"),
             "provider": args.get("provider"),
             "model": args.get("model"),
@@ -942,7 +1017,6 @@ async def _dispatch_driver_rpc(
         res = await drv.fork(
             str(sid),
             **write_kwargs,
-            title=args.get("title"),
             cwd=args.get("cwd"),
             provider=args.get("provider"),
             model=args.get("model"),
@@ -1012,18 +1086,22 @@ async def dispatch_rpc_request(
                 args[k] = v
     if op.startswith("handoff."):
         raise ConfigUsageError(f"Unsupported RPC op: {op}")
-    if "message_prefix" in args or ("messagePrefix" in args) != (ORGANIZATION in required):
-        raise ConfigUsageError("--message-prefix requires matching v1.strict requirements")
+    expected = organization_requirements(op, args)
+    if "message_prefix" in args or ("messagePrefix" in args and op not in MESSAGE_OPS):
+        raise ConfigUsageError("Unexpected message prefix")
     if "messagePrefix" in args:
         validate_override(args["messagePrefix"], envelope.get("external"), args.get("message"))
-        if not codex_queue.nonempty(envelope.get("requestId")):
-            raise ConfigUsageError("A strict prefix requires requestId")
-        required.remove(ORGANIZATION)
+        expected.add(ORGANIZATION)
+    if required.intersection({ORGANIZATION, SECTIONS, FILTERS}) != expected:
+        raise ConfigUsageError("Missing or mismatched v1.strict organization requirements")
+    if expected and op in STRICT_WRITES and not codex_queue.nonempty(envelope.get("requestId")):
+        raise ConfigUsageError(f"{op} requires requestId")
+    required -= expected
     if required - set(acp_v1.FEATURES) - set(codex_queue.CAPABILITIES.values()) - {fork_boundary.CAPABILITY}:
         raise ConfigUsageError("Unexpected v1.strict requirements")
     if op in STRICT_LOGICAL_OPS and type(envelope.get("external", False)) is not bool:
         raise ConfigUsageError("external must be a boolean")
-    if op in STRICT_LOGICAL_OPS and envelope.get("external"):
+    if op in STRICT_WRITES and envelope.get("external"):
         if not codex_queue.nonempty(envelope.get("sender")):
             raise ConfigUsageError("External writes require --as or --sender attribution")
         if envelope.get("originNode") is not None and not codex_queue.nonempty(envelope["originNode"]):
@@ -1214,7 +1292,13 @@ async def dispatch_rpc_request(
             delivery_checks=delivery_checks,
         )
 
-    needs_binary = op in THREAD_OPERATIONS or op in {
+    if op == "section.list":
+        resolved = resolve_state_dir(home=args.get("home"), state_dir=args.get("stateDir"),
+                                     bus_dir=args.get("busDir"), config_path=args.get("configFile"))
+        result = await sections.list_existing(resolved, args.get("appSocket"))
+        return {"node": resolved["effectiveNodeId"], **result}
+
+    needs_binary = op in THREAD_OPERATIONS or op in ORG_WRITES or op in {
         "models",
         "list", "find", "create", "fork", "resume", "send", "read", "interrupt",
         "server.status", "server.ensure", "server.stop",
@@ -1318,6 +1402,15 @@ async def dispatch_rpc_request(
         provider = args["provider"]
         return await tasks.mutate(request_id, {"op": op, "provider": provider}, lambda: runtime.stop(provider))
 
+    if op == "rename":
+        result = await tasks.rename(args["thread"], args["title"], request_id=request_id)
+        return {"node": runtime.node_id, **result}
+
+    if op in {"section.create", "section.move"}:
+        params = {k: args[k] for k in ORG_WRITES[op]}
+        result = await sections.mutate_section(tasks, op, params, request_id)
+        return {"node": runtime.node_id, **result}
+
     if op == "models":
         return {"node": runtime.node_id, **await tasks.models(args.get("provider"))}
 
@@ -1328,7 +1421,7 @@ async def dispatch_rpc_request(
         return {"node": runtime.node_id, **result}
 
     if op == "list":
-        filters = {k: args[k] for k in ("name", "limit") if args.get(k) is not None}
+        filters = {k: args[k] for k in ("name", "limit", "tags", "origin") if args.get(k) is not None}
         rows = await tasks.list(args.get("provider"), bool(args.get("archived")), **filters)
         return {"node": runtime.node_id, "threads": rows}
 
@@ -1372,6 +1465,9 @@ async def dispatch_rpc_request(
                 if op == "fork"
                 else None
             )
+            options = {k: args.pop(k) for k in ("tags", "section") if k in args}
+            if options:
+                intent["organization"] = options
             result = await tasks.mutate(
                 request_id,
                 {"op": op, "args": args, "actor": sender, **intent,
@@ -1385,6 +1481,8 @@ async def dispatch_rpc_request(
                     effort=args.get("effort"),
                     service_tier=service_tier,
                     context=context,
+                    origin="external" if external else "hmux", sender=sender,
+                    organization_config=getattr(runtime, "organization", None), **options,
                     **({"last_turn_id": args["lastTurnId"]} if "lastTurnId" in args else {}),
                 ),
                 first_turn=body is not None,

@@ -14,11 +14,11 @@ from unittest.mock import patch
 
 import pytest
 
-from codex_provider_runtime import cli, inbox as inbox_mod
-from codex_provider_runtime.inbox import ConsumerBusyError, InboxDoorbell, InboxStore, doorbell_prefix, match_markers, poke_doorbells
-from codex_provider_runtime.runtime import RuntimeFailure
-from codex_provider_runtime.tasks import Tasks
-from codex_provider_runtime.transport import RpcError, TransportError
+from harness_mux import cli, inbox as inbox_mod
+from harness_mux.inbox import ConsumerBusyError, InboxDoorbell, InboxStore, doorbell_prefix, match_markers, poke_doorbells
+from harness_mux.runtime import RuntimeFailure
+from harness_mux.tasks import Tasks
+from harness_mux.transport import RpcError, TransportError
 
 
 class FakeRpc:
@@ -90,21 +90,21 @@ class FakeRuntime:
 
 def test_marker_matching_skips_code_fences_and_inline_mentions():
     text = (
-        "If I get stuck I will output ::cpr:escalate in prose.\n"
+        "If I get stuck I will output ::hmux:escalate in prose.\n"
         "```text\n"
-        "::cpr:escalate inside backticks\n"
+        "::hmux:escalate inside backticks\n"
         "```\n"
         "~~~\n"
         "[ESCALATE] inside tildes\n"
         "~~~\n"
-        "::cpr:escalate_not_a_boundary\n"
-        "  ::cpr:escalate: blocked on stage 2\n"
+        "::hmux:escalate_not_a_boundary\n"
+        "  ::hmux:escalate: blocked on stage 2\n"
     )
-    hits = match_markers(text, ["::cpr:escalate", "[ESCALATE]"], mode="line")
-    assert hits == [("::cpr:escalate", "::cpr:escalate: blocked on stage 2")]
+    hits = match_markers(text, ["::hmux:escalate", "[ESCALATE]"], mode="line")
+    assert hits == [("::hmux:escalate", "::hmux:escalate: blocked on stage 2")]
 
-    sub_hits = match_markers("Mentioned ::cpr:escalate inline", ["::cpr:escalate"], mode="substring")
-    assert len(sub_hits) == 1 and sub_hits[0][0] == "::cpr:escalate"
+    sub_hits = match_markers("Mentioned ::hmux:escalate inline", ["::hmux:escalate"], mode="substring")
+    assert len(sub_hits) == 1 and sub_hits[0][0] == "::hmux:escalate"
 
 
 async def test_inbox_concurrent_push_dedup_and_high_watermark_survives_truncate(tmp_path):
@@ -221,7 +221,7 @@ async def test_inbox_doorbell_windows_stat_polling_fallback(tmp_path, monkeypatc
 
 async def test_multi_wait_shared_provider_connection_and_send_consumer_anchor(tmp_path):
     turns_a1 = [
-        {"id": "t_old", "status": "completed", "items": [{"type": "agentMessage", "text": "::cpr:escalate old marker"}]},
+        {"id": "t_old", "status": "completed", "items": [{"type": "agentMessage", "text": "::hmux:escalate old marker"}]},
     ]
     turns_a2 = [
         {"id": "t_a2_1", "status": "inProgress", "items": []},
@@ -248,12 +248,12 @@ async def test_multi_wait_shared_provider_connection_and_send_consumer_anchor(tm
     turns_a1[0] = {
         "id": new_tid,
         "status": "completed",
-        "items": [{"type": "agentMessage", "text": "Finished step.\n::cpr:done all good"}],
+        "items": [{"type": "agentMessage", "text": "Finished step.\n::hmux:done all good"}],
     }
     ep_a.open_count = 0
     res = await tasks.wait_multi(
         [row_a1, row_a2, row_b1],
-        markers=["::cpr:escalate", "::cpr:done"],
+        markers=["::hmux:escalate", "::hmux:done"],
         consumer="agy",
         timeout=2,
         poll_interval=0.02,
@@ -262,7 +262,7 @@ async def test_multi_wait_shared_provider_connection_and_send_consumer_anchor(tm
     assert len(res["events"]) == 1
     ev = res["events"][0]
     assert ev["threadId"] == "a1" and ev["turnId"] == new_tid and ev["kind"] == "thread_marker"
-    assert ev["payload"]["marker"] == "::cpr:done"
+    assert ev["payload"]["marker"] == "::hmux:done"
     # Provider A has 2 threads but only opened 1 shared RPC connection
     assert ep_a.open_count == 1
 
@@ -273,9 +273,9 @@ async def test_multi_wait_marker_ignores_user_message_and_catches_mid_turn_items
             "id": "t1",
             "status": "inProgress",
             "items": [
-                {"type": "userMessage", "content": [{"type": "text", "text": "::cpr:escalate\nPlease use that marker"}]},
-                {"type": "reasoning", "text": "::cpr:escalate"},
-                {"type": "agentMessage", "text": "Working on it, if blocked I will emit ::cpr:escalate"},
+                {"type": "userMessage", "content": [{"type": "text", "text": "::hmux:escalate\nPlease use that marker"}]},
+                {"type": "reasoning", "text": "::hmux:escalate"},
+                {"type": "agentMessage", "text": "Working on it, if blocked I will emit ::hmux:escalate"},
             ],
         }
     ]
@@ -285,27 +285,27 @@ async def test_multi_wait_marker_ignores_user_message_and_catches_mid_turn_items
     row = {"id": "thr1", "modelProvider": "p"}
 
     # Must NOT trigger on userMessage, reasoning, or inline mention
-    timeout_res = await tasks.wait_multi([row], markers=["::cpr:escalate"], consumer="c1", timeout=0.08, poll_interval=0.02)
+    timeout_res = await tasks.wait_multi([row], markers=["::hmux:escalate"], consumer="c1", timeout=0.08, poll_interval=0.02)
     assert timeout_res["status"] == "timeout"
 
     # Append a real agentMessage with line-start marker WHILE turn is still inProgress!
-    turns[0]["items"].append({"type": "agentMessage", "text": "::cpr:escalate need review #1"})
-    res1 = await tasks.wait_multi([row], markers=["::cpr:escalate"], consumer="c1", timeout=1, poll_interval=0.02)
-    assert res1["status"] == "events" and res1["events"][0]["summary"] == "::cpr:escalate need review #1"
+    turns[0]["items"].append({"type": "agentMessage", "text": "::hmux:escalate need review #1"})
+    res1 = await tasks.wait_multi([row], markers=["::hmux:escalate"], consumer="c1", timeout=1, poll_interval=0.02)
+    assert res1["status"] == "events" and res1["events"][0]["summary"] == "::hmux:escalate need review #1"
     assert res1["events"][0]["payload"]["turnStatus"] == "inProgress"
 
     # Re-arm while still inProgress: must NOT re-fire item #1
-    timeout_res2 = await tasks.wait_multi([row], markers=["::cpr:escalate"], consumer="c1", timeout=0.08, poll_interval=0.02)
+    timeout_res2 = await tasks.wait_multi([row], markers=["::hmux:escalate"], consumer="c1", timeout=0.08, poll_interval=0.02)
     assert timeout_res2["status"] == "timeout"
 
     # Emit a second marker item mid-turn -> MUST fire!
-    turns[0]["items"].append({"type": "agentMessage", "text": "::cpr:escalate need review #2"})
-    res2 = await tasks.wait_multi([row], markers=["::cpr:escalate"], consumer="c1", timeout=1, poll_interval=0.02)
-    assert res2["status"] == "events" and res2["events"][0]["summary"] == "::cpr:escalate need review #2"
+    turns[0]["items"].append({"type": "agentMessage", "text": "::hmux:escalate need review #2"})
+    res2 = await tasks.wait_multi([row], markers=["::hmux:escalate"], consumer="c1", timeout=1, poll_interval=0.02)
+    assert res2["status"] == "events" and res2["events"][0]["summary"] == "::hmux:escalate need review #2"
 
     # Turn completes without a new marker -> must NOT wake in marker mode!
     turns[0]["status"] = "completed"
-    timeout_res3 = await tasks.wait_multi([row], markers=["::cpr:escalate"], consumer="c1", timeout=0.08, poll_interval=0.02)
+    timeout_res3 = await tasks.wait_multi([row], markers=["::hmux:escalate"], consumer="c1", timeout=0.08, poll_interval=0.02)
     assert timeout_res3["status"] == "timeout"
 
 
@@ -318,19 +318,19 @@ async def test_multi_wait_sticky_anomaly_dedup_and_new_turn_recovery(tmp_path):
     await tasks.cursors.anchor_thread("c1", "thr1", baseline_turn_id=None)
 
     # First wait catches failure with exit code 0 (multi-target mode separates observation from CLI failure)
-    res1 = await tasks.wait_multi([row], markers=["::cpr:done"], consumer="c1", timeout=1, poll_interval=0.02)
+    res1 = await tasks.wait_multi([row], markers=["::hmux:done"], consumer="c1", timeout=1, poll_interval=0.02)
     assert res1["status"] == "events" and res1["worst"] == "error"
     assert res1["events"][0]["kind"] == "thread_failed"
     assert cli.status_code(res1) == 0
 
     # Re-arming on the same sticky failed turn must NOT loop!
-    res2 = await tasks.wait_multi([row], markers=["::cpr:done"], consumer="c1", timeout=0.08, poll_interval=0.02)
+    res2 = await tasks.wait_multi([row], markers=["::hmux:done"], consumer="c1", timeout=0.08, poll_interval=0.02)
     assert res2["status"] == "timeout"
     assert cli.status_code(res2) == 5
 
     # A brand new turn that gets interrupted MUST trigger cleanly
     turns.insert(0, {"id": "t2", "status": "interrupted", "items": []})
-    res3 = await tasks.wait_multi([row], markers=["::cpr:done"], consumer="c1", timeout=1, poll_interval=0.02)
+    res3 = await tasks.wait_multi([row], markers=["::hmux:done"], consumer="c1", timeout=1, poll_interval=0.02)
     assert res3["status"] == "events" and res3["events"][0]["kind"] == "thread_interrupted" and res3["events"][0]["turnId"] == "t2"
 
 
@@ -345,22 +345,22 @@ async def test_multi_wait_disconnect_recovery_and_idle_timeout(tmp_path):
     await tasks.cursors.anchor_thread("c1", "thr1", baseline_turn_id="t1", acked_state={"turnId": "t1", "status": "completed"})
 
     # Sustained disconnect emits one thread_disconnected event
-    res_down = await tasks.wait_multi([row], markers=["::cpr:done"], consumer="c1", timeout=1, disconnect_grace=0.05, poll_interval=0.02)
+    res_down = await tasks.wait_multi([row], markers=["::hmux:done"], consumer="c1", timeout=1, disconnect_grace=0.05, poll_interval=0.02)
     assert res_down["status"] == "events" and res_down["events"][0]["kind"] == "thread_disconnected"
 
     # Staying down does not spam duplicate disconnected events
-    res_still_down = await tasks.wait_multi([row], markers=["::cpr:done"], consumer="c1", timeout=0.1, disconnect_grace=0.05, poll_interval=0.02)
+    res_still_down = await tasks.wait_multi([row], markers=["::hmux:done"], consumer="c1", timeout=0.1, disconnect_grace=0.05, poll_interval=0.02)
     assert res_still_down["status"] == "timeout"
 
     # Reconnect emits thread_recovered
     fail_flag["down"] = False
-    res_up = await tasks.wait_multi([row], markers=["::cpr:done"], consumer="c1", timeout=1, disconnect_grace=0.05, poll_interval=0.02)
+    res_up = await tasks.wait_multi([row], markers=["::hmux:done"], consumer="c1", timeout=1, disconnect_grace=0.05, poll_interval=0.02)
     assert res_up["status"] == "events" and res_up["events"][0]["kind"] == "thread_recovered"
 
     # Idle timeout fires once when thread stays idle
-    res_idle = await tasks.wait_multi([row], markers=["::cpr:done"], consumer="c1", timeout=1, idle_timeout=0.06, poll_interval=0.02)
+    res_idle = await tasks.wait_multi([row], markers=["::hmux:done"], consumer="c1", timeout=1, idle_timeout=0.06, poll_interval=0.02)
     assert res_idle["status"] == "events" and res_idle["events"][0]["kind"] == "thread_idle_timeout"
-    res_idle_again = await tasks.wait_multi([row], markers=["::cpr:done"], consumer="c1", timeout=0.12, idle_timeout=0.06, poll_interval=0.02)
+    res_idle_again = await tasks.wait_multi([row], markers=["::hmux:done"], consumer="c1", timeout=0.12, idle_timeout=0.06, poll_interval=0.02)
     assert res_idle_again["status"] == "timeout"
 
 
@@ -415,14 +415,14 @@ async def test_pagination_catchup_beyond_single_page(tmp_path):
     turns = [{"id": f"t{i}", "status": "completed", "items": []} for i in range(30, 0, -1)]
     for t in turns:
         if t["id"] == "t5":
-            t["items"] = [{"type": "agentMessage", "text": "::cpr:milestone buried in page 3"}]
+            t["items"] = [{"type": "agentMessage", "text": "::hmux:milestone buried in page 3"}]
     rpc = FakeRpc({"thr1": turns}, page_size_cap=10)
     rt = FakeRuntime(tmp_path, {"p": FakeEndpoint("p", lambda: rpc)})
     tasks = Tasks(rt)
     row = {"id": "thr1", "modelProvider": "p"}
     await tasks.cursors.anchor_thread("c1", "thr1", baseline_turn_id="t1")
 
-    res = await tasks.wait_multi([row], markers=["::cpr:milestone"], consumer="c1", timeout=1, poll_interval=0.02)
+    res = await tasks.wait_multi([row], markers=["::hmux:milestone"], consumer="c1", timeout=1, poll_interval=0.02)
     assert res["status"] == "events"
     assert res["events"][0]["turnId"] == "t5"
     assert tasks.cursors.load("c1")["threads"]["thr1"]["baselineTurnId"] == "t30"
