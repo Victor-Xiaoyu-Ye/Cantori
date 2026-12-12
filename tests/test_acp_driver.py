@@ -52,6 +52,9 @@ for raw in sys.stdin:
     method = msg.get("method")
     rid = msg.get("id")
     params = msg.get("params") or {}
+    if "--title-log" in mode_flags:
+        with open(sys.argv[sys.argv.index("--title-log") + 1], "a") as log:
+            print(json.dumps([method, params]), file=log)
 
     if method == "initialize":
         if hang_init:
@@ -66,7 +69,8 @@ for raw in sys.stdin:
             "result": {
                 "protocolVersion": 1,
                 "agentInfo": {"name": "mock-acp-agent", "version": "0.1.0"},
-                "agentCapabilities": {"loadSession": load_supported},
+                "agentCapabilities": {"loadSession": load_supported, "sessionCapabilities":
+                                      {"title": {}} if "--title-log" in mode_flags else {}},
             },
         })
     elif method == "session/new":
@@ -80,6 +84,11 @@ for raw in sys.stdin:
                 "models": {"currentModelId": "default-model", "availableModels": [{"modelId": "default-model"}, {"modelId": "fast-model"}]},
             },
         })
+    elif method == "session/set_title":
+        if "--reject-title" in mode_flags:
+            send({"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": "PRIVATE_ADAPTER_ERROR"}})
+        else:
+            send({"jsonrpc": "2.0", "id": rid, "result": {}})
     elif method == "session/load":
         sid = params.get("sessionId")
         # Invariant #2: replay old history notifications BEFORE responding to session/load!
@@ -290,6 +299,37 @@ def test_acp_routing_namespace_and_zero_spawn_probe(tmp_path: Path):
     assert acp_probe["capabilities"]["supportsEffort"] and acp_probe["capabilities"]["requiresSessionOptions"]
     failed = asyncio.run(reg.get("acp").create(agent="custom-mock", effort="high", message="hi", wait=True))
     assert failed["failedOption"] == "thought_level" and failed["promptSent"] is False
+
+
+@pytest.mark.parametrize("reject", [False, True])
+async def test_acp_title_after_promptless_create(tmp_path, reject):
+    log = tmp_path / "calls"
+    command = [str(_write_mock_acp_server(tmp_path / "mock_acp.py")), "--title-log", str(log)]
+    if reject:
+        command.append("--reject-title")
+    reg = DriverRegistry(tmp_path / "state", drivers_config={"acp": {"profiles": {"mock": {"command": command}}}})
+    driver = reg.get("acp")
+    created = await driver.create(agent="mock", title="[A] task", raw_title="task", origin="external", tags=["T"])
+    sid = created["sessionId"]
+    assert created["nativeSessionId"] is None
+    assert created["acpCapabilities"]["sessionCapabilities"]["title"] == {}
+    first = await driver.send(sid, "hi", wait=True, request_id="first", timeout=20)
+    assert first["status"] == "completed"
+    await driver.rename(sid, "renamed")
+    assert (await driver.send(sid, "again", wait=True, request_id="second", timeout=20))["status"] == "completed"
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    assert [method for method, _ in calls] == [
+        "initialize", "initialize", "session/new", "session/set_title", "session/prompt",
+        "initialize", "session/load", "session/prompt",
+    ]
+    assert calls[3][1] == {"sessionId": "acp-native-001", "title": "[A] task"}
+    result = await driver.read(sid)
+    assert "PRIVATE_ADAPTER_ERROR" not in json.dumps(result)
+    warnings = [e for e in result["events"] if e["severity"] == "warning" and "set_title" in e["summary"]]
+    assert len(warnings) == int(reject)
+    org = reg.store.read_session("acp", sid)["organization"]
+    assert org["origin"] == "external" and org["tags"] == ["T"] and org["rawTitle"] == "renamed"
+    assert org["clientIds"] == ["first", "second"] and isinstance(org["lastSentAt"], int)
 
 
 def test_acp_multiturn_replay_suppression_and_model_override(tmp_path: Path):

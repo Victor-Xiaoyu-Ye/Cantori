@@ -21,6 +21,38 @@ def frame(kind, sid="s", **fields):
     return {"sessionId": sid, "update": {"sessionUpdate": kind, **fields}}
 
 
+@pytest.mark.parametrize("capability,title,method,expected", [
+    ({}, "work", "session/new", True),
+    ({"private": "hidden"}, "work", "session/new", True),
+    (None, "work", "session/new", False),
+    (True, "work", "session/new", False),
+    ({}, None, "session/new", False),
+    ({}, "work", "session/resume", False),
+    ({}, "work", "session/load", False),
+])
+def test_title_only_on_negotiated_new_session(capability, title, method, expected):
+    turn = AcpTurn(native_id=None if method == "session/new" else "s")
+    calls = []
+
+    def request(op, params):
+        calls.append(op)
+        if op == "initialize":
+            result = hello(resume=method == "session/resume", load=True)
+            if capability is not None:
+                result["agentCapabilities"]["sessionCapabilities"]["title"] = capability
+            return result
+        if op == method:
+            return {"sessionId": "s"}
+        if op == "session/set_title":
+            assert params == {"sessionId": "s", "title": "work"}
+            return {}
+        return {"stopReason": "end_turn"}
+
+    turn.execute(request, cwd="/p", message="hi", args={"title": title})
+    assert calls == ["initialize", method, *(["session/set_title"] if expected else []), "session/prompt"]
+    assert "hidden" not in json.dumps(turn.snapshot())
+
+
 @pytest.mark.parametrize(("resume", "load", "method"), [
     (True, True, "session/resume"), (True, False, "session/resume"),
     (False, True, "session/load"), (False, False, None),

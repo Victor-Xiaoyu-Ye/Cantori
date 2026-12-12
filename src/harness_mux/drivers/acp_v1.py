@@ -124,9 +124,12 @@ def parse_initialize(result: dict, *, clock=time.time, redactor: AcpRedactor | N
     info = result.get("agentInfo")
     if isinstance(info, dict):
         info = _strings(info, "name", "title", "version", redact=redactor.public if redactor else str)
-    public_caps = {"loadSession": load}
+    public_caps: dict[str, Any] = {"loadSession": load}
     if resume:
         public_caps["sessionCapabilities"] = {"resume": {}}
+    title_cap = session.get("title") if isinstance(session, dict) else None
+    if isinstance(title_cap, dict):
+        public_caps.setdefault("sessionCapabilities", {})["title"] = {}
     return {
         "acpCapabilities": public_caps,
         "acpAgentInfo": info if isinstance(info, dict) else None,
@@ -214,6 +217,7 @@ class AcpTurn:
         self.phase = "initialize"
         self.failed_phase = None
         self.prompt_sent = False
+        self.title_warning = None
         self.stop_reason = ""
         self.completion: dict[str, Any] = {}
         self.handshake = {"acpRecovery": None, "singleTurnOnly": None}
@@ -233,6 +237,7 @@ class AcpTurn:
         config["acpConfigOptions"] = self.redactor.public_options(config["acpConfigOptions"])
         return {
             **self.handshake, **config,
+            **({"acpTitleWarning": self.title_warning} if self.title_warning else {}),
             "acpPhase": self.phase, "acpFailedPhase": self.failed_phase, "nativeSessionId": self.native_id,
             "acpAvailableCommands": self.commands, "acpPlan": self.plan, "acpTools": list(self.tools.values()),
             "acpIgnoredUpdates": self.ignored,
@@ -355,6 +360,14 @@ class AcpTurn:
             if publish:
                 publish(self.snapshot())
             self.phase = "configure"
+            title_cap = self.handshake["acpCapabilities"].get("sessionCapabilities", {}).get("title")
+            if method == "session/new" and title_cap is not None and args.get("title"):
+                try:
+                    response = call("session/set_title", {"sessionId": sid, "title": args["title"]})
+                    if isinstance(response, dict) and "error" in response:
+                        raise RuntimeFailure("ACP session/set_title failed")
+                except RuntimeFailure:
+                    self.title_warning = "ACP adapter rejected session/set_title. The overlay title is retained."
             self.config.configure(sid, targets, call)
             self.phase = "prompt"
             if publish:

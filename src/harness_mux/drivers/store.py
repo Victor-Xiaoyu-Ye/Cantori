@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 from collections import deque
+from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 import copy
 import hashlib
@@ -38,6 +39,41 @@ _RECEIPT_STATE_RANK = {
     "interrupted": 3,
     "finished": 3,
 }
+
+
+def normalize_tags(tags: list[str] | None) -> list[str]:
+    if tags is None:
+        return []
+    if not isinstance(tags, (list, tuple)) or any(
+        not isinstance(tag, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,32}", tag) for tag in tags
+    ):
+        raise ConfigUsageError("Expected tags matching [A-Za-z0-9._-]{1,32}")
+    return list(dict.fromkeys(tags))
+
+
+def validate_filters(tags: list[str] | None, origin: str | None) -> list[str]:
+    if origin not in (None, "external", "hmux", "unknown"):
+        raise ConfigUsageError("Expected origin external, hmux or unknown")
+    return normalize_tags(tags)
+
+
+def _organization(record: dict) -> dict:
+    org = record.get("organization")
+    return org if isinstance(org, dict) else {}
+
+
+def _public_organization(org: dict) -> dict:
+    origin = org.get("origin")
+    tags = org.get("tags")
+    return {
+        "origin": origin if origin in ("external", "hmux") else "unknown",
+        "tags": [tag for tag in tags if isinstance(tag, str)] if isinstance(tags, list) else [],
+    }
+
+
+def matches_organization(org: dict, tags: list[str], origin: str | None) -> bool:
+    fields = _public_organization(org)
+    return (origin is None or fields["origin"] == origin) and all(tag in fields["tags"] for tag in tags)
 
 
 def validate_session_id(session_id: str) -> str:
@@ -323,14 +359,18 @@ class SessionOverlayStore:
 
     @staticmethod
     def public_session(record: dict[str, Any]) -> dict[str, Any]:
-        """Keep legacy adapter arguments available only to internal session recovery."""
-        if "acpCommand" not in record:
-            return record
-        command = record["acpCommand"]
-        builtin = BUILTIN_ACP_PROFILES.get(str(record.get("acpAgent")))
-        if builtin and command == builtin["command"]:
-            return record
-        return {**record, "acpCommand": command[:1] if isinstance(command, list) else []}
+        """Project only public organization fields and safe adapter arguments."""
+        public = dict(record)
+        for field in ("organization", "rawTitle", "clientIds", "lastSentAt", "acpEnv",
+                      "acpArgs", "acpCredentials", "acpToken", "acpApiKey", "acpAuth"):
+            public.pop(field, None)
+        public.update(_public_organization(_organization(record)))
+        if "acpCommand" in public:
+            command = public["acpCommand"]
+            builtin = BUILTIN_ACP_PROFILES.get(str(public.get("acpAgent")))
+            if not builtin or command != builtin["command"]:
+                public["acpCommand"] = command[:1] if isinstance(command, list) else []
+        return public
 
     def read_session(self, harness: str, session_id: str) -> dict[str, Any] | None:
         canonical = normalize_harness_name(harness)
@@ -349,6 +389,14 @@ class SessionOverlayStore:
             if current is None:
                 raise ConfigUsageError(f"Unknown session '{sid}' for harness '{canonical}'")
             updated = {**current, **patch, "updatedAt": time.time()}
+            # The runner reserves each turn once under this lock, after rejecting busy sessions.
+            client_id = patch.get("activeRequestId")
+            if patch.get("status") == "starting" and client_id:
+                org = _organization(current)
+                ids = list(org.get("clientIds") or [])
+                if client_id not in ids:
+                    ids.append(client_id)
+                updated["organization"] = {**org, "clientIds": ids, "lastSentAt": int(updated["updatedAt"])}
             atomic_json(self.meta_path(canonical, sid), updated)
             return updated
 
@@ -357,21 +405,31 @@ class SessionOverlayStore:
         with self.lock_session(canonical, sid):
             return _do_update()
 
-    def list_sessions(
-        self,
-        harness: str | None = None,
-        *,
-        name: str | None = None,
-        provider: str | None = None,
-    ) -> list[dict[str, Any]]:
+    def validate_rename(self, harness: str, session_id: str, title: str) -> None:
+        if session_id == "last" or not isinstance(title, str) or not title.strip():
+            raise ConfigUsageError("Rename requires a full session ID and a non-empty title")
+        if not self.meta_path(harness, session_id).is_file():
+            raise ConfigUsageError(f"Unknown session '{session_id}' for harness '{harness}'")
+
+    def rename_session(self, harness: str, session_id: str, title: str) -> dict[str, Any]:
+        self.validate_rename(harness, session_id, title)
+        with self.lock_session(harness, session_id):
+            current = self.read_session(harness, session_id)
+            if current is None or current.get("sessionId") != session_id:
+                raise ConfigUsageError(f"Unknown session '{session_id}' for harness '{harness}'")
+            patch: dict[str, Any] = {"title": title}
+            if isinstance(current.get("organization"), dict):
+                patch["organization"] = {**current["organization"], "rawTitle": title}
+            return self.update_session(harness, session_id, patch, _locked=True)
+
+    def _records(self, harness: str | None) -> Iterator[dict[str, Any]]:
         if not self.sessions_root.is_dir():
-            return []
+            return
         harnesses = (
             [normalize_harness_name(harness)]
             if harness and harness != "all"
             else [h for h in CANONICAL_HARNESSES if h != "codex"]
         )
-        rows: list[dict[str, Any]] = []
         for h in harnesses:
             hdir = self.sessions_root / h
             if not hdir.is_dir():
@@ -380,15 +438,34 @@ class SessionOverlayStore:
                 if not child.is_dir() or child.name.startswith("."):
                     continue
                 rec = self._sanitize_session_record(read_json(child / "session.json"))
-                if not isinstance(rec, dict):
-                    continue
-                if provider and rec.get("provider") != provider:
-                    continue
-                if name and name.casefold() not in (rec.get("title") or "").casefold():
-                    continue
-                rows.append(self.public_session(rec))
+                if rec is not None:
+                    yield rec
+
+    def list_sessions(
+        self,
+        harness: str | None = None,
+        *,
+        name: str | None = None,
+        provider: str | None = None,
+        tags: list[str] | None = None,
+        origin: str | None = None,
+        limit: int | None = None,
+    ) -> list[dict[str, Any]]:
+        required = validate_filters(tags, origin)
+        rows = []
+        for rec in self._records(harness):
+            if provider and rec.get("provider") != provider:
+                continue
+            org = _organization(rec)
+            if name and name != org.get("rawTitle") and name.casefold() not in (rec.get("title") or "").casefold():
+                continue
+            if (origin or required) and not matches_organization(org, required, origin):
+                continue
+            rows.append(rec)
         rows.sort(key=lambda r: float(r.get("updatedAt") or 0.0), reverse=True)
-        return rows
+        if limit is not None and limit >= 0:
+            rows = rows[:limit]
+        return [self.public_session(row) for row in rows]
 
     def find_session(
         self,
@@ -409,7 +486,7 @@ class SessionOverlayStore:
             if harness and harness != "all":
                 rec = self.read_session(harness, sid)
                 if rec is not None:
-                    return rec
+                    return self.public_session(rec)
                 # Fallback to unique prefix match within the requested harness
                 rows = self.list_sessions(harness=harness)
                 pref = [r for r in rows if str(r.get("sessionId") or "").startswith(sid)]
@@ -431,7 +508,7 @@ class SessionOverlayStore:
                 if rec is not None:
                     matches.append(rec)
             if len(matches) == 1:
-                return matches[0]
+                return self.public_session(matches[0])
             if len(matches) > 1:
                 names = ", ".join(m["harness"] for m in matches)
                 raise ConfigUsageError(f"Session '{sid}' exists in multiple harnesses ({names}); specify --harness")
@@ -450,18 +527,18 @@ class SessionOverlayStore:
             raise ConfigUsageError(f"Unknown session '{sid}'")
 
         if name:
-            rows = self.list_sessions(harness=harness)
-            exact = [r for r in rows if (r.get("title") or "") == name]
+            rows = list(self._records(harness))
+            exact = [r for r in rows if name in (r.get("title"), _organization(r).get("rawTitle"))]
             if len(exact) == 1:
-                return exact[0]
+                return self.public_session(exact[0])
             if len(exact) > 1:
                 raise ConfigUsageError(f"Multiple sessions share exact title {name!r}; specify --session")
             folded = [r for r in rows if (r.get("title") or "").casefold() == name.casefold()]
             if len(folded) == 1:
-                return folded[0]
+                return self.public_session(folded[0])
             partial = [r for r in rows if name.casefold() in (r.get("title") or "").casefold()]
             if len(partial) == 1:
-                return partial[0]
+                return self.public_session(partial[0])
             if len(partial) > 1:
                 raise ConfigUsageError(f"Ambiguous session name {name!r}; specify --session")
             raise ConfigUsageError(f"No session matches name {name!r}")
@@ -1037,6 +1114,7 @@ class SessionOverlayStore:
                         )
                     if (
                         attempt == 0
+                        and op != "rename"  # Overlay-only receipts have no worker to reconcile.
                         and existing.get("fingerprint") == fp
                         and existing.get("state") in {"pending", "running"}
                     ):
@@ -1115,6 +1193,7 @@ class SessionOverlayStore:
                         )
                     if (
                         attempt == 0
+                        and op != "rename"  # Overlay-only receipts have no worker to reconcile.
                         and existing.get("fingerprint") == fp
                         and existing.get("state") in {"pending", "running"}
                     ):

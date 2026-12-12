@@ -30,7 +30,37 @@ from .runner import (
     spawn_detached_turn,
     wait_for_turn_completion,
 )
-from .store import SessionOverlayStore, decode_event_cursor, encode_event_cursor
+from .store import SessionOverlayStore, decode_event_cursor, encode_event_cursor, normalize_tags
+
+
+def creation_organization(title, raw_title, origin, tags, attribution) -> tuple[dict, dict]:
+    """Keep rendered titles in the overlay and caller intent in the receipt fingerprint."""
+    default_origin = "external" if attribution is not None else "hmux"
+    if origin is None:
+        origin = default_origin
+    if origin not in ("external", "hmux"):
+        raise ConfigUsageError("Expected origin external or hmux")
+    tags = normalize_tags(tags)
+    raw_title = title if raw_title is None else raw_title
+    organization = {"origin": origin, "tags": tags, "rawTitle": raw_title,
+                    "clientIds": [], "lastSentAt": None}
+    intent = {"title": raw_title}
+    explicit = {"tags": tags} if tags else {}
+    if origin != default_origin:
+        explicit["origin"] = origin
+    if explicit:
+        intent["organization"] = explicit
+    return organization, intent
+
+
+def native_title(session: dict) -> str | None:
+    """An inherited fork display name is not an explicit request to name the native session."""
+    org = session.get("organization")
+    if isinstance(org, dict) and org.get("rawTitle") is None:
+        return None
+    if org is None and session.get("parentSessionId"):
+        return None
+    return session.get("title")
 
 
 def select_last_turn(result: dict[str, Any]) -> dict[str, Any]:
@@ -237,6 +267,9 @@ class DetachedCliDriver:
         self,
         *,
         title: str | None = None,
+        origin: str | None = None,
+        tags: list[str] | None = None,
+        raw_title: str | None = None,
         cwd: str | None = None,
         provider: str | None = None,
         model: str | None = None,
@@ -251,6 +284,7 @@ class DetachedCliDriver:
         attribution: Attribution | None = None,
     ) -> dict[str, Any]:
         self.store.check_external_receipt(request_id, attribution)
+        organization, intent = creation_organization(title, raw_title, origin, tags, attribution)
         binary = self.require_binary()
         effective_perm = self._validate_options(
             provider=provider, model=model, effort=effort, permission_mode=permission_mode
@@ -265,7 +299,7 @@ class DetachedCliDriver:
             session_id=session_id,
             reservation_id=res_id,
             fingerprint_payload={
-                "title": title,
+                **intent,
                 "cwd": cwd,
                 "provider": provider,
                 "model": model,
@@ -283,6 +317,7 @@ class DetachedCliDriver:
         native_id = self.initial_native_session_id(session_id)
         session = self.store.create_session(
             self.name,
+            extra={"organization": organization},
             session_id=session_id,
             native_session_id=native_id,
             native_storage_root=self.native_storage_root(),
@@ -489,6 +524,9 @@ class DetachedCliDriver:
         source_session_id: str,
         *,
         title: str | None = None,
+        origin: str | None = None,
+        tags: list[str] | None = None,
+        raw_title: str | None = None,
         cwd: str | None = None,
         provider: str | None = None,
         model: str | None = None,
@@ -502,6 +540,7 @@ class DetachedCliDriver:
         attribution: Attribution | None = None,
     ) -> dict[str, Any]:
         self.store.check_external_receipt(request_id, attribution)
+        organization, intent = creation_organization(title, raw_title, origin, tags, attribution)
         require_driver_capability(self.capabilities, "fork")
         binary = self.require_binary()
         source = reconcile_session_liveness(self.store, self.name, source_session_id)
@@ -527,7 +566,7 @@ class DetachedCliDriver:
             reservation_id=res_id,
             fingerprint_payload={
                 "sourceSessionId": source_session_id,
-                "title": title,
+                **intent,
                 "cwd": cwd,
                 "provider": provider,
                 "model": model,
@@ -549,6 +588,7 @@ class DetachedCliDriver:
 
         session = self.store.create_session(
             self.name,
+            extra={"organization": organization},
             session_id=new_sid,
             native_session_id=self.initial_native_session_id(new_sid),
             native_storage_root=source.get("nativeStorageRoot") or self.native_storage_root(),
@@ -624,14 +664,35 @@ class DetachedCliDriver:
             result.update(waited)
         return decorate_fork_result(result, self.name, message)
 
+    async def rename(
+        self, session_id: str, title: str, *, request_id: str | None = None, actor: str | None = None,
+    ) -> dict[str, Any]:
+        self.store.validate_rename(self.name, session_id, title)
+        req_id = request_id or str(uuid.uuid4())
+        res_id = uuid.uuid4().hex
+        replayed, _ = self.store.begin_receipt(
+            req_id, harness=self.name, op="rename", session_id=session_id, reservation_id=res_id,
+            fingerprint_payload={"sessionId": session_id, "title": title, "actor": actor},
+        )
+        if replayed is not None:
+            return replayed
+        self.store.rename_session(self.name, session_id, title)
+        result = {"harness": self.name, "sessionId": session_id, "title": title, "renamed": True}
+        self.store.update_receipt(req_id, state="finished", session_id=session_id, result=result,
+                                  reservation_id=res_id)
+        return result
+
     async def list_sessions(
         self,
         *,
         name: str | None = None,
         provider: str | None = None,
         archived: bool = False,
+        tags: list[str] | None = None,
+        origin: str | None = None,
+        limit: int | None = None,
     ) -> list[dict[str, Any]]:
-        rows = self.store.list_sessions(self.name, name=name, provider=provider)
+        rows = self.store.list_sessions(self.name, name=name, provider=provider, tags=tags, origin=origin, limit=limit)
         reconciled: list[dict[str, Any]] = []
         for row in rows:
             fresh = reconcile_session_liveness(self.store, self.name, row["sessionId"])

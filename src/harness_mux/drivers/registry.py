@@ -12,7 +12,7 @@ from .claude import ClaudeDriver
 from .codex import CodexDriver
 from .dsh import DshDriver
 from .pi import PiDriver
-from .store import SessionOverlayStore
+from .store import SessionOverlayStore, matches_organization, validate_filters
 
 _DETACHED_DRIVER_CLASSES = {
     "claude": ClaudeDriver,
@@ -92,6 +92,14 @@ class DriverRegistry:
                 }
         return results
 
+    async def rename(
+        self, harness: str, session_id: str, title: str, *, request_id: str | None = None, actor: str | None = None,
+    ) -> dict[str, Any]:
+        driver = self.get(harness)
+        if driver.name == "codex":
+            raise ConfigUsageError("Use the native Codex rename route for threads")
+        return await driver.rename(session_id, title, request_id=request_id, actor=actor)
+
     async def list_all_sessions(
         self,
         *,
@@ -100,15 +108,27 @@ class DriverRegistry:
         provider: str | None = None,
         archived: bool = False,
         limit: int | None = None,
+        tags: list[str] | None = None,
+        origin: str | None = None,
     ) -> dict[str, Any]:
         """List sessions across one or all harnesses, gracefully reporting missing harnesses."""
+        tags = validate_filters(tags, origin)
+
+        async def list_one(canonical: str) -> list[dict[str, Any]]:
+            driver = self.get(canonical)
+            if canonical != "codex":
+                return await driver.list_sessions(name=name, provider=provider, archived=archived,
+                                                  tags=tags, origin=origin, limit=limit)
+            # Native Codex rows without organization metadata have unknown provenance.
+            rows = await driver.list_sessions(name=name, provider=provider, archived=archived,
+                                              limit=None if tags or origin else limit)
+            if tags or origin:
+                rows = [row for row in rows if matches_organization(row, tags, origin)]
+            return rows
+
         if harness != "all":
             canonical = normalize_harness_name(harness)
-            driver = self.get(canonical)
-            sessions = await driver.list_sessions(
-                name=name, provider=provider, archived=archived,
-                **({"limit": limit} if canonical == "codex" and limit is not None else {}),
-            )
+            sessions = await list_one(canonical)
             if limit is not None and limit >= 0:
                 sessions = sessions[:limit]
             return {"harness": canonical, "sessions": sessions}
@@ -119,10 +139,7 @@ class DriverRegistry:
         try:
             codex_probe = self._drivers["codex"].probe()
             if codex_probe.get("installed"):
-                codex_rows = await self._drivers["codex"].list_sessions(
-                    name=name, provider=provider, archived=archived,
-                    **({"limit": limit} if limit is not None else {}),
-                )
+                codex_rows = await list_one("codex")
                 merged.extend(codex_rows)
             else:
                 warnings["codex"] = "not installed"
@@ -134,7 +151,7 @@ class DriverRegistry:
             if h == "codex":
                 continue
             try:
-                rows = await self._drivers[h].list_sessions(name=name, provider=provider, archived=archived)
+                rows = await list_one(h)
                 merged.extend(rows)
             except Exception as error:
                 warnings[h] = str(error)

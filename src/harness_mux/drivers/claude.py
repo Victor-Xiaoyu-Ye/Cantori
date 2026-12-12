@@ -9,7 +9,7 @@ import subprocess
 from typing import Any
 
 from .base import DriverCapabilities
-from .detached import DetachedCliDriver
+from .detached import DetachedCliDriver, native_title
 
 
 _CLAUDE_PERMISSION_MODE_MAP = {
@@ -84,6 +84,8 @@ class ClaudeDriver(DetachedCliDriver):
             args.extend(["--resume", fork_from_native_id, "--fork-session"])
         elif not is_first_turn and session.get("nativeSessionId"):
             args.extend(["--resume", str(session["nativeSessionId"])])
+        elif is_first_turn and (title := native_title(session)):
+            args.extend(["--name", title])
         if model:
             args.extend(["--model", model])
         if permission_mode:

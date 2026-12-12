@@ -291,6 +291,7 @@ def test_claude_driver_lifecycle_cwd_pinning_fork_and_permissions(tmp_path: Path
             cwd=str(work_dir),
             permission_mode="accept-edits",
             message=tricky_prompt,
+            request_id="first",
             wait=True,
             timeout=20.0,
         )
@@ -312,8 +313,11 @@ def test_claude_driver_lifecycle_cwd_pinning_fork_and_permissions(tmp_path: Path
     assert parsed_reply["perm"] == "acceptEdits"
 
     # Second turn resumes nativeSessionId with pinned cwd!
-    sent = asyncio.run(drv.send(sid, "second turn", wait=True, timeout=20.0))
+    sent = asyncio.run(drv.send(sid, "second turn", wait=True, timeout=20.0, request_id="second"))
     assert sent["status"] == "completed"
+    assert asyncio.run(drv.send(sid, "second turn", request_id="second"))["idempotent"]
+    org = reg.store.read_session("claude", sid)["organization"]
+    assert org["clientIds"] == ["first", "second"] and isinstance(org["lastSentAt"], int)
     parsed_turn2 = json.loads(sent["lastAssistantPreview"])
     assert parsed_turn2["resume"] == "cl-native-001"
     assert Path(parsed_turn2["cwd"]).resolve() == work_dir.resolve()

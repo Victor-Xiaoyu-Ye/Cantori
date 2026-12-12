@@ -8,7 +8,7 @@ from typing import Any
 import uuid
 
 from .base import DriverCapabilities
-from .detached import DetachedCliDriver
+from .detached import DetachedCliDriver, native_title
 
 
 class PiDriver(DetachedCliDriver):
@@ -75,6 +75,8 @@ class PiDriver(DetachedCliDriver):
         elif not is_first_turn and session.get("nativeSessionId"):
             # `--session <id>` works across both Pi 0.73.x and Pi 1.8.x (unlike newer-only `--session-id`).
             args.extend(["--session", str(session["nativeSessionId"])])
+        if is_first_turn and (title := native_title(session)):
+            args.extend(["--name", title])
         if provider:
             args.extend(["--provider", provider])
         if model:

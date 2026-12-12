@@ -86,6 +86,7 @@ class DriverCapabilities:
     supports_effort: bool = False
     supports_permission_mode: bool = False
     supports_native_agents: bool = False
+    supports_rename: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -96,6 +97,7 @@ class DriverCapabilities:
             "supportsRead": self.supports_read,
             "supportsStatus": self.supports_status,
             "supportsList": self.supports_list,
+            "supportsRename": self.supports_rename,
             "supportsInterrupt": self.supports_interrupt,
             "supportsFork": self.supports_fork,
             "supportsMultiProvider": self.supports_multi_provider,
@@ -114,6 +116,7 @@ DRIVER_SESSION_COMMANDS = frozenset({
     "status",
     "interrupt",
     "fork",
+    "rename",
     "wait",
 })
 
@@ -184,7 +187,7 @@ def resolve_driver_route(command: str, harness: str | None) -> tuple[str, bool, 
     if canonical == "codex":
         if cmd == "status":
             return ("driver.status", True, "codex")
-        if cmd in {"create", "send", "list", "read", "interrupt", "fork", "resume", "find", "wait", "commit"}:
+        if cmd in {"create", "send", "list", "read", "interrupt", "fork", "rename", "resume", "find", "wait", "commit"}:
             needs_rt = cmd != "commit"
             return (cmd, needs_rt, "codex")
         if cmd in CODEX_ONLY_COMMANDS or cmd == "doctor":
@@ -217,6 +220,9 @@ class SessionDriver(Protocol):
         self,
         *,
         title: str | None = None,
+        origin: str | None = None,
+        tags: list[str] | None = None,
+        raw_title: str | None = None,
         cwd: str | None = None,
         provider: str | None = None,
         model: str | None = None,
@@ -252,7 +258,14 @@ class SessionDriver(Protocol):
         name: str | None = None,
         provider: str | None = None,
         archived: bool = False,
+        tags: list[str] | None = None,
+        origin: str | None = None,
+        limit: int | None = None,
     ) -> list[dict[str, Any]]: ...
+
+    async def rename(
+        self, session_id: str, title: str, *, request_id: str | None = None, actor: str | None = None,
+    ) -> dict[str, Any]: ...
 
     async def read(
         self,
@@ -272,6 +285,9 @@ class SessionDriver(Protocol):
         source_session_id: str,
         *,
         title: str | None = None,
+        origin: str | None = None,
+        tags: list[str] | None = None,
+        raw_title: str | None = None,
         cwd: str | None = None,
         provider: str | None = None,
         model: str | None = None,

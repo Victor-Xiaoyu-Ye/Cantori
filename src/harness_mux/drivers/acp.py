@@ -47,7 +47,7 @@ from .base import (
     HarnessNotInstalledError,
     TERMINAL_SESSION_STATUSES,
 )
-from .detached import DetachedCliDriver
+from .detached import DetachedCliDriver, creation_organization, native_title
 from .runner import (
     MAX_COLLECTED_TEXT_BYTES,
     MAX_STDOUT_LINE_BYTES,
@@ -699,10 +699,15 @@ def run_acp_worker(
                     snapshot["nativeSessionIdSource"] = "native"
                 if _update_session_if_turn_owned(store, harness, session_id, turn_id, snapshot) is None:
                     raise _AcpCancelledError()
+                if snapshot.get("acpTitleWarning"):
+                    store.append_event(harness, session_id, {
+                        "kind": "system_event", "severity": "warning", "turnId": turn_id,
+                        "summary": snapshot["acpTitleWarning"],
+                    })
 
             try:
                 turn.execute(
-                    _request, cwd=cwd, message=prompt_text, args=acp_spec,
+                    _request, cwd=cwd, message=prompt_text, args={**acp_spec, "title": native_title(initial_sess)},
                     publish=_publish, cancelled=_is_cancel_requested,
                 )
             finally:
@@ -963,6 +968,9 @@ class AcpDriver(DetachedCliDriver):
         self,
         *,
         title: str | None = None,
+        origin: str | None = None,
+        tags: list[str] | None = None,
+        raw_title: str | None = None,
         cwd: str | None = None,
         provider: str | None = None,
         model: str | None = None,
@@ -982,6 +990,7 @@ class AcpDriver(DetachedCliDriver):
         attribution: Attribution | None = None,
     ) -> dict[str, Any]:
         self.store.check_external_receipt(request_id, attribution)
+        organization, intent = creation_organization(title, raw_title, origin, tags, attribution)
         self._validate_options(provider=provider, model=model, effort=effort, permission_mode=permission_mode)
         if message is None and mcp_profile is not None:
             raise ConfigUsageError("Choose --mcp-profile on the first send or create with a message")
@@ -1003,7 +1012,7 @@ class AcpDriver(DetachedCliDriver):
             reservation_id=res_id,
             fingerprint_payload={
                 "agent": profile["name"],
-                "title": title,
+                **intent,
                 "cwd": cwd,
                 "model": model,
                 "permissionPolicy": eff_policy,
@@ -1059,6 +1068,7 @@ class AcpDriver(DetachedCliDriver):
             permission_mode=eff_policy,
             ephemeral=ephemeral,
             extra={
+                "organization": organization,
                 "acpAgent": profile["name"],
                 # Only persist a complete fallback command when it has no private arguments.
                 **({"acpCommand": list(profile["command"])}
