@@ -5,6 +5,7 @@ from collections import Counter, defaultdict
 import hashlib
 import hmac
 import json
+import os
 from pathlib import Path
 import re
 import secrets
@@ -318,7 +319,8 @@ def _proof_key(root, *, create=False):
     invalid = ConfigUsageError("Missing or invalid cleanup confirmation key")
     try:
         info = path.stat()
-        key = read_json(path) if stat.S_ISREG(info.st_mode) and info.st_nlink == 1 else None
+        owner_ok = True if os.name == "nt" else (info.st_uid == os.getuid() and (info.st_mode & 0o077) == 0)
+        key = read_json(path) if stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and owner_ok else None
     except (OSError, ValueError) as error:
         raise invalid from error
     if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{64}", key):
@@ -513,13 +515,14 @@ async def apply_cleanup(resolved, *, batch_request_id, tags=None, app_socket=Non
 
                 if entry["state"] == "planned":
                     conn = catalog.connection(tid, entry["provider"])
-                    _transition(entry, key, "attempting")
-                    atomic_json(path, manifest)
                     try:
                         if not await _queue_empty(conn, tid):
                             _transition(entry, key, "skipped", "queued")
                     except _READ_ERRORS:
                         _transition(entry, key, "skipped", "verificationFailed")
+                    if entry["state"] == "planned":
+                        _transition(entry, key, "attempting")
+                        atomic_json(path, manifest)
                 if state == "planned" and entry["state"] == "attempting":
                     try:
                         if await conn.request("thread/archive", {"threadId": tid}) != {}:
