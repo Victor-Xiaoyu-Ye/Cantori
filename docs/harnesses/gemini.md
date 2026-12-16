@@ -53,3 +53,43 @@ hmux inbox push --as tester --channel coord \
 ```
 
 Next steps: see [../messaging.md](../messaging.md) for `--wake-on-marker` and `--notify-inbox` workflows.
+
+<a id="agy-app"></a>
+## 5. Experimental Antigravity App sidecar
+
+Use `hmux agy-app` on the App host, including the remote host when using [App SSH](https://antigravity.google/docs/ssh/). This opt-in integration uses the App's [Sidecar](https://antigravity.google/docs/sidecars/) and an observational [Stop hook](https://antigravity.google/docs/hooks/). The existing `--harness agy` CLI remains separate. This preview uses the default App data location, one project per host user, and local files only. The App manages the sidecar process. No private RPC endpoint, server restart or CLI credential export is needed.
+
+**Before enabling**, use an isolated trusted project. Anyone running as the same OS user can issue requests to the enabled sidecar with the project's agent permissions. Keep the directory private. Agent prompts pass through local files and agentapi arguments. Do not submit secrets. Use the same build in all three places. Replace `/absolute/path/hmux` with the executable in a dedicated installation, or use the checkout's Python and prepend the absolute `scripts/run.py` path to the arguments.
+
+1. Create `~/.gemini/config/sidecars/hmux/sidecar.json` on the App host.
+
+```json
+{"command":"/absolute/path/hmux","args":["agy-app","serve"],"restart_policy":"on-failure"}
+```
+
+2. Merge this entry into `~/.gemini/config/config.json`. Use a real project ID. The sidecar checks `ANTIGRAVITY_EXECUTABLE_DATA_DIR` and requires the App to supply `ANTIGRAVITY_PROJECT_ID`. If either is missing, inspect the sidecar logs. Do not copy connection environment from other sessions.
+
+```json
+{"sidecars":{"hmux":{"enabled":true,"projectId":"PROJECT_ID"}}}
+```
+
+3. Merge this observer into the project's `.agents/hooks.json`. It records an idle event for owned App conversations and allows termination immediately. Without a matching event, readback can remain pending and follow-ups are refused.
+
+```json
+{"hmux-observe":{"Stop":[{"type":"command","command":"/absolute/path/hmux agy-app observe-stop","timeout":5}]}}
+```
+
+4. Run on the same host. Check the selected project in the App and confirm both messages and replies appear together under the returned ID.
+
+```bash
+hmux agy-app create --project PROJECT_ID --title "App check" --model flash --message "Reply only ONE" --request-id demo-1
+hmux agy-app status --project PROJECT_ID --conversation UUID
+hmux agy-app wait --project PROJECT_ID --conversation UUID --timeout 120
+hmux agy-app send --project PROJECT_ID --conversation UUID --after demo-1 --model flash --message "Reply only TWO" --request-id demo-2
+hmux agy-app wait --project PROJECT_ID --conversation UUID --timeout 120
+hmux agy-app read --project PROJECT_ID --conversation UUID
+```
+
+`accepted` acknowledges dispatch. Check `observedModel` separately because App model selection can fall back. `read` returns the latest observed planner response, which can be intermediate until `completed`. Completion requires aligned user prompts, a fully idle `NO_TOOL_CALL` event and matching transcript size. `status` also queries native metadata. App response and transcript formats need live verification on your build. Test fixtures use JSON `response.conversation_id` or `conversationId` and transcript steps `USER_INPUT` and `PLANNER_RESPONSE`. No App UI visibility is inferred from CLI transcripts.
+
+Use a unique request ID per write. Identical retries return the recorded receipt. Exit 5 means wait timeout. Exit 7 means delivery is uncertain. Inspect the App before further action. Never retry an uncertain write with a fresh ID. The sidecar keeps receipts and prompt hashes under `~/.gemini/antigravity/sidecar_data/hmux/data/`. Keep those files for deduplication. Manual turns can invalidate the input history. Avoid typing during automated sends because the App offers no atomic exclusion with the UI. To disable, turn off this sidecar and remove only the observer entry.

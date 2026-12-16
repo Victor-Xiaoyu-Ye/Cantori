@@ -53,3 +53,43 @@ hmux inbox push --as tester --channel coord \
 ```
 
 更多用法参见 [../messaging.md](../messaging.md)（`--wake-on-marker` 与 `--notify-inbox` 工作流）。
+
+<a id="agy-app"></a>
+## 5. Antigravity App 原生会话试验入口
+
+在 App 所在的主机上运行 `hmux agy-app`。使用 [App SSH](https://antigravity.google/docs/ssh/) 时，在远端执行。这个入口通过官方 [Sidecar](https://antigravity.google/docs/sidecars/) 和[只观察结束事件的钩子](https://antigravity.google/docs/hooks/) 工作。原 `--harness agy` 继续调用 CLI。当前使用默认 App 数据目录，一个系统用户绑定一个项目。进程由 App 管理，仅通过本机文件交换请求。无需连接私有 RPC、重启服务或导出凭据。
+
+先用隔离的可信项目。启用后，同一系统用户下的进程能以该项目的权限向 Agent 发任务。请保持目录私有，提示词会经过本地文件及 agentapi 参数，勿包含秘密。下列三处使用同一版本。把 `/absolute/path/hmux` 换成独立安装的可执行文件。也可用源码仓库的 Python 运行，在参数最前面加上 `scripts/run.py` 的绝对路径。
+
+1. 在 App 主机创建 `~/.gemini/config/sidecars/hmux/sidecar.json`。
+
+```json
+{"command":"/absolute/path/hmux","args":["agy-app","serve"],"restart_policy":"on-failure"}
+```
+
+2. 将以下条目合入 `~/.gemini/config/config.json`，填写实际项目 ID。进程会检查 `ANTIGRAVITY_EXECUTABLE_DATA_DIR` 和 App 提供的 `ANTIGRAVITY_PROJECT_ID`，缺失时请查看 Sidecar 日志。不要从旧会话复制连接环境。
+
+```json
+{"sidecars":{"hmux":{"enabled":true,"projectId":"PROJECT_ID"}}}
+```
+
+3. 将观察器合入测试项目的 `.agents/hooks.json`。它只记录 hmux 所建 App 会话的空闲事件，直接允许对话停止。缺少对应事件时，读取可能一直显示等待中，续聊会被拒绝。
+
+```json
+{"hmux-observe":{"Stop":[{"type":"command","command":"/absolute/path/hmux agy-app observe-stop","timeout":5}]}}
+```
+
+4. 在同一主机依次执行，将 UUID 换成首次返回的会话 ID。在 App 对应项目中确认两轮提问和回复完整显示在同一会话里。
+
+```bash
+hmux agy-app create --project PROJECT_ID --title "App check" --model flash --message "仅回答 ONE" --request-id demo-1
+hmux agy-app status --project PROJECT_ID --conversation UUID
+hmux agy-app wait --project PROJECT_ID --conversation UUID --timeout 120
+hmux agy-app send --project PROJECT_ID --conversation UUID --after demo-1 --model flash --message "仅回答 TWO" --request-id demo-2
+hmux agy-app wait --project PROJECT_ID --conversation UUID --timeout 120
+hmux agy-app read --project PROJECT_ID --conversation UUID
+```
+
+`accepted` 只表示已投递。模型可能回落，要单独看 `observedModel`。`read` 返回最近观察到的回复，完成前可能是中间内容。只有输入历史匹配、完全空闲的 `NO_TOOL_CALL` 事件与日志大小对应，才会标为 `completed`。`status` 还会查询原生元数据。真实 App 版本的响应与日志格式仍需实测。测试使用 JSON 的 `response.conversation_id` 或 `conversationId` 和日志中的 `USER_INPUT`、`PLANNER_RESPONSE`。CLI 日志无法证明 App 中能看到完整会话。
+
+每次写入指定唯一请求 ID。同一请求重试返回原收据。退出码 5 表示等待超时，7 表示投递结果未知。先查看 App，切勿换新 ID 重发。收据和提示词摘要保存在 `~/.gemini/antigravity/sidecar_data/hmux/data/`，保留这些文件才能去重。手动插话会影响输入序列校验，App 未提供与界面互斥的原子操作，请避免同时输入。停用时关闭该 Sidecar，并仅移除对应的观察器条目。

@@ -4,6 +4,8 @@
 
 `hmux` treats every supported CLI agent runtime (`codex`, `claude`, `pi`, `agy`, `dsh`, and universal `acp`) as an equal Layer 1 `SessionDriver` behind one unified CLI & RPC surface (`create`, `send`, `list`, `read`, `status`, `watch`, `interrupt`, `fork`, `wait`), while keeping Codex's `app-server` and non-Codex detached CLI/ACP sessions cleanly decoupled.
 
+For experimental App-native conversations, see [Antigravity App sidecar](harnesses/gemini.md#agy-app). The `agy` driver below continues to use the CLI.
+
 ## Architecture & Single Source of Truth (SSOT)
 
 - **`codex` (default when `--harness` is omitted)**: reads live directly from `codex app-server` (hmux takes `sessionId` from `thread.id`). For Codex-specific controls, see [codex-threads.md](codex-threads.md).

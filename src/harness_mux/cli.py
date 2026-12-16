@@ -12,7 +12,7 @@ from pathlib import Path
 import sys
 import uuid
 
-from . import __version__, cleanup, codex_queue, delivery, fork_boundary, handoff, history_search, organization, queue_cli, sections, ui
+from . import __version__, agy_app, cleanup, codex_queue, delivery, fork_boundary, handoff, history_search, organization, queue_cli, sections, ui
 from .attribution import Attribution, add_parser as add_prefix_argument, fingerprint_fields, validate_override
 from .config import (
     ConfigError,
@@ -141,6 +141,7 @@ def parser():
     p.add_argument("--as", dest="as_agent", help="Symmetric agent identity (or set HMUX_AGENT)")
     p.add_argument("--sender", help="Backward-compatible alias for --as")
     commands = p.add_subparsers(dest="command", required=True)
+    agy_app.add_parser(commands)
     ui.add_parser(commands)
     queue_cli.add_parser(commands)
     handoff.add_parser(commands)
@@ -2115,6 +2116,12 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
             raise UsageFailure("Conflicting --node values for models")
         args.node = args.models_node
     actor, explicit_actor = _resolve_actor(args)
+    if command == "agy-app":
+        if _resolve_node_arg(args) not in (None, "local"):
+            raise UsageFailure("Run agy-app on the Antigravity App host")
+        if args.external and args.app_action in ("create", "send") and not explicit_actor:
+            raise UsageFailure("External writes require --as or --sender attribution")
+        return agy_app.run(args, _read_text_input(getattr(args, "message", None), getattr(args, "message_file", None)))
     if command == "handoff":
         return await handoff.run(args, node_arg=_resolve_node_arg(args))
     if command == "search":
