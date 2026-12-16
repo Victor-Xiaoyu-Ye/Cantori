@@ -55,43 +55,34 @@ hmux inbox push --as tester --channel coord \
 更多用法参见 [../messaging.md](../messaging.md)（`--wake-on-marker` 与 `--notify-inbox` 工作流）。
 
 <a id="agy-app"></a>
-## 5. Antigravity App 原生会话试验入口
+## 5. Antigravity App 原生会话
 
-在 App 所在的主机上运行 `hmux agy-app`。使用 [App SSH](https://antigravity.google/docs/ssh/) 时，在远端执行。这个入口通过官方 [Sidecar](https://antigravity.google/docs/sidecars/) 和[只观察结束事件的钩子](https://antigravity.google/docs/hooks/) 工作。原 `--harness agy` 继续调用 CLI。当前使用默认 App 数据目录，一个系统用户绑定一个项目。进程由 App 管理，仅通过本机文件交换请求。无需连接私有 RPC、重启服务或导出凭据。
+在 App 所在的主机上安装 hmux。使用 [App SSH](https://antigravity.google/docs/ssh/) 时在远端操作。沿用同一个 `agy` 驱动。新安装默认 CLI，`--backend app` 仅指定本次创建，切换默认值只影响新会话。旧版会话继续调用 CLI。明确远程选择后端要求目标节点也支持 1.1。后续命令用返回的 hmux 会话 ID 替换 ID。
 
-先用隔离的可信项目。启用后，同一系统用户下的进程能以该项目的权限向 Agent 发任务。请保持目录私有，提示词会经过本地文件及 agentapi 参数，勿包含秘密。下列三处使用同一版本。把 `/absolute/path/hmux` 换成独立安装的可执行文件。也可用源码仓库的 Python 运行，在参数最前面加上 `scripts/run.py` 的绝对路径。
+### 启用和验证
 
-1. 在 App 主机创建 `~/.gemini/config/sidecars/hmux/sidecar.json`。
-
-```json
-{"command":"/absolute/path/hmux","args":["agy-app","serve"],"restart_policy":"on-failure"}
-```
-
-2. 将以下条目合入 `~/.gemini/config/config.json`，填写实际项目 ID。进程会检查 `ANTIGRAVITY_EXECUTABLE_DATA_DIR` 和 App 提供的 `ANTIGRAVITY_PROJECT_ID`，缺失时请查看 Sidecar 日志。不要从旧会话复制连接环境。
-
-```json
-{"sidecars":{"hmux":{"enabled":true,"projectId":"PROJECT_ID"}}}
-```
-
-启用后请重新查看 config.json 里 hmux 对应的实际项目 ID。App 可能为 Sidecar 新建一个沿用相同工作目录的 hmux 项目。下列命令使用启用后的 ID。
-
-3. 将观察器合入测试项目的 `.agents/hooks.json`。它只记录 hmux 所建 App 会话的空闲事件，直接允许对话停止。缺少对应事件时，读取可能一直显示等待中，续聊会被拒绝。
-
-```json
-{"hmux-observe":{"Stop":[{"type":"command","command":"/absolute/path/hmux agy-app observe-stop","timeout":5}]}}
-```
-
-4. 在同一主机依次执行，将 UUID 换成首次返回的会话 ID。在 App 对应项目中确认两轮提问和回复完整显示在同一会话里。
+仅在可信的用户环境启用。此系统用户下的进程可以使用项目的代理权限。提示词经过本地临时文件和 agentapi 参数，请勿包含秘密。使用长期保留的安装运行 setup。它先预览，`--apply` 会备份并更新默认目录中的 `~/.gemini/config/sidecars/hmux/sidecar.json` 和 `hooks.json` 的 `hmux-observe` 项。保留其他条目。只在 App 中启用该 [Sidecar](https://antigravity.google/docs/sidecars/)，确认项目分配完成。项目 ID 由 App 管理。禁用时先在 App 关闭 hmux，再移除观察器。升级安装路径不变时无需重写设置。切换路径前先等在途任务结束，并保留 setup 输出的备份。
 
 ```bash
-hmux agy-app create --project PROJECT_ID --title "App check" --model flash --message "仅回答 ONE" --request-id demo-1
-hmux agy-app status --project PROJECT_ID --conversation UUID
-hmux agy-app wait --project PROJECT_ID --conversation UUID --timeout 120
-hmux agy-app send --project PROJECT_ID --conversation UUID --after demo-1 --model flash --message "仅回答 TWO" --request-id demo-2
-hmux agy-app wait --project PROJECT_ID --conversation UUID --timeout 120
-hmux agy-app read --project PROJECT_ID --conversation UUID
+hmux agy-app setup
+hmux agy-app setup --apply
+# Enable hmux in Antigravity App
+hmux agy-app doctor
+hmux config set --agy-backend app
+hmux create --harness agy --model flash --title "App test" --request-id test-1 --message "Reply ONE" --wait
+hmux list --harness agy
+hmux send --session agy:ID --request-id test-2 --message "Reply TWO"
+hmux status --session agy:ID
+hmux wait --session agy:ID --timeout 120
+hmux watch --session agy:ID --format quiet
+hmux read --session agy:ID --last --format quiet
+hmux create --harness agy --backend cli --message "Use the CLI"
 ```
 
-`accepted` 只表示已投递。模型可能回落，要单独看 `observedModel`。`read` 返回最近观察到的回复，完成前可能是中间内容。只有输入历史匹配、完全空闲的 `NO_TOOL_CALL` 事件与日志大小对应，才会标为 `completed`。`status` 还会查询原生元数据。App 的响应可能封装在 `newConversation`、`sendMessage` 和 `conversationMetadata` 中。结束事件可能指向 `transcript_full.jsonl`，读回只使用 `transcript.jsonl`。是否在界面可见请在 App 内确认。
+### 支持范围与恢复
 
-每次写入指定唯一请求 ID。同一请求重试返回原收据。退出码 5 表示等待超时，7 表示投递结果未知。先查看 App，切勿换新 ID 重发。收据和提示词摘要保存在 `~/.gemini/antigravity/sidecar_data/hmux/data/`，保留这些文件才能去重。手动插话会影响输入序列校验，App 未提供与界面互斥的原子操作，请避免同时输入。停用时关闭该 Sidecar，并仅移除对应的观察器条目。
+- 在 App 检查两轮是否显示在同一项目和会话下。使用 `nativeSessionId` 对照。当前使用默认 App 目录，一个系统用户绑定一个项目。App 不接受 `--cwd`、`--effort`、`--permission-mode`、`--ephemeral`、分叉或中断。权限请求和中断请在 App 处理。重命名只更新 hmux 列表。
+- `doctor` 检查项目配置、Sidecar 进程锁和用户级观察器。缺项目时查看 App 的 Sidecar 设置及日志，勿从别的会话复制连接环境。诊断通过后仍需用一条真实会话核验。App 可回落模型，对照 `status` 中的 `model` 与 `observedModel`。CLI 接受的名字可能不同。
+- 后台提交成功后，等待和观察共用会话事件。App 仅交付完整轮次回复。被动 [Stop 钩子](https://antigravity.google/docs/hooks/) 直接允许结束。输入历史、日志大小、完全空闲与 `NO_TOOL_CALL` 同时匹配才确认完成。缺信号时留待核实，调用方等待超时不会终止 App。后台观察最多一小时。人工插话会阻止后续自动投递，界面与自动发送没有原子互斥，请勿同时输入。
+- 每次新写入用唯一请求 ID。重复同一请求复用收据。退出 7 时先查 `hmux agy-app recover --request-id test-2` 和 App，勿换 ID 重发。恢复只读原生收据及相符的最新日志，不改写既有判定。保留 `~/.gemini/antigravity/sidecar_data/hmux/data/` 供去重。预览版原生 ID 仍可用 `hmux agy-app read --conversation UUID` 和旧版带 `--after` 的续聊命令。请勿对新会话混用两种入口。
+- [异步通知](../messaging.md) 使用独立通道和持久 consumer。在线运行 `hmux wait --inbox CHANNEL --consumer NAME` 才能接到实时事件。空闲时消息保留至下一次等待。需要启动新轮时使用一次 `send`。

@@ -9,7 +9,7 @@
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/version-1.0.0-blue?style=flat-square" alt="Version 1.0.0" />
+  <img src="https://img.shields.io/badge/version-1.1.0-blue?style=flat-square" alt="Version 1.1.0" />
   <img src="https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square" alt="Python 3.11+" />
   <img src="https://img.shields.io/badge/harnesses-Codex%20%7C%20Claude%20%7C%20Gemini%20%7C%20DSH%20%7C%20Pi%20%7C%20ACP-0f766e?style=flat-square" alt="Codex, Claude, Gemini, DSH, Pi, ACP" />
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-1f2937?style=flat-square" alt="Linux, macOS, Windows" />
@@ -32,11 +32,11 @@
 
 ---
 
-## New in v1.0.0
+## New in v1.1.0
 
-- [Organize sessions by tag and origin](docs/session-organization.md). Rename sessions across all six harnesses. In `ui` press `r` to cycle origins and `t` to edit tags.
-- Opt into automatic Codex placement in `Agent Tasks`. Preview with `hmux cleanup` and undo a batch archive with `unarchive --manifest`.
-- `--external` records identity separately and leaves messages unchanged by default. Use `--message-prefix minimal` for a visible sender.
+- Choose [Antigravity App or CLI](docs/harnesses/gemini.md#agy-app) through the same session commands. Create an App conversation with `hmux create --harness agy --backend app --message "Hello"`.
+- Check setup with `hmux agy-app doctor`. Set `hmux config set --agy-backend app` after enabling the sidecar. Existing sessions keep their backend.
+- Use `send` for turns, `wait --inbox` for live events and `mail` for offline handoffs. See [messaging](docs/messaging.md).
 
 ## What It Does
 
@@ -59,7 +59,7 @@
 | --- | --- | --- | --- | --- |
 | **Codex** | Native `app-server` SSOT + multi-provider isolation | Full (`agent-mailbox`) | `0.162.0` – `0.174.0` (earlier Win/Linux/macOS checks)<br>`0.177.3` (local Linux schema checks and isolated tests) | [docs/harnesses/codex.md](docs/harnesses/codex.md) |
 | **Claude Code** | Native detached CLI (`stream-json`, `fork`, `--permission-mode`) | Full (`agent-mailbox`) | `2.1.337` – `2.1.339` (Win/Linux/macOS) | [docs/harnesses/claude.md](docs/harnesses/claude.md) |
-| **Gemini / AGY** | Native detached CLI (`agy` `stream-json`, `--effort`, `--permission-mode`) | Full (`agent-mailbox`) | `agy 1.5.26` (Win/Linux/macOS) | [docs/harnesses/gemini.md](docs/harnesses/gemini.md) |
+| **Gemini / AGY** | App sidecar or detached CLI (`agy` `stream-json`, `--effort`, `--permission-mode`) | Full (`agent-mailbox`) | `agy 1.5.26` (Win/Linux/macOS) | [docs/harnesses/gemini.md](docs/harnesses/gemini.md) |
 | **DSH** | Native detached CLI (`--profile headless --json`, `--permission-mode`) | Full (`agent-mailbox`) | `0.2.2-rc.5` (Win/Linux/macOS) | [docs/harnesses/dsh.md](docs/harnesses/dsh.md) |
 | **Pi** | Native detached CLI (`--mode json`, `--provider`, `--effort`, `fork`) | Full (`agent-mailbox`) | `0.73.0`, `1.8.0` (Win/Linux/macOS) | [docs/harnesses/pi.md](docs/harnesses/pi.md) |
 | **ACP (Universal)** | Pure-stdlib ACP JSON-RPC 2.0 over stdio (`--harness acp --agent <profile>`) | Full (`hmux` CLI) | Built-in: `cursor`, `opencode`, `copilot`, `gemini-cli`, `qwen`, `droid` + custom `config.json` | [docs/drivers.md](docs/drivers.md) |
@@ -133,7 +133,7 @@ Codex rejects `--permission-mode` with exit `2`. Tasks use full access with no a
 
 ### Option 1: Portable Release Bundle (Recommended, Installs Skills and Dependencies)
 
-Download `harness-mux-v1.0.0-bundle.tar.gz` (or `.zip`) from [GitHub Releases](https://github.com/xukp20/harness-mux/releases), extract it, and run:
+Download `harness-mux-v1.1.0-bundle.tar.gz` (or `.zip`) from [GitHub Releases](https://github.com/xukp20/harness-mux/releases), extract it, and run:
 
 ```bash
 python scripts/install.py --target all --external-home ~/.gemini/config
@@ -142,7 +142,7 @@ python scripts/install.py --target all --external-home ~/.gemini/config
 ### Option 2: CLI Wheel Only
 
 ```bash
-python -m pip install harness_mux-1.0.0-py3-none-any.whl
+python -m pip install harness_mux-1.1.0-py3-none-any.whl
 hmux doctor
 ```
 

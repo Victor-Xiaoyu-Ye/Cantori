@@ -277,6 +277,10 @@ def validate_drivers_config(raw: object, *, source_name: str = "drivers config")
         if not isinstance(entry, dict):
             raise ConfigUsageError(f"Invalid {source_name} for '{hname}': expected a JSON object")
         cleaned: dict = {}
+        if "backend" in entry:
+            if hname != "agy" or entry["backend"] not in ("cli", "app"):
+                raise ConfigUsageError("Only drivers.agy.backend accepts cli or app")
+            cleaned["backend"] = entry["backend"]
         if entry.get("binary") is not None:
             b = str(entry["binary"]).strip()
             if not b or any(ord(ch) < 32 for ch in b):

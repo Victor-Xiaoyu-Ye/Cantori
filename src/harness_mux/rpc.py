@@ -179,6 +179,7 @@ def ping_capabilities() -> dict[str, Any]:
 
     return {
         "driverOps": list(DRIVER_RPC_OPS),
+        "agyBackend": True,
         ORGANIZATION: True,
         SECTIONS: True,
         FILTERS: True,
@@ -957,6 +958,8 @@ async def _dispatch_driver_rpc(
             "request_id": request_id,
             "actor": sender,
         }
+        if harness == "agy" and args.get("backend"):
+            create_kwargs["backend"] = args["backend"]
         if harness == "acp":
             create_kwargs["agent"] = args.get("agent")
             create_kwargs.update(acp_v1.driver_kwargs(args))
@@ -1120,6 +1123,11 @@ async def dispatch_rpc_request(
     if expected and op in STRICT_WRITES and not codex_queue.nonempty(envelope.get("requestId")):
         raise ConfigUsageError(f"{op} requires requestId")
     required -= expected
+    if "backend" in args or "agyBackend" in required:
+        if (op != "driver.create" or args.get("harness") != "agy" or "agyBackend" not in required
+                or args.get("backend") not in ("cli", "app")):
+            raise ConfigUsageError("Invalid or unnegotiated agy backend")
+        required.remove("agyBackend")
     if required - set(acp_v1.FEATURES) - set(codex_queue.CAPABILITIES.values()) - {fork_boundary.CAPABILITY}:
         raise ConfigUsageError("Unexpected v1.strict requirements")
     if op in STRICT_LOGICAL_OPS and type(envelope.get("external", False)) is not bool:

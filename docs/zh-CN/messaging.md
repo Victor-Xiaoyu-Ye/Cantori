@@ -15,6 +15,10 @@
   <img src="../../assets/diagrams/zh-CN/wakeup-and-messaging.png" alt="底层通信流程：实时门铃唤醒与零打扰离线邮箱" width="100%" />
 </p>
 
+## Antigravity 会话通知
+
+在 CLI 和 App 中，后台等待命令能接收事件。先在接收端运行 `hmux wait --inbox CHANNEL --consumer NAME`，发送端用 `mail send --notify-inbox CHANNEL` 或 `inbox push`。同一事件使用同一请求 ID，接收者复用同一 consumer。未监听时事件会积压到下一次等待，普通邮件只入邮箱。需要在空闲会话启动新轮时用 `hmux send --session agy:ID`。对同一任务只选一种触发方式。
+
 ## 内置 4 个核心 Skill 分工
 
 | Skill | 安装端 | 定位与核心能力 |

@@ -4,7 +4,7 @@
 
 `hmux` 将所有受支持的 CLI Agent 运行时（`codex`、`claude`、`pi`、`agy`、`dsh` 与通用 `acp`）统一为平等的第 1 层 `SessionDriver`，复用同一套 CLI 与 RPC 接口（`create`、`send`、`list`、`read`、`status`、`watch`、`interrupt`、`fork`、`wait`），同时保持 Codex `app-server` 与非 Codex 独立 CLI/ACP 会话完全解耦。
 
-App 原生会话试验入口见 [Antigravity App Sidecar](harnesses/gemini.md#agy-app)。下文的 `agy` 驱动继续走 CLI。
+App 原生会话入口见 [Antigravity App Sidecar](harnesses/gemini.md#agy-app)。`agy` 可选 `--backend app` 或 `--backend cli`，下表列出 CLI 能力。
 
 ## 架构与单一事实源（SSOT）
 

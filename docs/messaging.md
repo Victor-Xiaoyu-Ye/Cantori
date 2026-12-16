@@ -15,6 +15,10 @@ Layer 2 of `harness-mux` is a symmetric, file-backed collaboration bus for Codex
   <img src="../assets/diagrams/en/wakeup-and-messaging.png" alt="Messaging Flows: Live Doorbell Wakeups vs Pull-Only Offline Mail" width="100%" />
 </p>
 
+## Antigravity notifications
+
+Arm `hmux wait --inbox CHANNEL --consumer NAME` as a background command in CLI or App. Use `mail send --notify-inbox CHANNEL` or `inbox push`. Reuse the same request ID on retries and the same consumer on subsequent waits. Events without a listener wait for the next read. Plain mail stays in the mailbox. Use `hmux send --session agy:ID` to start a new turn on an idle session. Choose one trigger per task.
+
 ## The 4 Bundled Skills & Their Roles
 
 | Skill | Installed On | Layer & Core Scope |

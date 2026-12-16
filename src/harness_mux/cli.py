@@ -248,6 +248,7 @@ def parser():
             target(q)
             fork_boundary.add_parser(q)
         else:
+            q.add_argument("--backend", choices=("cli", "app"), help="Antigravity backend for a new agy session")
             q.add_argument("--provider")
             q.add_argument("--harness", help="Target Layer 1 harness (codex [default], claude, pi, agy, dsh, acp)")
             acp_v1.add_parser(q)
@@ -456,6 +457,7 @@ def parser():
         choices=("true", "false"),
         help="Allow ephemeral reverse tunnels to register in registered-nodes.json on this bridge host",
     )
+    cfg_set.add_argument("--agy-backend", choices=("cli", "app"), help="Default for new agy sessions")
     cfg_set.add_argument(
         "--driver-binary",
         action="append",
@@ -924,6 +926,8 @@ def _parse_driver_config_updates(args) -> dict[str, dict] | None:
         h = normalize_harness_name(h_raw)
         return h, val.strip()
 
+    if getattr(args, "agy_backend", None):
+        updates["agy"] = {"backend": args.agy_backend}
     for raw in getattr(args, "driver_binary", []) or []:
         h, val = _split_kv(raw, "--driver-binary")
         updates.setdefault(h, {})["binary"] = val
@@ -1192,6 +1196,8 @@ async def _run_local_driver_command(
             "request_id": request_id,
             "actor": actor,
         }
+        if canonical == "agy" and args.backend:
+            create_kwargs["backend"] = args.backend
         if canonical == "acp":
             create_kwargs["agent"] = getattr(args, "agent", None)
         res = await driver.create(**create_kwargs, **write_kwargs, **acp_kwargs)
@@ -1514,6 +1520,9 @@ async def _dispatch_remote_command(args, registry: NodeRegistry, spec, *, actor:
             "cursor": getattr(args, "cursor", None),
             "turn": getattr(args, "turn", None),
         }
+        if command == "create" and args.backend:
+            drv_args["backend"] = args.backend
+            required.add("agyBackend")
         call_timeout = 60.0
         if command == "read" and args.last:
             drv_args["last"] = True
@@ -1953,7 +1962,7 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
             named = (args.unset_state_dir or args.unset_bus_dir or args.unset_bus or args.unset_node_id
                      or args.clear_driver is not None) if unset else (
                 any(x is not None for x in (args.config_state_dir, args.config_bus_dir, args.config_bus,
-                                            args.config_node_id)) or args.driver_binary
+                                            args.config_node_id)) or args.driver_binary or args.agy_backend
                 or args.driver_permission_mode or args.driver_log_retention_days)
             if named or any(x is not None and x is not False for x in (
                 args.socket_dir, args.doorbell_mode, args.default_provider_mode, args.allow_tunnel_registration
@@ -2243,6 +2252,8 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
         acp_v1.run(args, harness=_infer_effective_harness(args), message=body)
     if command == "create":
         eff_h_check = _infer_effective_harness(args)
+        if args.backend and eff_h_check != "agy":
+            raise UsageFailure("--backend requires --harness agy")
         if getattr(args, "agent", None) is not None and eff_h_check != "acp":
             raise UsageFailure("--agent is only supported with --harness acp")
         if getattr(args, "ephemeral", False):
@@ -2547,6 +2558,8 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
     description.pop("session", None)
     if description.get("harness") in (None, "codex"):
         description.pop("harness", None)
+    if description.get("backend") is None:
+        description.pop("backend", None)
     if description.get("permission_mode") is None:
         description.pop("permission_mode", None)
     if description.get("service_tier") is None:

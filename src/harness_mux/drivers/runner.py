@@ -878,6 +878,7 @@ def spawn_detached_turn(
     native_session_id: str | None = None,
     lock_native_session_id: str | None = None,
     prompt_flag: str | None = None,
+    expected_app_request: str | None = None,
     transport: str = "cli",
     acp_spec: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -930,6 +931,13 @@ def spawn_detached_turn(
                 prompt_path.unlink(missing_ok=True)
                 spec_path.unlink(missing_ok=True)
             raise ConfigUsageError(f"Unknown session '{session_id}' for harness '{harness}'")
+        if harness == "agy" and current.get("backend") == "app" and (
+            current.get("appRequest") != expected_app_request
+            or (current.get("turnCount") and not current.get("nativeSessionId"))
+        ):
+            prompt_path.unlink(missing_ok=True)
+            spec_path.unlink(missing_ok=True)
+            raise ConfigUsageError("App turn changed or unconfirmed. Check status before retrying")
         if current.get("ephemeral") is True and int(current.get("turnCount") or 0) >= 1:
             with suppress(OSError):
                 prompt_path.unlink(missing_ok=True)
@@ -1363,182 +1371,207 @@ def run_driver_worker(spec_path: Path) -> dict[str, Any]:
     try:
         argv = resolve_executable_argv(spec["binary"], cli_args)
         with store.lock_native_session(harness, native_root, native_sid, timeout=0.0):
-            if os.name == "nt":
-                # Ensure Python-based CLI drivers/scripts decode our binary UTF-8 LF stdin as UTF-8
-                # even on legacy ANSI codepage Windows hosts (e.g. cp1252).
-                env.setdefault("PYTHONUTF8", "1")
-                env.setdefault("PYTHONIOENCODING", "utf-8")
-            popen_kwargs: dict[str, Any] = {
-                "cwd": cwd,
-                "env": env,
-                "stdin": subprocess.PIPE if prompt_delivery == "stdin" else subprocess.DEVNULL,
-                "stdout": subprocess.PIPE,
-                "stderr": subprocess.PIPE,
-            }
-            if os.name == "nt":
-                popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            else:
-                popen_kwargs["start_new_session"] = True
+            if harness == "agy" and initial_sess.get("backend") == "app":
+                from ..agy_app import run_turn
 
-            child = subprocess.Popen(argv, **popen_kwargs)
-            child_created = _pid_create_time(child.pid)
-            if os.name == "posix":
-                with suppress(OSError):
-                    child_pgid = os.getpgid(child.pid)
-            else:
-                job.assign(child.pid)
+                def accepted(cid):
+                    _record_native_id(cid, from_fallback=False)
+                    _update_session_if_turn_owned(store, harness, session_id, turn_id,
+                                                  {"appRequest": request_id})
+                    store.append_event(harness, session_id, {
+                        "kind": "system_event", "severity": "info", "turnId": turn_id,
+                        "summary": "App accepted the turn",
+                    })
 
-            owned_after_spawn = _update_session_if_turn_owned(
-                store,
-                harness,
-                session_id,
-                turn_id,
-                {
-                    "childPid": child.pid,
-                    "childPidCreated": child_created,
-                    "childPgid": child_pgid,
-                },
-            )
-            if owned_after_spawn is None:
-                # Interrupted during the narrow Popen -> childPid handoff window: terminate child immediately.
-                _terminate_pid_tree(child.pid, child_created, pgid=child_pgid)
-                final_status = "interrupted"
-                final_error = "Turn interrupted during child startup handoff"
-                _finish_receipt("interrupted", final_error)
-                return {
-                    "ok": False,
-                    "harness": harness,
-                    "sessionId": session_id,
-                    "turnId": turn_id,
-                    "status": "interrupted",
-                    "exitCode": None,
+                result = run_turn(initial_sess, request_id, cli_args[0] if cli_args else None,
+                                  prompt_bytes.decode("utf-8"), accepted)
+                final_status = result["status"]
+                if final_status == "completed":
+                    final_result_text = result["reply"]
+                    exit_code = 0
+                else:
+                    final_error = result.get("error") or result.get("terminationReason") or "App turn unconfirmed"
+                    if final_status != "delivery_unknown":
+                        final_status = "failed"
+                _update_session_if_turn_owned(store, harness, session_id, turn_id,
+                                              {"observedModel": result.get("observedModel")})
+            else:
+                if os.name == "nt":
+                    # Ensure Python-based CLI drivers/scripts decode our binary UTF-8 LF stdin as UTF-8
+                    # even on legacy ANSI codepage Windows hosts (e.g. cp1252).
+                    env.setdefault("PYTHONUTF8", "1")
+                    env.setdefault("PYTHONIOENCODING", "utf-8")
+                popen_kwargs: dict[str, Any] = {
+                    "cwd": cwd,
+                    "env": env,
+                    "stdin": subprocess.PIPE if prompt_delivery == "stdin" else subprocess.DEVNULL,
+                    "stdout": subprocess.PIPE,
+                    "stderr": subprocess.PIPE,
                 }
-            _try_update_receipt(
-                store,
-                request_id,
-                state="running",
-                session_id=session_id,
-                result={
-                    "harness": harness,
-                    "sessionId": session_id,
-                    "turnId": turn_id,
-                    "runnerPid": my_pid,
-                    "childPid": child.pid,
-                    "accepted": True,
-                    "status": "running",
-                },
-                reservation_id=reservation_id,
-            )
+                if os.name == "nt":
+                    popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                else:
+                    popen_kwargs["start_new_session"] = True
 
-            # Write binary UTF-8 LF prompt to stdin concurrently so large inputs can never deadlock stdout/stderr.
-            stdin_thread: threading.Thread | None = None
-            if prompt_delivery == "stdin" and child.stdin is not None:
-                def _feed_stdin() -> None:
-                    assert child is not None and child.stdin is not None
+                child = subprocess.Popen(argv, **popen_kwargs)
+                child_created = _pid_create_time(child.pid)
+                if os.name == "posix":
+                    with suppress(OSError):
+                        child_pgid = os.getpgid(child.pid)
+                else:
+                    job.assign(child.pid)
+
+                owned_after_spawn = _update_session_if_turn_owned(
+                    store,
+                    harness,
+                    session_id,
+                    turn_id,
+                    {
+                        "childPid": child.pid,
+                        "childPidCreated": child_created,
+                        "childPgid": child_pgid,
+                    },
+                )
+                if owned_after_spawn is None:
+                    # Interrupted during the narrow Popen -> childPid handoff window: terminate child immediately.
+                    _terminate_pid_tree(child.pid, child_created, pgid=child_pgid)
+                    final_status = "interrupted"
+                    final_error = "Turn interrupted during child startup handoff"
+                    _finish_receipt("interrupted", final_error)
+                    return {
+                        "ok": False,
+                        "harness": harness,
+                        "sessionId": session_id,
+                        "turnId": turn_id,
+                        "status": "interrupted",
+                        "exitCode": None,
+                    }
+                _try_update_receipt(
+                    store,
+                    request_id,
+                    state="running",
+                    session_id=session_id,
+                    result={
+                        "harness": harness,
+                        "sessionId": session_id,
+                        "turnId": turn_id,
+                        "runnerPid": my_pid,
+                        "childPid": child.pid,
+                        "accepted": True,
+                        "status": "running",
+                    },
+                    reservation_id=reservation_id,
+                )
+
+                # Write binary UTF-8 LF prompt to stdin concurrently so large inputs can never deadlock stdout/stderr.
+                stdin_thread: threading.Thread | None = None
+                if prompt_delivery == "stdin" and child.stdin is not None:
+                    def _feed_stdin() -> None:
+                        assert child is not None and child.stdin is not None
+                        try:
+                            if prompt_bytes:
+                                child.stdin.write(prompt_bytes)
+                                child.stdin.flush()
+                        except (BrokenPipeError, OSError):
+                            pass
+                        finally:
+                            with suppress(OSError):
+                                child.stdin.close()
+
+                    stdin_thread = threading.Thread(target=_feed_stdin, name="hmux-drv-stdin", daemon=True)
+                    stdin_thread.start()
+
+                # Drain stderr concurrently to isolated stderr.log so pipes never deadlock.
+                def _drain_stderr() -> None:
+                    assert child is not None and child.stderr is not None
                     try:
-                        if prompt_bytes:
-                            child.stdin.write(prompt_bytes)
-                            child.stdin.flush()
-                    except (BrokenPipeError, OSError):
+                        while True:
+                            chunk = child.stderr.read(4096)
+                            if not chunk:
+                                break
+                            store.append_stderr(harness, session_id, chunk)
+                    except OSError:
                         pass
-                    finally:
-                        with suppress(OSError):
-                            child.stdin.close()
 
-                stdin_thread = threading.Thread(target=_feed_stdin, name="hmux-drv-stdin", daemon=True)
-                stdin_thread.start()
+                stderr_thread = threading.Thread(target=_drain_stderr, name="hmux-drv-stderr", daemon=True)
+                stderr_thread.start()
 
-            # Drain stderr concurrently to isolated stderr.log so pipes never deadlock.
-            def _drain_stderr() -> None:
-                assert child is not None and child.stderr is not None
-                try:
-                    while True:
-                        chunk = child.stderr.read(4096)
-                        if not chunk:
-                            break
-                        store.append_stderr(harness, session_id, chunk)
-                except OSError:
-                    pass
-
-            stderr_thread = threading.Thread(target=_drain_stderr, name="hmux-drv-stderr", daemon=True)
-            stderr_thread.start()
-
-            assert child.stdout is not None
-            while True:
-                raw_bytes = _readline_bounded(child.stdout, MAX_STDOUT_LINE_BYTES)
-                if not raw_bytes:
-                    break
-                line = raw_bytes.decode("utf-8", errors="replace").rstrip("\r\n")
-                if not line.strip():
-                    continue
-                parsed = _parse_frame_for_harness(harness, line)
-                if not parsed:
-                    fb_id, fb_text, is_json = _extract_generic_json_fallback(line)
-                    if fb_id:
-                        _record_native_id(fb_id, from_fallback=True)
-                    if fb_text:
-                        fallback_json_bytes = _append_bounded(
-                            fallback_json_texts, fb_text, fallback_json_bytes, MAX_COLLECTED_TEXT_BYTES
+                assert child.stdout is not None
+                while True:
+                    raw_bytes = _readline_bounded(child.stdout, MAX_STDOUT_LINE_BYTES)
+                    if not raw_bytes:
+                        break
+                    line = raw_bytes.decode("utf-8", errors="replace").rstrip("\r\n")
+                    if not line.strip():
+                        continue
+                    parsed = _parse_frame_for_harness(harness, line)
+                    if not parsed:
+                        fb_id, fb_text, is_json = _extract_generic_json_fallback(line)
+                        if fb_id:
+                            _record_native_id(fb_id, from_fallback=True)
+                        if fb_text:
+                            fallback_json_bytes = _append_bounded(
+                                fallback_json_texts, fb_text, fallback_json_bytes, MAX_COLLECTED_TEXT_BYTES
+                            )
+                        elif not is_json and raw_plain_bytes < MAX_RAW_PLAIN_BYTES:
+                            remaining = MAX_RAW_PLAIN_BYTES - raw_plain_bytes
+                            clipped = line[:remaining]
+                            raw_plain_lines.append(clipped)
+                            raw_plain_bytes += len(clipped.encode("utf-8", errors="ignore"))
+                        continue
+                    if parsed.get("nativeSessionId"):
+                        _record_native_id(str(parsed["nativeSessionId"]), from_fallback=False)
+                    kind = parsed.get("kind")
+                    text = parsed.get("text")
+                    if kind in {"assistant_delta", "assistant_message", "tool_event", "system_event"}:
+                        if text and kind in {"assistant_delta", "assistant_message"}:
+                            last_text_bytes = _append_bounded(
+                                last_text_chunks, str(text), last_text_bytes, MAX_COLLECTED_TEXT_BYTES
+                            )
+                        store.append_event(
+                            harness,
+                            session_id,
+                            {
+                                "kind": kind,
+                                "severity": parsed.get("severity", "info"),
+                                "turnId": turn_id,
+                                "text": str(text)[:MAX_STDOUT_LINE_BYTES] if text is not None else None,
+                                "summary": parsed.get("summary") or (str(text)[:200] if text else kind),
+                                **({"payload": parsed["payload"]} if "payload" in parsed else {}),
+                            },
                         )
-                    elif not is_json and raw_plain_bytes < MAX_RAW_PLAIN_BYTES:
-                        remaining = MAX_RAW_PLAIN_BYTES - raw_plain_bytes
-                        clipped = line[:remaining]
-                        raw_plain_lines.append(clipped)
-                        raw_plain_bytes += len(clipped.encode("utf-8", errors="ignore"))
-                    continue
-                if parsed.get("nativeSessionId"):
-                    _record_native_id(str(parsed["nativeSessionId"]), from_fallback=False)
-                kind = parsed.get("kind")
-                text = parsed.get("text")
-                if kind in {"assistant_delta", "assistant_message", "tool_event", "system_event"}:
-                    if text and kind in {"assistant_delta", "assistant_message"}:
-                        last_text_bytes = _append_bounded(
-                            last_text_chunks, str(text), last_text_bytes, MAX_COLLECTED_TEXT_BYTES
-                        )
-                    store.append_event(
-                        harness,
-                        session_id,
-                        {
-                            "kind": kind,
-                            "severity": parsed.get("severity", "info"),
-                            "turnId": turn_id,
-                            "text": str(text)[:MAX_STDOUT_LINE_BYTES] if text is not None else None,
-                            "summary": parsed.get("summary") or (str(text)[:200] if text else kind),
-                            **({"payload": parsed["payload"]} if "payload" in parsed else {}),
-                        },
-                    )
-                elif kind in {"turn_completed", "turn_failed", "permission_denied", "waitingForInput"}:
-                    saw_terminal_frame = True
-                    if text:
-                        final_result_text = str(text)[-MAX_COLLECTED_TEXT_BYTES:]
-                    if kind == "turn_completed":
+                    elif kind in {"turn_completed", "turn_failed", "permission_denied", "waitingForInput"}:
+                        saw_terminal_frame = True
+                        if text:
+                            final_result_text = str(text)[-MAX_COLLECTED_TEXT_BYTES:]
+                        if kind == "turn_completed":
+                            final_status = "completed"
+                        elif kind == "permission_denied":
+                            final_status = "permission_denied"
+                            final_error = parsed.get("error") or parsed.get("summary")
+                        elif kind == "waitingForInput":
+                            final_status = "waitingForInput"
+                            final_error = parsed.get("error") or parsed.get("summary")
+                        else:
+                            final_status = "failed"
+                            final_error = parsed.get("error") or parsed.get("summary")
+
+                exit_code = child.wait()
+                if stdin_thread is not None:
+                    stdin_thread.join(timeout=2.0)
+                stderr_thread.join(timeout=2.0)
+
+                if not saw_terminal_frame:
+                    if exit_code == 0:
                         final_status = "completed"
-                    elif kind == "permission_denied":
-                        final_status = "permission_denied"
-                        final_error = parsed.get("error") or parsed.get("summary")
-                    elif kind == "waitingForInput":
-                        final_status = "waitingForInput"
-                        final_error = parsed.get("error") or parsed.get("summary")
+                    elif exit_code in (-signal.SIGTERM, -signal.SIGKILL, 130, 143):
+                        final_status = "interrupted"
                     else:
                         final_status = "failed"
-                        final_error = parsed.get("error") or parsed.get("summary")
-
-            exit_code = child.wait()
-            if stdin_thread is not None:
-                stdin_thread.join(timeout=2.0)
-            stderr_thread.join(timeout=2.0)
-
-            if not saw_terminal_frame:
-                if exit_code == 0:
-                    final_status = "completed"
-                elif exit_code in (-signal.SIGTERM, -signal.SIGKILL, 130, 143):
-                    final_status = "interrupted"
-                else:
+                        final_error = f"{harness} exited with code {exit_code}"
+                elif final_status == "completed" and exit_code != 0:
                     final_status = "failed"
-                    final_error = f"{harness} exited with code {exit_code}"
-            elif final_status == "completed" and exit_code != 0:
-                final_status = "failed"
-                final_error = f"{harness} exited with non-zero code {exit_code}"
+                    final_error = f"{harness} exited with non-zero code {exit_code}"
 
     except TimeoutError:
         final_status = "failed"
@@ -1588,6 +1621,7 @@ def run_driver_worker(spec_path: Path) -> dict[str, Any]:
                 )
                 ev_kind = {
                     "completed": "turn_completed",
+                    "delivery_unknown": "delivery_unknown",
                     "failed": "turn_failed",
                     "permission_denied": "permission_denied",
                     "waitingForInput": "waiting_for_input",
@@ -1612,7 +1646,7 @@ def run_driver_worker(spec_path: Path) -> dict[str, Any]:
             # the two can never leave a terminal session with an orphaned `running` receipt. If receipt
             # persistence fails (e.g. PermissionError), still publish the terminal session state and
             # record a deferred receipt entry separate from active turn ownership.
-            receipt_state = "interrupted" if final_status == "interrupted" else "finished"
+            receipt_state = _receipt_state_for_status(final_status)
             receipt_ok = _finish_receipt(receipt_state, final_error)
             done_patch: dict[str, Any] = {
                 "status": final_status,

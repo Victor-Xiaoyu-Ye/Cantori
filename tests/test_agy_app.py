@@ -223,3 +223,110 @@ def test_hook_ignores_unowned_session(home, monkeypatch, capsys):
     assert cli.main(["agy-app", "observe-stop"]) == 0
     assert json.loads(capsys.readouterr().out) == {"decision": "allow"}
     assert not list(home.iterdir())
+
+
+def configure_app():
+    settings = Path.home() / ".gemini/config/config.json"
+    app.atomic_json(settings, {"sidecars": {"hmux": {"enabled": True, "projectId": "example"}}})
+
+
+def test_unsupported_and_offline_app(home, monkeypatch, capsys):
+    from harness_mux import config
+    configure_app()
+    assert not app.doctor()["available"]
+    for harness, backend in (("pi", "app"), ("agy", "other")):
+        with pytest.raises(ValueError):
+            config.validate_drivers_config({harness: {"backend": backend}})
+    monkeypatch.setattr(app.shutil, "which", lambda *a: pytest.fail("unexpected CLI fallback"))
+    for opts in ([], ["--ephemeral"], ["--cwd", "test"], ["--permission-mode", "auto"], ["--effort", "high"]):
+        assert cli.main(["--state-dir", str(home / "state"), "create", "--harness", "agy",
+                         "--backend", "app", "--message", "test", *opts]) == 2
+        assert "error" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX executable fixture")
+def test_unified_native_driver(home, capsys, monkeypatch):
+    from harness_mux import rpc
+
+    configure_app()
+    cid = str(uuid.uuid4())
+    fake = home / "agentapi"
+    fake.write_text(f"""#!/usr/bin/env python3
+import json, sys
+with open('calls', 'a') as f:
+    print(sys.argv[1], file=f)
+print(json.dumps({{"response": {{"conversationId": "{cid}", "projectId": "example"}}}}))
+""")
+    fake.chmod(0o700)
+    env = dict(os.environ, ANTIGRAVITY_EXECUTABLE_DATA_DIR=str(home), ANTIGRAVITY_PROJECT_ID="example",
+               PATH=str(home) + os.pathsep + os.environ["PATH"],
+               PYTHONPATH=str(Path(app.__file__).resolve().parents[1]))
+    proc = subprocess.Popen([sys.executable, "-m", "harness_mux.cli", "agy-app", "serve"], cwd=home, env=env)
+    common = ["--state-dir", str(home / "state"), "--config-file", str(home / "config.json")]
+
+    def call(*args, code=0):
+        assert cli.main([*common, *args]) == code
+        out = capsys.readouterr()
+        return json.loads(out.err if code else out.out)
+
+    def eventually(check):
+        import time
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            if check():
+                return
+            time.sleep(0.1)
+        pytest.fail("No native dispatch")
+
+    try:
+        eventually(lambda: app.doctor()["available"])
+        assert rpc.ping_capabilities()["agyBackend"]
+        call("config", "set", "--agy-backend", "app")
+        create = ["create", "--harness", "agy", "--message", "Hello", "--request-id", "one"]
+        first = call(*create)
+        sid = "agy:" + first["sessionId"]
+        assert first["backend"] == "app"
+        eventually(lambda: (home / (cid + ".json")).exists())
+        call("interrupt", "--session", sid, code=2)
+        app._stop(home, append(cid, "Hello", "one"))
+        eventually(lambda: call("status", "--session", sid)["status"] == "completed")
+        assert call(*create)["sessionId"] == first["sessionId"]
+        assert call("list", "--harness", "agy")["sessions"][0]["backend"] == "app"
+        call("config", "set", "--agy-backend", "cli")
+        second = call("send", "--session", sid, "--message", "again", "--request-id", "two")
+        assert second["backend"] == "app"
+        eventually(lambda: app._session(home, cid, "example")["requestId"] == "two")
+        app._stop(home, append(cid, "again", "two"))
+        eventually(lambda: call("status", "--session", sid)["status"] == "completed")
+        latest = call("read", "--session", sid)
+        assert latest["session"]["nativeSessionId"] == cid
+        assert latest["session"]["observedModel"] == "flash"
+        assert "appProject" not in latest["session"] and "appRequest" not in latest["session"]
+        assert latest["events"][-1]["text"] == "two"
+        assert call("agy-app", "recover", "--request-id", "two")["reply"] == "two"
+        assert call("agy-app", "recover", "--request-id", "one")["status"] == "superseded"
+        assert (home / "calls").read_text().splitlines() == [
+            "new-conversation", "get-conversation-metadata", "send-message"]
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+
+
+def test_setup_preview_apply_and_conflict(home):
+    settings = Path.home() / ".gemini/config"
+    hooks = settings / "hooks.json"
+    manifest = settings / "sidecars/hmux/sidecar.json"
+    app.atomic_json(hooks, {"other": {"enabled": False}})
+    original = hooks.read_bytes()
+    assert not app.setup(False)["applied"]
+    assert not manifest.exists() and hooks.read_bytes() == original
+    result = app.setup(True)
+    assert result["applied"] and (Path(result["backup"]) / "0").read_bytes() == original
+    assert app.read_json(hooks)["other"] == {"enabled": False}
+    assert not (settings / "config.json").exists()
+    assert app.read_json(manifest)["args"][-2:] == ["agy-app", "serve"]
+    assert app.doctor()["globalObserverConfigured"]
+    assert app.setup(True)["changes"] == []
+    app.atomic_json(manifest, {"command": "other"})
+    with pytest.raises(ValueError, match="already in use"):
+        app.setup(True)

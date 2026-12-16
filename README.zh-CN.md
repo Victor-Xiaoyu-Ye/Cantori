@@ -9,7 +9,7 @@
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/version-1.0.0-blue?style=flat-square" alt="Version 1.0.0" />
+  <img src="https://img.shields.io/badge/version-1.1.0-blue?style=flat-square" alt="Version 1.1.0" />
   <img src="https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square" alt="Python 3.11+" />
   <img src="https://img.shields.io/badge/harnesses-Codex%20%7C%20Claude%20%7C%20Gemini%20%7C%20DSH%20%7C%20Pi%20%7C%20ACP-0f766e?style=flat-square" alt="Codex, Claude, Gemini, DSH, Pi, ACP" />
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-1f2937?style=flat-square" alt="Linux, macOS, Windows" />
@@ -32,11 +32,11 @@
 
 ---
 
-## v1.0.0 新功能
+## v1.1.0 新功能
 
-- [按标签和来源整理会话](docs/zh-CN/session-organization.md)。六种 Harness 均支持 `rename`。在 `ui` 中按 `r` 切换来源、`t` 编辑标签。
-- Codex 可将新外部任务自动归入 `Agent Tasks`。先用 `hmux cleanup` 预览，归档后可用 `unarchive --manifest` 撤销。
-- `--external` 默认原样发送正文，显式身份单独记录。需要可见署名时加 `--message-prefix minimal`。
+- 通过同一套会话命令选择 [Antigravity App 或 CLI](docs/zh-CN/harnesses/gemini.md#agy-app)。用 `hmux create --harness agy --backend app --message "你好"` 创建 App 会话。
+- `hmux agy-app doctor` 检查配置。启用后可用 `hmux config set --agy-backend app`，已有会话保持原后端。
+- 对话使用 `send`，在线通知使用 `wait --inbox`，离线交接使用 `mail`。详见[消息说明](docs/zh-CN/messaging.md)。
 
 ## 核心能力
 
@@ -59,7 +59,7 @@
 | --- | --- | --- | --- | --- |
 | **Codex** | 原生 `app-server` 单一事实源 + 多 Provider 隔离 | 完整支持（`agent-mailbox`） | `0.162.0` – `0.174.0`（三平台历史验证）<br>`0.177.3`（Linux 本机协议核对与隔离测试） | [docs/zh-CN/harnesses/codex.md](docs/zh-CN/harnesses/codex.md) |
 | **Claude Code** | 原生后台 CLI（`stream-json`、`fork`、`--permission-mode`） | 完整支持（`agent-mailbox`） | `2.1.337` – `2.1.339`（Win/Linux/macOS） | [docs/zh-CN/harnesses/claude.md](docs/zh-CN/harnesses/claude.md) |
-| **Gemini / AGY** | 原生后台 CLI（`agy` `stream-json`、`--effort`、`--permission-mode`） | 完整支持（`agent-mailbox`） | `agy 1.5.26`（Win/Linux/macOS） | [docs/zh-CN/harnesses/gemini.md](docs/zh-CN/harnesses/gemini.md) |
+| **Gemini / AGY** | App Sidecar 或后台 CLI（`agy` `stream-json`、`--effort`、`--permission-mode`） | 完整支持（`agent-mailbox`） | `agy 1.5.26`（Win/Linux/macOS） | [docs/zh-CN/harnesses/gemini.md](docs/zh-CN/harnesses/gemini.md) |
 | **DSH** | 原生后台 CLI（`--profile headless --json`、`--permission-mode`） | 完整支持（`agent-mailbox`） | `0.2.2-rc.5`（Win/Linux/macOS） | [docs/zh-CN/harnesses/dsh.md](docs/zh-CN/harnesses/dsh.md) |
 | **Pi** | 原生后台 CLI（`--mode json`、`--provider`、`--effort`、`fork`） | 完整支持（`agent-mailbox`） | `0.73.0`、`1.8.0`（Win/Linux/macOS） | [docs/zh-CN/harnesses/pi.md](docs/zh-CN/harnesses/pi.md) |
 | **ACP（通用协议）** | 纯标准库 ACP JSON-RPC 2.0 over stdio（`--harness acp --agent <profile>`） | 完整支持（`hmux` CLI） | 内置 `cursor`、`opencode`、`copilot`、`gemini-cli`、`qwen`、`droid` + 自定义 `config.json` | [docs/zh-CN/drivers.md](docs/zh-CN/drivers.md) |
@@ -133,7 +133,7 @@ hmux read --thread <WORK_THREAD> --last --format quiet
 
 ### 方式一：GitHub Release 便携包（推荐，含全部 Skill，安装时拉取依赖）
 
-从 [GitHub Releases](https://github.com/xukp20/harness-mux/releases) 下载 `harness-mux-v1.0.0-bundle.tar.gz`（或 `.zip`），解压后执行：
+从 [GitHub Releases](https://github.com/xukp20/harness-mux/releases) 下载 `harness-mux-v1.1.0-bundle.tar.gz`（或 `.zip`），解压后执行：
 
 ```bash
 python scripts/install.py --target all --external-home ~/.gemini/config
@@ -142,7 +142,7 @@ python scripts/install.py --target all --external-home ~/.gemini/config
 ### 方式二：仅安装 CLI Wheel
 
 ```bash
-python -m pip install harness_mux-1.0.0-py3-none-any.whl
+python -m pip install harness_mux-1.1.0-py3-none-any.whl
 hmux doctor
 ```
 

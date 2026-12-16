@@ -1,12 +1,15 @@
-"""AgyDriver: Layer 1 detached-CLI driver for Antigravity (`agy --output-format stream-json ... -p <prompt>`)."""
+"""Antigravity session driver with persistent CLI or App routing."""
 from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
-from .base import DriverCapabilities
+from .. import agy_app
+from ..config import ConfigUsageError
+from .base import DriverCapabilities, UnsupportedCapabilityError
 from .detached import DetachedCliDriver
 
 _AGY_PERMISSION_MODE_MAP = {
@@ -50,6 +53,57 @@ class AgyDriver(DetachedCliDriver):
         supports_native_agents=False,
     )
 
+    def probe(self, *, include_version=False):
+        info = super().probe(include_version=include_version)
+        info["defaultBackend"] = self.driver_config.get("backend", "cli")
+        info["backends"] = {"cli": {"installed": info["installed"]},
+                            "app": {**agy_app.doctor(), "capabilities": _App.capabilities.to_dict()}}
+        if info["defaultBackend"] == "app":
+            info.update(installed=info["backends"]["app"]["available"], capabilities=_App.capabilities.to_dict(),
+                        binary=None, version=None, installHint="Run hmux agy-app doctor", searchedPaths=[])
+        return info
+
+    async def create(self, *, backend=None, **kwargs):
+        backend = backend or self.driver_config.get("backend", "cli")
+        if backend == "app":
+            if not (kwargs.get("message") or "").strip():
+                raise ConfigUsageError("App creation requires a message")
+            if kwargs.get("ephemeral") or kwargs.get("cwd"):
+                raise ConfigUsageError("App uses a persistent project. Omit --ephemeral and --cwd")
+            result = await _App(self.store, agy_app.project_id()).create(**kwargs)
+        elif backend == "cli":
+            result = await super().create(**kwargs)
+        else:
+            raise ConfigUsageError("Unsupported agy backend")
+        return {**result, "backend": backend}
+
+    def _bound(self, session_id):
+        record = self.store.read_session("agy", session_id) or {}
+        backend = record.get("backend", "cli")
+        if backend == "cli":
+            return None
+        if backend != "app" or not record.get("appProject"):
+            raise ConfigUsageError("Invalid agy session binding")
+        return _App(self.store, record["appProject"])
+
+    async def send(self, session_id, message, **kwargs):
+        app = self._bound(session_id)
+        if app:
+            if not message.strip():
+                raise ConfigUsageError("App follow-up requires a message")
+            result = await app.send(session_id, message, **kwargs)
+        else:
+            record = self.store.read_session(self.name, session_id) or {}
+            if record.get("turnCount") and not record.get("nativeSessionId"):
+                raise ConfigUsageError("Missing native agy CLI ID. Check the previous turn before creating a new session")
+            result = await super().send(session_id, message, **kwargs)
+        return {**result, "backend": "app" if app else "cli"}
+
+    async def interrupt(self, session_id, *, turn_id=None):
+        if self._bound(session_id):
+            raise UnsupportedCapabilityError("agy", "interrupt", "Stop the native turn in the App")
+        return await super().interrupt(session_id, turn_id=turn_id)
+
     def candidate_binary_paths(self) -> list[Path]:
         home = Path.home()
         if os.name == "nt":
@@ -66,7 +120,7 @@ class AgyDriver(DetachedCliDriver):
         ]
 
     def native_storage_root(self) -> str | None:
-        return str((Path.home() / ".gemini" / "antigravity").resolve())
+        return str((Path.home() / ".gemini" / "antigravity-cli").resolve())
 
     def build_cli_args(
         self,
@@ -226,3 +280,27 @@ class AgyDriver(DetachedCliDriver):
             }
 
         return None
+
+class _App(DetachedCliDriver):
+    """Use the same overlay, receipt and turn runner as CLI, with App-bound execution."""
+
+    name = "agy"
+    capabilities = DriverCapabilities(harness="agy", transport="app-sidecar", supports_interrupt=False)
+
+    def __init__(self, store, project):
+        super().__init__(store)
+        self.project = project
+
+    def session_fields(self):
+        return {"backend": "app", "appProject": self.project}
+
+    def require_binary(self):
+        if agy_app.project_id() != self.project or not agy_app.doctor()["sidecarRunning"]:
+            raise ConfigUsageError("Bound App project unavailable. Run hmux agy-app doctor")
+        return sys.executable
+
+    def native_storage_root(self):
+        return str(agy_app._data())
+
+    def build_cli_args(self, *, session, is_first_turn, model=None, **_):
+        return [model] if model else []

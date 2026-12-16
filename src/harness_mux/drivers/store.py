@@ -351,7 +351,9 @@ class SessionOverlayStore:
     def public_session(record: dict[str, Any]) -> dict[str, Any]:
         """Project only public organization fields and safe adapter arguments."""
         public = dict(record)
-        for field in ("organization", "rawTitle", "clientIds", "lastSentAt", "acpEnv",
+        if public.get("harness") == "agy":
+            public.setdefault("backend", "cli")
+        for field in ("appProject", "appRequest", "organization", "rawTitle", "clientIds", "lastSentAt", "acpEnv",
                       "acpArgs", "acpCredentials", "acpToken", "acpApiKey", "acpAuth"):
             public.pop(field, None)
         public.update(_public_organization(_organization(record)))

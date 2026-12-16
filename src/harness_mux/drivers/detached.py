@@ -190,6 +190,9 @@ class DetachedCliDriver:
     def native_storage_root(self) -> str | None:
         return None
 
+    def session_fields(self) -> dict:
+        return {}
+
     def initial_native_session_id(self, session_id: str) -> str | None:
         return None
 
@@ -300,6 +303,7 @@ class DetachedCliDriver:
             reservation_id=res_id,
             fingerprint_payload={
                 **intent,
+                **self.session_fields(),
                 "cwd": cwd,
                 "provider": provider,
                 "model": model,
@@ -317,7 +321,7 @@ class DetachedCliDriver:
         native_id = self.initial_native_session_id(session_id)
         session = self.store.create_session(
             self.name,
-            extra={"organization": organization},
+            extra={"organization": organization, **self.session_fields()},
             session_id=session_id,
             native_session_id=native_id,
             native_storage_root=self.native_storage_root(),
@@ -490,6 +494,7 @@ class DetachedCliDriver:
                 env_overrides=self.build_env_overrides(session=session),
                 request_id=req_id,
                 reservation_id=res_id,
+                expected_app_request=session.get("appRequest"),
                 native_storage_root=session.get("nativeStorageRoot"),
                 native_session_id=session.get("nativeSessionId"),
             )

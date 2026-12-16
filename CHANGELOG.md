@@ -4,6 +4,13 @@
 
 Release history for [Harness Mux](https://github.com/xukp20/harness-mux), formerly `codex-provider-runtime`.
 
+## [1.1.0] - 2026-12-16
+
+- Antigravity App joins the `agy` harness through the official sidecar. Use create, send, list, status, read, wait and watch with either backend. Existing CLI sessions stay on CLI.
+- Choose a backend at creation or configure the default for new sessions. Explicit remote selection requires a capable peer. App turns retain their project and check input history, completion signals and observed model.
+- Added setup diagnostics, receipt recovery and concurrent send guards. Native App interrupt, fork and per-turn permission changes are unavailable. See [setup and limitations](docs/harnesses/gemini.md#agy-app).
+- Updated inbox and mail guidance and included the post-1.0 Codex compatibility fixes.
+
 ## [1.0.0] - 2026-12-12
 
 **Direct pip upgrades from 0.8–0.10.2 wheels bypass the installer guard. Upgrade to 0.10.3 first.**

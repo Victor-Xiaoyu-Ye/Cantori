@@ -14,6 +14,8 @@ Invoke `hmux` from the wheel environment. For tool-sources, resolve skill links 
 
 ## Guardrails
 
+- AGY App and CLI both require an armed listener for live inbox delivery. Idle events remain queued. To start a turn use one authorized `hmux send --session agy:ID` instead of sending duplicate notifications.
+
 - Identify symmetrically with `--as NAME` (or `HMUX_AGENT`) and isolate projects with `--scope PROJECT` (or `HMUX_SCOPE`).
 - Never inject messages into Claude, Gemini/AGY, Pi, or DSH internal servers; never poll in a shell loop (arm `wait --inbox` instead).
 - Keep `mail` bodies ≤ 64 KiB (`--ref` for large workspace files); ack mail only after processing; pass `--request-id` for idempotent sends/pushes.

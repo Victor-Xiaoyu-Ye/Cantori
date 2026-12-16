@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -12,17 +13,22 @@ import time
 import uuid
 
 from .config import ConfigUsageError
-from .state import FileLock, atomic_json, key, read_json
+from .state import FileLock, atomic_json, build_hmux_subprocess_argv, key, read_json
 
 
 def add_parser(commands):
-    app = commands.add_parser("agy-app", help="Experimental local Antigravity App sidecar")
+    app = commands.add_parser("agy-app", help="Local Antigravity App sidecar and diagnostics")
     actions = app.add_subparsers(dest="app_action", required=True)
+    actions.add_parser("doctor", help="Check local App project binding and sidecar lock")
+    setup = actions.add_parser("setup", help="Preview App registration. Enable the sidecar in the App")
+    setup.add_argument("--apply", action="store_true", help="Back up and register the sidecar and Stop observer")
+    recover = actions.add_parser("recover", help="Read a native request receipt without resending")
+    recover.add_argument("--request-id", required=True)
     for name in ("serve", "observe-stop", "create", "send", "status", "read", "wait"):
         p = actions.add_parser(name)
         if name in ("serve", "observe-stop"):
             continue
-        p.add_argument("--project", required=True, help="Expected App project ID")
+        p.add_argument("--project", help="Expected App project ID (defaults to the configured project)")
         if name != "create":
             p.add_argument("--conversation", required=True, type=uuid.UUID)
         if name in ("create", "send"):
@@ -65,7 +71,7 @@ def _api(*argv):
                 "get-conversation-metadata": "conversationMetadata"}[argv[0]]
     if isinstance(body, dict) and not body.get("error"):
         body = body.get(envelope, body)
-    if not isinstance(body, dict) or body.get("error"):
+    if not isinstance(body, dict) or body.get("error") or body.get("success") is False:
         raise ValueError("Unexpected agentapi response")
     return body
 
@@ -107,7 +113,7 @@ def _observe(root, cid, record):
                     reply = model = None
                 elif step["type"] == "PLANNER_RESPONSE" and step.get("status") == "DONE":
                     reply, model = step.get("content"), step.get("model")
-    except (FileNotFoundError, json.JSONDecodeError, KeyError, TypeError, AttributeError):
+    except (FileNotFoundError, ValueError, KeyError, TypeError, AttributeError):
         return out
     if inputs != record["inputs"][:len(inputs)]:
         return {**out, "status": "failed", "error": "App input history diverged"}
@@ -116,7 +122,8 @@ def _observe(root, cid, record):
     if isinstance(reply, str) and reply:
         out.update(reply=reply, observedModel=model)
     stop = read_json(root / (cid + ".stop"))
-    if stop and stop["requestId"] == record["requestId"] and stop["size"] == _transcript(cid).stat().st_size:
+    if (stop and stop.get("requestId") == record["requestId"]
+            and stop.get("size") == _transcript(cid).stat().st_size):
         out["terminationReason"] = stop["reason"]
         if stop["reason"] != "NO_TOOL_CALL":
             out["status"] = "failed"
@@ -202,7 +209,7 @@ def _dispatch(root, project, req):
             cid = str(uuid.UUID(str(_native_id(response))))
             if (root / (cid + ".json")).exists():
                 return unknown
-        elif _native_id(response) not in (None, cid):
+        elif _native_id(response) != cid:
             return unknown
     except (ValueError, OSError):
         return unknown
@@ -260,6 +267,10 @@ def _exchange(root, req):
 def run(args, message):
     root = _data()
     action = args.app_action
+    if action == "setup":
+        return setup(args.apply)
+    if action == "doctor":
+        return doctor()
     if action == "serve":
         return _serve(root)
     if action == "observe-stop":
@@ -268,6 +279,19 @@ def run(args, message):
         except (OSError, KeyError, ValueError, TypeError, AttributeError):
             pass  # Observation is optional and must never hold a conversation open.
         return {"decision": "allow"}
+    if action == "recover":
+        receipt = read_json(root / ("request-" + key(args.request_id) + ".json"), {})
+        ack = receipt.get("result", {})
+        if ack.get("requestId") != args.request_id:
+            raise ConfigUsageError("No matching App receipt. Inspect the App before retrying")
+        if ack.get("status") != "accepted":
+            return ack
+        cid = str(uuid.UUID(ack["conversationId"]))
+        record = _session(root, cid, ack["project"])
+        if record["requestId"] != args.request_id:
+            return {"status": "superseded", "conversationId": cid}
+        return _observe(root, cid, record)
+    args.project = args.project or project_id()
     cid = str(args.conversation) if action != "create" else None
     if action in ("read", "wait"):
         if getattr(args, "timeout", 0) < 0:
@@ -289,3 +313,128 @@ def run(args, message):
         if cid:
             req["after"] = args.after
     return _exchange(root, req)
+
+
+def setup(apply):
+    """Only own the hmux command and observer. The App owns enablement and project selection."""
+    from .harnesses.setup import BACKUP_DIR, _restore, _snapshot, _validate_path
+
+    home = (Path.home() / ".gemini/config").resolve()
+    manifest = home / "sidecars/hmux/sidecar.json"
+    hooks = home / "hooks.json"
+    for path in (manifest, hooks):
+        _validate_path(home, path)
+        if path.is_symlink():
+            raise ConfigUsageError(f"Refusing to replace a linked file: {path}")
+    sidecar = read_json(manifest, {})
+    handlers = read_json(hooks, {})
+    if not isinstance(sidecar, dict) or not isinstance(handlers, dict):
+        raise ConfigUsageError("Expected JSON objects for App sidecar and hooks")
+    if sidecar and (sidecar.get("args", [])[-2:] != ["agy-app", "serve"] or "builtin" in sidecar):
+        raise ConfigUsageError("The hmux sidecar name is already in use")
+    old = handlers.get("hmux-observe", {})
+    events = old.get("Stop", []) if isinstance(old, dict) else []
+    if old and (len(events) != 1 or "agy-app observe-stop" not in events[0].get("command", "")):
+        raise ConfigUsageError("The hmux-observe name is already in use")
+    argv = build_hmux_subprocess_argv(["agy-app", "serve"])
+    observer = [*argv[:-1], "observe-stop"]
+    command = subprocess.list2cmdline(observer) if os.name == "nt" else shlex.join(observer)
+    entry = events[0] if events else {"type": "command", "timeout": 5}
+    proposed = {
+        hooks: {**handlers, "hmux-observe": {**old, "Stop": [{**entry, "command": command}]}},
+        manifest: {"restart_policy": "on-failure", **sidecar, "command": argv[0], "args": argv[1:]},
+    }
+    original = {manifest: sidecar, hooks: handlers}
+    changes = [p for p in proposed if proposed[p] != original[p]]
+    result = {"changes": [str(p) for p in changes], "applied": False,
+              "next": "Enable hmux in the App and run hmux agy-app doctor"}
+    if not apply or not changes:
+        return result
+    with FileLock(_data() / "client.lock", timeout=0):
+        if any(read_json(p, {}) != original[p] for p in changes):
+            raise ConfigUsageError("App configuration changed during setup. Run setup again")
+        backup, record = _snapshot(home, home / BACKUP_DIR, "agy-app", changes)
+        try:
+            for path in changes:
+                atomic_json(path, proposed[path])
+        except OSError:
+            _restore(home, backup, record)
+            raise
+    return {**result, "applied": True, "backup": str(backup)}
+
+
+def project_id():
+    settings = read_json(Path.home() / ".gemini/config/config.json", {})
+    entry = settings.get("sidecars", {}).get("hmux", {})
+    project = entry.get("projectId")
+    if entry.get("enabled") is not True or not isinstance(project, str) or not project.strip():
+        raise ConfigUsageError("Enable the hmux App sidecar and bind a project. Run hmux agy-app doctor")
+    return project
+
+
+def doctor():
+    root = _data()
+    try:
+        project_id()
+        configured = True
+    except (ValueError, OSError, AttributeError):
+        configured = False
+    running = False
+    if (root / "serve.lock").is_file():
+        try:
+            with FileLock(root / "serve.lock", timeout=0, create=False):
+                pass
+        except TimeoutError:
+            running = True
+        except OSError:
+            pass
+    try:
+        observer = read_json(Path.home() / ".gemini/config/hooks.json", {}).get("hmux-observe", {})
+        observer_configured = observer.get("enabled", True) and any(
+            "agy-app observe-stop" in entry.get("command", "") for entry in observer.get("Stop", []))
+    except (ValueError, OSError, AttributeError, TypeError):
+        observer_configured = False
+    return {"configured": configured, "sidecarRunning": running, "globalObserverConfigured": observer_configured,
+            "available": configured and running, "dataDirectory": str(root)}
+
+
+def run_turn(session, request_id, model, message, accepted):
+    """One native turn under the usual detached runner's exclusive session lock."""
+    root = _data()
+    project = session["appProject"]
+    cid = session.get("nativeSessionId")
+    req = {"action": "send" if cid else "create", "conversationId": cid,
+           "project": project, "message": message, "model": model, "requestId": request_id,
+           "title": None if cid else session.get("title")}
+    if cid:
+        req["after"] = session["appRequest"]
+    ack = _exchange(root, req)
+    if ack.get("status") == "failed":
+        raise ValueError(ack.get("error") or "App refused delivery")
+    if ack.get("status") != "accepted":
+        return {"status": "delivery_unknown", "error": "Inspect hmux agy-app recover --request-id before retrying"}
+    native = str(uuid.UUID(ack["conversationId"]))
+    if ack.get("requestId") != request_id or ack.get("project") != project or cid and cid != native:
+        raise ValueError("App acknowledgement mismatch")
+    accepted(native)
+    record = _session(root, native, project)
+    if record["requestId"] != request_id:
+        raise ValueError("App conversation advanced during delivery")
+    deadline = time.monotonic() + 3600
+    previous = None
+    while True:
+        # Check file signatures while waiting. Never repeatedly rescan a long unchanged history.
+        signature = []
+        for path in (_transcript(native), root / (native + ".stop")):
+            try:
+                signature.append(path.stat().st_mtime_ns)
+            except FileNotFoundError:
+                signature.append(None)
+        if previous != signature:
+            result = _observe(root, native, record)
+            if result["status"] != "pending":
+                return result
+            previous = signature
+        if time.monotonic() >= deadline:
+            raise ValueError("App completion unconfirmed. Inspect the App and observer before sending again")
+        time.sleep(0.5)

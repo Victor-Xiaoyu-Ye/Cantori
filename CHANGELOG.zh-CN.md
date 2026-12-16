@@ -4,6 +4,13 @@
 
 [Harness Mux](https://github.com/xukp20/harness-mux)（原名 `codex-provider-runtime`）的版本变更记录。
 
+## [1.1.0] - 2026-12-16
+
+- Antigravity App 通过官方 Sidecar 接入 `agy`，统一创建、续聊、列表、状态、读回、等待和观察。现有 CLI 会话仍绑定 CLI。
+- 可在创建时选择后端，或设置新会话默认值。远端选择需目标节点支持。App 会话沿用原项目并核对输入历史、真实结束信号和模型。
+- 新增配置检查、请求回执恢复及并发保护。App 不提供原生中断、分叉和逐轮权限切换。见[启用与限制](docs/zh-CN/harnesses/gemini.md#agy-app)。
+- 同步更新异步收件箱与离线邮件说明。保留 1.0 的 Codex 兼容修复。
+
 ## [1.0.0] - 2026-12-12
 
 **0.8–0.10.2 的 wheel 用户直接用 pip 升级会绕过护栏，安装器无法拦截。请先升至 0.10.3。**
