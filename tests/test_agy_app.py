@@ -95,6 +95,47 @@ def test_agentapi_json_error_even_with_zero_exit(monkeypatch):
     assert "sensitive" not in str(exc.value)
 
 
+def test_app_native_response_envelopes(home, monkeypatch):
+    cid = str(uuid.uuid4())
+    replies = {
+        "new-conversation": {"newConversation": {"conversationId": cid, "prompt": "Hello"}},
+        "get-conversation-metadata": {"conversationMetadata": {"metadata": {"projectId": "example"}}},
+        "send-message": {"sendMessage": {"recipientId": cid, "content": "again"}},
+    }
+    monkeypatch.setattr(app.shutil, "which", lambda _: "agentapi")
+
+    def invoke(args, **kwargs):
+        body = json.dumps({"response": replies[args[1]]}).encode()
+        return subprocess.CompletedProcess(args, 0, body)
+
+    monkeypatch.setattr(subprocess, "run", invoke)
+    assert app._dispatch(home, "example", request())["conversationId"] == cid
+    app._stop(home, append(cid, "Hello", "done"))
+    follow = dict(request(cid, "second"), message="again")
+    replies["get-conversation-metadata"]["conversationMetadata"]["metadata"]["projectId"] = "other"
+    with pytest.raises(ValueError, match="disagrees"):
+        app._dispatch(home, "example", follow)
+    replies["get-conversation-metadata"]["conversationMetadata"]["metadata"]["projectId"] = "example"
+    assert app._dispatch(home, "example", follow)["status"] == "accepted"
+    app._stop(home, append(cid, "again", "received"))
+    replies["send-message"]["sendMessage"]["recipientId"] = str(uuid.uuid4())
+    third = dict(request(cid, "third"), after="second")
+    assert app._dispatch(home, "example", third)["status"] == "delivery_unknown"
+
+
+def test_app_stop_full_log_path_uses_public_transcript(home, monkeypatch):
+    cid = str(uuid.uuid4())
+    monkeypatch.setattr(app, "_api", lambda *args: {"conversationId": cid})
+    app._dispatch(home, "example", request())
+    event = append(cid, "Hello", "done")
+    event["transcriptPath"] = str(home / "transcript_full.jsonl")
+    app._stop(home, event)
+    assert not (home / (cid + ".stop")).exists()
+    event["transcriptPath"] = str(app._transcript(cid).with_name("transcript_full.jsonl"))
+    app._stop(home, event)
+    assert app._observe(home, cid, app._session(home, cid, "example"))["status"] == "completed"
+
+
 @pytest.mark.skipif(os.name == "nt", reason="POSIX executable fixture")
 def test_sidecar_two_turns_and_concurrent_send(home, monkeypatch, capsys):
     cid = str(uuid.uuid4())

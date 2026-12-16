@@ -73,6 +73,8 @@ Use `hmux agy-app` on the App host, including the remote host when using [App SS
 {"sidecars":{"hmux":{"enabled":true,"projectId":"PROJECT_ID"}}}
 ```
 
+After startup, read the effective project ID from the hmux sidecar entry in config.json. The App can create a dedicated hmux project with the same workspace folders. Use that ID for all commands below.
+
 3. Merge this observer into the project's `.agents/hooks.json`. It records an idle event for owned App conversations and allows termination immediately. Without a matching event, readback can remain pending and follow-ups are refused.
 
 ```json
@@ -90,6 +92,6 @@ hmux agy-app wait --project PROJECT_ID --conversation UUID --timeout 120
 hmux agy-app read --project PROJECT_ID --conversation UUID
 ```
 
-`accepted` acknowledges dispatch. Check `observedModel` separately because App model selection can fall back. `read` returns the latest observed planner response, which can be intermediate until `completed`. Completion requires aligned user prompts, a fully idle `NO_TOOL_CALL` event and matching transcript size. `status` also queries native metadata. App response and transcript formats need live verification on your build. Test fixtures use JSON `response.conversation_id` or `conversationId` and transcript steps `USER_INPUT` and `PLANNER_RESPONSE`. No App UI visibility is inferred from CLI transcripts.
+`accepted` acknowledges dispatch. Check `observedModel` separately because App model selection can fall back. `read` returns the latest observed planner response, which can be intermediate until `completed`. Completion requires aligned user prompts, a fully idle `NO_TOOL_CALL` event and matching transcript size. `status` also queries native metadata. App responses can wrap results in `newConversation`, `sendMessage` and `conversationMetadata`. The Stop event can reference `transcript_full.jsonl`. Readback uses only `transcript.jsonl`. Confirm visibility separately in the App.
 
 Use a unique request ID per write. Identical retries return the recorded receipt. Exit 5 means wait timeout. Exit 7 means delivery is uncertain. Inspect the App before further action. Never retry an uncertain write with a fresh ID. The sidecar keeps receipts and prompt hashes under `~/.gemini/antigravity/sidecar_data/hmux/data/`. Keep those files for deduplication. Manual turns can invalidate the input history. Avoid typing during automated sends because the App offers no atomic exclusion with the UI. To disable, turn off this sidecar and remove only the observer entry.

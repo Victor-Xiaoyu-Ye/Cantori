@@ -60,13 +60,18 @@ def _api(*argv):
     if result.returncode or not isinstance(obj, dict) or obj.get("error"):
         raise ValueError("agentapi rejected the call or could not reach the App")
     body = obj.get("response", obj)
-    if not isinstance(body, dict):
+    # The App returns a command-specific envelope inside response.
+    envelope = {"new-conversation": "newConversation", "send-message": "sendMessage",
+                "get-conversation-metadata": "conversationMetadata"}[argv[0]]
+    if isinstance(body, dict) and not body.get("error"):
+        body = body.get(envelope, body)
+    if not isinstance(body, dict) or body.get("error"):
         raise ValueError("Unexpected agentapi response")
     return body
 
 
 def _native_id(body):
-    return body.get("conversationId") or body.get("conversation_id")
+    return body.get("conversationId") or body.get("conversation_id") or body.get("recipientId")
 
 
 def _session(root, cid, project):
@@ -124,13 +129,15 @@ def _stop(root, event):
     if event.get("hookEventName") != "Stop" or event.get("fullyIdle") is not True:
         return
     cid = str(uuid.UUID(event["conversationId"]))
-    if Path(event["transcriptPath"]).expanduser() != _transcript(cid):
+    # App hooks may identify the full log. Only read the public transcript.
+    transcript = _transcript(cid)
+    if Path(event["transcriptPath"]).expanduser() not in (transcript, transcript.with_name("transcript_full.jsonl")):
         return
     record = read_json(root / (cid + ".json"))
     if not record or _input_hash(event["lastUserInput"]) != record["inputs"][-1]:
         return
     atomic_json(root / (cid + ".stop"), {"requestId": record["requestId"], "reason": event["terminationReason"],
-                                      "size": _transcript(cid).stat().st_size})
+                                      "size": transcript.stat().st_size})
 
 
 def _metadata(cid, project):

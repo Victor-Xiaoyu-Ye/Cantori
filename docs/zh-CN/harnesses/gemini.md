@@ -73,6 +73,8 @@ hmux inbox push --as tester --channel coord \
 {"sidecars":{"hmux":{"enabled":true,"projectId":"PROJECT_ID"}}}
 ```
 
+启用后请重新查看 config.json 里 hmux 对应的实际项目 ID。App 可能为 Sidecar 新建一个沿用相同工作目录的 hmux 项目。下列命令使用启用后的 ID。
+
 3. 将观察器合入测试项目的 `.agents/hooks.json`。它只记录 hmux 所建 App 会话的空闲事件，直接允许对话停止。缺少对应事件时，读取可能一直显示等待中，续聊会被拒绝。
 
 ```json
@@ -90,6 +92,6 @@ hmux agy-app wait --project PROJECT_ID --conversation UUID --timeout 120
 hmux agy-app read --project PROJECT_ID --conversation UUID
 ```
 
-`accepted` 只表示已投递。模型可能回落，要单独看 `observedModel`。`read` 返回最近观察到的回复，完成前可能是中间内容。只有输入历史匹配、完全空闲的 `NO_TOOL_CALL` 事件与日志大小对应，才会标为 `completed`。`status` 还会查询原生元数据。真实 App 版本的响应与日志格式仍需实测。测试使用 JSON 的 `response.conversation_id` 或 `conversationId` 和日志中的 `USER_INPUT`、`PLANNER_RESPONSE`。CLI 日志无法证明 App 中能看到完整会话。
+`accepted` 只表示已投递。模型可能回落，要单独看 `observedModel`。`read` 返回最近观察到的回复，完成前可能是中间内容。只有输入历史匹配、完全空闲的 `NO_TOOL_CALL` 事件与日志大小对应，才会标为 `completed`。`status` 还会查询原生元数据。App 的响应可能封装在 `newConversation`、`sendMessage` 和 `conversationMetadata` 中。结束事件可能指向 `transcript_full.jsonl`，读回只使用 `transcript.jsonl`。是否在界面可见请在 App 内确认。
 
 每次写入指定唯一请求 ID。同一请求重试返回原收据。退出码 5 表示等待超时，7 表示投递结果未知。先查看 App，切勿换新 ID 重发。收据和提示词摘要保存在 `~/.gemini/antigravity/sidecar_data/hmux/data/`，保留这些文件才能去重。手动插话会影响输入序列校验，App 未提供与界面互斥的原子操作，请避免同时输入。停用时关闭该 Sidecar，并仅移除对应的观察器条目。
