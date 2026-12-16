@@ -70,7 +70,7 @@ def test_busy_and_diverged_history(home, monkeypatch):
     app._dispatch(home, "example", request())
     event = append(cid, "Hello", "done")
     record = app._session(home, cid, "example")
-    for bad in ({"fullyIdle": False}, {"lastUserInput": "other"}, {"transcriptPath": "elsewhere"}):
+    for bad in ({"fullyIdle": None}, {"fullyIdle": 0}, {"continuationActive": True}, {"lastUserInput": "other"}, {"transcriptPath": "elsewhere"}):
         app._stop(home, {**event, **bad})
         assert app._observe(home, cid, record)["status"] == "pending"
     app._stop(home, event)
@@ -167,7 +167,7 @@ print(json.dumps({{"response": {{"conversation_id": "{cid}", "project_id": "exam
         assert call(*create) == call(*create)
         event = append(cid, "Hello", "reply one")
         assert call("wait", *target, "--timeout", "0", code=5)["status"] == "timeout"
-        stop(event)
+        stop({**event, "fullyIdle": False})
         assert call("status", *target)["nativeStatus"] == "IDLE"
         first = call("wait", *target)
         assert first["reply"] == "reply one" and first["observedModel"] == "flash"
@@ -288,8 +288,19 @@ print(json.dumps({{"response": {{"conversationId": "{cid}", "projectId": "exampl
         assert first["backend"] == "app"
         eventually(lambda: (home / (cid + ".json")).exists())
         call("interrupt", "--session", sid, code=2)
-        app._stop(home, append(cid, "Hello", "one"))
+        # A pending native task does not hold the foreground worker open.
+        event = {**append(cid, "Hello", "one"), "fullyIdle": False}
+        app._stop(home, event)
+        extend_log(cid, dict(type="SYSTEM_MESSAGE", content="task finished"),
+                   dict(type="PLANNER_RESPONSE", status="DONE", content="background"))
+        app._stop(home, event)
         eventually(lambda: call("status", "--session", sid)["status"] == "completed")
+        observed = call("status", "--session", sid)["appObservation"]
+        assert observed == {"fullyIdle": False, "continuation": True,
+                            "terminationReason": "NO_TOOL_CALL", "status": "completed"}
+        assert call("read", "--session", sid)["events"][-1]["text"] == "one"
+        assert call("agy-app", "recover", "--request-id", "one")["reply"] == "one"
+        assert call("agy-app", "read", "--conversation", cid)["reply"] == "background"
         assert call(*create)["sessionId"] == first["sessionId"]
         assert call("list", "--harness", "agy")["sessions"][0]["backend"] == "app"
         call("config", "set", "--agy-backend", "cli")
@@ -330,3 +341,97 @@ def test_setup_preview_apply_and_conflict(home):
     app.atomic_json(manifest, {"command": "other"})
     with pytest.raises(ValueError, match="already in use"):
         app.setup(True)
+
+
+def extend_log(cid, *steps):
+    with app._transcript(cid).open("a", encoding="utf-8") as stream:
+        for step in steps:
+            stream.write(json.dumps(step) + "\n")
+
+
+def test_foreground_and_overlapping_wakes(home, monkeypatch):
+    cid = str(uuid.uuid4())
+    monkeypatch.setattr(app, "_api", lambda *args: {"conversationId": cid})
+    app._dispatch(home, "example", request())
+    record = app._session(home, cid, "example")
+    event = {**append(cid, "Hello", "armed"), "fullyIdle": False}
+    app._stop(home, event)
+    first = app._observe(home, cid, record)
+    assert first["status"] == "completed" and first["fullyIdle"] is False
+    assert first["reply"] == "armed"
+    for index, reply in enumerate(("mail", "timer")):
+        extend_log(cid, dict(type="SYSTEM_MESSAGE", content="async result"))
+        assert app._observe(home, cid, record)["status"] == "pending"
+        with pytest.raises(ValueError, match="awaiting current Stop"):
+            app._dispatch(home, "example", request(cid, "next"))
+        extend_log(cid, dict(type="PLANNER_RESPONSE", status="DONE", content="busy", tool_calls=[{}]))
+        app._stop(home, event)
+        assert app._observe(home, cid, record)["status"] == "pending"
+        extend_log(cid, dict(type="PLANNER_RESPONSE", status="DONE", content=reply))
+        assert "reply" not in app._observe(home, cid, record)
+        app._stop(home, {**event, "fullyIdle": bool(index)})
+        latest = app._observe(home, cid, record)
+        assert latest["reply"] == reply and latest["continuation"]
+        assert latest["fullyIdle"] == bool(index)
+        assert app._observe(home, cid, record, foreground=True) == first
+    app._stop(home, event)  # stale duplicate
+    assert app._observe(home, cid, record) == latest
+    assert app._dispatch(home, "example", request(cid, "next"))["status"] == "accepted"
+
+
+@pytest.mark.parametrize("reason", ["USER_CANCELED", "ERROR", "MAX_INVOCATIONS"])
+def test_background_stop_does_not_turn_failure_into_success(home, monkeypatch, reason):
+    cid = str(uuid.uuid4())
+    monkeypatch.setattr(app, "_api", lambda *args: {"conversationId": cid})
+    app._dispatch(home, "example", request())
+    event = {**append(cid, "Hello", "partial"), "fullyIdle": False}
+    app._stop(home, {**event, "terminationReason": reason})
+    record = app._session(home, cid, "example")
+    result = app._observe(home, cid, record)
+    assert result["status"] == "failed" and "reply" not in result
+    with pytest.raises(ValueError, match=reason):
+        app._dispatch(home, "example", request(cid, "next"))
+    extend_log(cid, dict(type="SYSTEM_MESSAGE"), dict(type="PLANNER_RESPONSE", status="DONE", content="later"))
+    app._stop(home, event)
+    assert app._observe(home, cid, record, foreground=True) == result
+    assert app._observe(home, cid, record)["status"] != "completed"
+
+
+def test_missing_foreground_stop_and_rewritten_history(home, monkeypatch):
+    cid = str(uuid.uuid4())
+    monkeypatch.setattr(app, "_api", lambda *args: {"conversationId": cid})
+    app._dispatch(home, "example", request())
+    record = app._session(home, cid, "example")
+    event = {**append(cid, "Hello", "armed"), "fullyIdle": False}
+    log = app._transcript(cid)
+    initial = log.read_bytes()
+    extend_log(cid, dict(type="SYSTEM_MESSAGE"), dict(type="PLANNER_RESPONSE", status="DONE", content="new"))
+    app._stop(home, event)
+    assert app._observe(home, cid, record)["status"] == "pending"
+    log.write_bytes(initial)
+    app._stop(home, event)
+    log.write_bytes(initial.replace(b"armed", b"other"))
+    assert app._observe(home, cid, record)["status"] == "pending"
+    append(cid, "Hello", "manual")
+    app._stop(home, event)
+    with pytest.raises(ValueError, match="diverged"):
+        app._dispatch(home, "example", request(cid, "next"))
+
+
+def test_native_status_does_not_change_driver_receipt(home, monkeypatch):
+    cid = str(uuid.uuid4())
+    monkeypatch.setattr(app, "_api", lambda *args: {"conversationId": cid})
+    app._dispatch(home, "example", request())
+    session = {"nativeSessionId": cid, "appProject": "example", "appRequest": "first"}
+    event = {**append(cid, "Hello", "armed"), "fullyIdle": False}
+    app._stop(home, event)
+    assert app.observation_summary(session)["fullyIdle"] is False
+    assert app.observation_summary({**session, "appRequest": "other"}) == {"status": "unconfirmed"}
+    extend_log(cid, dict(type="SYSTEM_MESSAGE", content="wake"))
+    assert app.observation_summary(session) == {"status": "pending"}
+    app._stop(home, {**event, "terminationReason": "USER_CANCELED"})
+    assert app.observation_summary(session)["status"] == "failed"
+    record = app._session(home, cid, "example")
+    assert app._observe(home, cid, record, foreground=True)["reply"] == "armed"
+    with pytest.raises(ValueError, match="USER_CANCELED"):
+        app._dispatch(home, "example", request(cid, "next"))

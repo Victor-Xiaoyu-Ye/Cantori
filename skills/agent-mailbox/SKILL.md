@@ -20,6 +20,10 @@ Invoke `hmux` from the wheel environment. For tool-sources, resolve skill links 
 - Never inject messages into Claude, Gemini/AGY, Pi, or DSH internal servers; never poll in a shell loop (arm `wait --inbox` instead).
 - Keep `mail` bodies ≤ 64 KiB (`--ref` for large workspace files); ack mail only after processing; pass `--request-id` for idempotent sends/pushes.
 
+## Antigravity App native waits
+
+When asked to monitor inbox and time independently, start two native async commands with completion notification, `hmux wait --inbox CH --consumer ME --timeout 0` and `sleep 1800 && echo REVIEW_TICK`. Remember task IDs and end the foreground turn. Handle all completions in each wake, including immediate results. Re-arm only finished tasks once. Never duplicate an active waiter or timer, or re-arm after cancellation. For inactivity only, use one wait with `--timeout 1800` (exit 5). See [notifications](../../docs/messaging.md#antigravity-notifications).
+
 ## Fast-Path Commands
 
 ```bash

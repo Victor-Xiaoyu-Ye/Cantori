@@ -17,7 +17,16 @@
 
 ## Antigravity 会话通知
 
-在 CLI 和 App 中，后台等待命令能接收事件。先在接收端运行 `hmux wait --inbox CHANNEL --consumer NAME`，发送端用 `mail send --notify-inbox CHANNEL` 或 `inbox push`。同一事件使用同一请求 ID，接收者复用同一 consumer。未监听时事件会积压到下一次等待，普通邮件只入邮箱。需要在空闲会话启动新轮时用 `hmux send --session agy:ID`。对同一任务只选一种触发方式。
+请 App 自己把以下两条命令分别作为**原生异步后台任务**启动，开启完成通知，随后结束前台回复。每条只执行一次。选择专用通道和固定消费者。
+
+```bash
+hmux wait --inbox PROJECT --consumer REVIEWER --timeout 0
+sleep 1800 && echo REVIEW_TICK
+```
+
+- 记下两个原生任务 ID。唤醒后按任务 ID 核对所有完成通知，按事件 ID 处理整批来信，或执行一次定时检查。两者可能合并到同一次唤醒。每个已完成的任务只续挂一次，保留仍在运行的任务，然后结束回复。若命令立即返回，就当场处理。停用时取消自己的任务并停止续挂。状态不明先查 App。
+- 发送用 `inbox push` 或 `mail send --notify-inbox PROJECT`，重试复用同一请求 ID。普通邮件只入邮箱，未监听时事件积压到下次读取。同一事件避免再发 `send`。如果游标已前进而任务被取消，代理可能错过结果。重要交接使用持久邮件，处理后再确认。
+- 若只需要**无消息满 30 分钟**再检查，单独运行 `hmux wait --inbox PROJECT --consumer REVIEWER --timeout 1800`。退出码 5 表示超时，收到消息后续挂会重新计时。独立计时器不受来信影响，续挂会产生处理延迟。原生唤醒依赖 App 持续可用。没有挂任务的空闲会话需要显式开启新轮。CLI 的等待结果返回终端，不能据此保证 App 自动唤醒。
 
 ## 内置 4 个核心 Skill 分工
 

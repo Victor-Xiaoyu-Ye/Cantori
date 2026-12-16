@@ -7,7 +7,7 @@ Invoke `hmux` from the wheel environment. For tool-sources, resolve skill links 
 
 ## Guardrails
 
-- For `agy`, check `hmux agy-app doctor` and choose `--backend app` or `--backend cli` at creation. Follow up by session ID. Use [App setup](../../docs/harnesses/gemini.md#5-native-antigravity-app-conversations) for permissions, model fallback and uncertain delivery. Never switch backend on failure.
+- For `agy`, check `hmux agy-app doctor` and choose `--backend app` or `--backend cli` at creation. Follow up by session ID. Use [App setup](../../docs/harnesses/gemini.md#5-native-antigravity-app-conversations) for permissions, model fallback and uncertain delivery. Never switch backend on failure. App background wakes can follow the foreground reply without a new hmux turn. Check `appObservation` in status and `hmux agy-app read --conversation UUID` for the current result. Wait for a current Stop before sending.
 
 - For new sessions, prefer a 10–20 character `--title` and a [`--tag`](../../docs/session-organization.md). External messages have no prefix by default.
 - Pass `--harness <claude|pi|agy|dsh|acp>` on `create`; for `--harness acp`, also pass `--agent <profile>` unless `drivers.acp.defaultAgent` is configured.

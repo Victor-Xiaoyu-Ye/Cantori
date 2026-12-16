@@ -97,43 +97,85 @@ def _input_hash(content):
     return _digest(content.strip())
 
 
-def _observe(root, cid, record):
-    """Match the whole sequence of user inputs before returning any assistant text."""
-    inputs, reply, model = [], None, None
+def _final_answer(step):
+    return (step.get("type") == "PLANNER_RESPONSE" and step.get("status") == "DONE"
+            and not step.get("tool_calls") and isinstance(step.get("content"), str)
+            and bool(step["content"].strip()))
+
+
+def _snapshot_reply(data, record):
+    """Only a final answer at the end of the exact sequence of owned inputs qualifies."""
+    inputs = []
+    last = {}
+    previous_answer = False
+    for line in data.splitlines():
+        previous_answer = previous_answer or _final_answer(last)
+        last = json.loads(line)
+        if last["type"] == "USER_INPUT":
+            inputs.append(_input_hash(last["content"]))
+            previous_answer = False
+    if inputs != record["inputs"][:len(inputs)]:
+        return "diverged", None
+    if inputs != record["inputs"]:
+        return "pending", None
+    return ("continuation" if previous_answer else "aligned"), last if _final_answer(last) else None
+
+
+def _observe(root, cid, record, *, foreground=False):
+    """The submitted turn owns its first Stop. Sending requires the latest Stop."""
     out = {"conversationId": cid, "project": record["project"], "status": "pending",
            "requestedModel": record["requestedModel"], "requestId": record["requestId"]}
     if record.get("uncertain"):
         return {**out, "status": "delivery_unknown", "error": "Check the App before continuing"}
+    stop = read_json(root / (cid + ".stop"), {})
+    if stop.get("requestId") != record["requestId"]:
+        stop = {}
+    if foreground and "foreground" in stop:
+        stop = stop["foreground"]
     try:
-        with _transcript(cid).open(encoding="utf-8") as stream:
-            for line in stream:
-                step = json.loads(line)
-                if step["type"] == "USER_INPUT":
-                    inputs.append(_input_hash(step["content"]))
-                    reply = model = None
-                elif step["type"] == "PLANNER_RESPONSE" and step.get("status") == "DONE":
-                    reply, model = step.get("content"), step.get("model")
+        with _transcript(cid).open("rb") as stream:
+            data = stream.read(stop["size"] if foreground and stop else -1)
+        state, answer = _snapshot_reply(data, record)
     except (FileNotFoundError, ValueError, KeyError, TypeError, AttributeError):
         return out
-    if inputs != record["inputs"][:len(inputs)]:
+    if state == "diverged":
         return {**out, "status": "failed", "error": "App input history diverged"}
-    if inputs != record["inputs"]:
+    if state == "pending" or not stop or stop["size"] != len(data):
         return out
-    if isinstance(reply, str) and reply:
-        out.update(reply=reply, observedModel=model)
-    stop = read_json(root / (cid + ".stop"))
-    if (stop and stop.get("requestId") == record["requestId"]
-            and stop.get("size") == _transcript(cid).stat().st_size):
-        out["terminationReason"] = stop["reason"]
-        if stop["reason"] != "NO_TOOL_CALL":
-            out["status"] = "failed"
-        elif out.get("reply"):
-            out["status"] = "completed"
+    # v1.1.0 only stored size and only accepted fully idle Stops.
+    if "sha256" in stop and stop["sha256"] != hashlib.sha256(data).hexdigest():
+        return out
+    if not foreground and _transcript(cid).stat().st_size != len(data):
+        return out
+    out.update(terminationReason=stop["reason"], fullyIdle=stop.get("fullyIdle", True),
+               continuation=state == "continuation")
+    if stop["reason"] != "NO_TOOL_CALL":
+        out["status"] = "failed"
+    elif answer:
+        out.update(status="completed", reply=answer["content"], observedModel=answer.get("model"))
     return out
 
 
+def observation_summary(session):
+    """Expose current native evidence without session bindings or message text."""
+    unknown = {"status": "unconfirmed"}
+    try:
+        cid = str(uuid.UUID(session["nativeSessionId"]))
+        root = _data()
+        record = _session(root, cid, session["appProject"])
+        if record["requestId"] != session.get("appRequest"):
+            return unknown
+        result = _observe(root, cid, record)
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
+        return unknown
+    return {k: result[k] for k in (
+        "status", "fullyIdle", "continuation", "terminationReason", "error"
+    ) if k in result}
+
+
 def _stop(root, event):
-    if event.get("hookEventName") != "Stop" or event.get("fullyIdle") is not True:
+    if (event.get("hookEventName") != "Stop" or type(event.get("fullyIdle")) is not bool
+            or event.get("continuationActive")):
         return
     cid = str(uuid.UUID(event["conversationId"]))
     # App hooks may identify the full log. Only read the public transcript.
@@ -141,10 +183,32 @@ def _stop(root, event):
     if Path(event["transcriptPath"]).expanduser() not in (transcript, transcript.with_name("transcript_full.jsonl")):
         return
     record = read_json(root / (cid + ".json"))
-    if not record or _input_hash(event["lastUserInput"]) != record["inputs"][-1]:
+    if (not record or record.get("uncertain")
+            or _input_hash(event["lastUserInput"]) != record["inputs"][-1]):
         return
-    atomic_json(root / (cid + ".stop"), {"requestId": record["requestId"], "reason": event["terminationReason"],
-                                      "size": transcript.stat().st_size})
+    data = transcript.read_bytes()
+    state, answer = _snapshot_reply(data, record)
+    reason = "ERROR" if event.get("error") else event["terminationReason"]
+    if state not in ("aligned", "continuation") or (reason == "NO_TOOL_CALL" and not answer):
+        return
+    # Native async completions can append SYSTEM_MESSAGE and a second reply before
+    # the detached worker wakes up. Keep the first boundary without storing text.
+    path = root / (cid + ".stop")
+    previous = read_json(path, {})
+    stop = {"requestId": record["requestId"], "reason": reason, "fullyIdle": event["fullyIdle"],
+            "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    if previous.get("requestId") == record["requestId"]:
+        if previous["size"] > len(data) or previous["reason"] != "NO_TOOL_CALL":
+            return
+        if previous["size"] == len(data) and reason == "NO_TOOL_CALL":
+            return
+        if "sha256" in previous and hashlib.sha256(data[:previous["size"]]).hexdigest() != previous["sha256"]:
+            return
+        stop["foreground"] = previous.get("foreground", previous)
+    elif state == "continuation":
+        # A late wake must not stand in for a missing foreground Stop.
+        return
+    atomic_json(path, stop)
 
 
 def _metadata(cid, project):
@@ -185,8 +249,10 @@ def _dispatch(root, project, req):
         status = _metadata(cid, project)
         if status is not None and status not in ("IDLE", "idle", "COMPLETED", "completed"):
             raise ValueError("App is busy or its state is unknown")
-        if _observe(root, cid, record)["status"] != "completed":
-            raise ValueError("Previous App turn is unconfirmed or the conversation changed")
+        observed = _observe(root, cid, record)
+        if observed["status"] != "completed":
+            detail = observed.get("error") or observed.get("terminationReason") or "awaiting current Stop"
+            raise ValueError(f"Previous App turn unconfirmed or changed: {detail}")
         inputs = record["inputs"]
         argv = ["send-message", "--as-user"]
     else:
@@ -290,7 +356,7 @@ def run(args, message):
         record = _session(root, cid, ack["project"])
         if record["requestId"] != args.request_id:
             return {"status": "superseded", "conversationId": cid}
-        return _observe(root, cid, record)
+        return _observe(root, cid, record, foreground=True)
     args.project = args.project or project_id()
     cid = str(args.conversation) if action != "create" else None
     if action in ("read", "wait"):
@@ -431,7 +497,7 @@ def run_turn(session, request_id, model, message, accepted):
             except FileNotFoundError:
                 signature.append(None)
         if previous != signature:
-            result = _observe(root, native, record)
+            result = _observe(root, native, record, foreground=True)
             if result["status"] != "pending":
                 return result
             previous = signature

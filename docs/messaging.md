@@ -17,7 +17,16 @@ Layer 2 of `harness-mux` is a symmetric, file-backed collaboration bus for Codex
 
 ## Antigravity notifications
 
-Arm `hmux wait --inbox CHANNEL --consumer NAME` as a background command in CLI or App. Use `mail send --notify-inbox CHANNEL` or `inbox push`. Reuse the same request ID on retries and the same consumer on subsequent waits. Events without a listener wait for the next read. Plain mail stays in the mailbox. Use `hmux send --session agy:ID` to start a new turn on an idle session. Choose one trigger per task.
+In Antigravity App, ask the agent to launch **two separate native asynchronous commands with completion notifications**, then end its foreground response. Each command runs once. Pick a dedicated channel and stable consumer.
+
+```bash
+hmux wait --inbox PROJECT --consumer REVIEWER --timeout 0
+sleep 1800 && echo REVIEW_TICK
+```
+
+- Record both native task IDs. On completion, match the task ID and process all inbox events by ID or handle one tick. A wake can contain both. Re-arm only the finished task once, then end the response. Process an immediate result inline. Leave the other task running. To stop, cancel the owned native tasks and skip re-arming. Check an uncertain task in the App before starting another.
+- Send with `inbox push` or `mail send --notify-inbox PROJECT`. Reuse a request ID on retries. Plain mail stays in the mailbox. Unattended events wait for the next listener. Avoid a second `send` for the same event. A consumed event can be lost to the agent if the task is cancelled after cursor advancement. Use durable mail and acknowledge important work after handling.
+- For a reminder **after 30 minutes of silence**, use only `hmux wait --inbox PROJECT --consumer REVIEWER --timeout 1800`. Exit 5 means timeout. A message restarts the interval upon re-arming. A separate timer keeps running across messages. Re-arming adds processing time. Native task delivery depends on the App remaining available. An idle App with no armed task requires an explicit turn. CLI listeners receive events in their terminal, with no promise of native App wakeup.
 
 ## The 4 Bundled Skills & Their Roles
 

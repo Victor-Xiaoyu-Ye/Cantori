@@ -99,6 +99,15 @@ class AgyDriver(DetachedCliDriver):
             result = await super().send(session_id, message, **kwargs)
         return {**result, "backend": "app" if app else "cli"}
 
+    async def status(self, session_id):
+        result = await super().status(session_id)
+        if result.get("backend") == "app" and not result.get("activeTurnId"):
+            # Native wakes do not own a driver turn or advance any event cursor.
+            session = self.store.read_session("agy", session_id)
+            if session and not session.get("activeTurnId") and session.get("lastTurnId") == result.get("lastTurnId"):
+                result["appObservation"] = agy_app.observation_summary(session)
+        return result
+
     async def interrupt(self, session_id, *, turn_id=None):
         if self._bound(session_id):
             raise UnsupportedCapabilityError("agy", "interrupt", "Stop the native turn in the App")

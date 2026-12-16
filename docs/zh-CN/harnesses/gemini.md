@@ -83,6 +83,8 @@ hmux create --harness agy --backend cli --message "Use the CLI"
 
 - 在 App 检查两轮是否显示在同一项目和会话下。使用 `nativeSessionId` 对照。当前使用默认 App 目录，一个系统用户绑定一个项目。App 不接受 `--cwd`、`--effort`、`--permission-mode`、`--ephemeral`、分叉或中断。权限请求和中断请在 App 处理。重命名只更新 hmux 列表。
 - `doctor` 检查项目配置、Sidecar 进程锁和用户级观察器。缺项目时查看 App 的 Sidecar 设置及日志，勿从别的会话复制连接环境。诊断通过后仍需用一条真实会话核验。App 可回落模型，对照 `status` 中的 `model` 与 `observedModel`。CLI 接受的名字可能不同。
-- 后台提交成功后，等待和观察共用会话事件。App 仅交付完整轮次回复。被动 [Stop 钩子](https://antigravity.google/docs/hooks/) 直接允许结束。输入历史、日志大小、完全空闲与 `NO_TOOL_CALL` 同时匹配才确认完成。缺信号时留待核实，调用方等待超时不会终止 App。后台观察最多一小时。人工插话会阻止后续自动投递，界面与自动发送没有原子互斥，请勿同时输入。
+- 等本次回复用 `create --wait` 或 `send --wait`。单独的 `wait` 可能先收到历史未读事件。当前台 [Stop 钩子](https://antigravity.google/docs/hooks/) 报告 `NO_TOOL_CALL`，输入历史一致且日志末尾是完整文字回复时，即使 `fullyIdle=false` 仍能确认前台结束。客户端等待超时不会终止 App，后台观察最多一小时。
+- [原生任务](../messaging.md#antigravity-会话通知)完成可自动唤醒 App。无需新用户输入，也不增加 hmux 轮次。`read`、`watch` 和请求恢复保留前台原回复。前台结束后，`status --session agy:ID` 的 `appObservation` 反映当前原生日志。用结果里的 `nativeSessionId` 执行 `hmux agy-app read --conversation UUID` 查看最新确认回复。
+- 续发要求输入历史一致且最新日志有对应的 Stop。自动唤醒正在处理时等它结束。缺信号、取消、人工插话或投递不明确时先查 App。界面输入与自动发送没有原子互斥，请勿同时写入。v1.1.0 观察器会丢弃非空闲 Stop。应在空闲时同步升级观察器、Sidecar 与客户端，丢失的 Stop 无法事后补签。
 - 每次新写入用唯一请求 ID。重复同一请求复用收据。退出 7 时先查 `hmux agy-app recover --request-id test-2` 和 App，勿换 ID 重发。恢复只读原生收据及相符的最新日志，不改写既有判定。保留 `~/.gemini/antigravity/sidecar_data/hmux/data/` 供去重。预览版原生 ID 仍可用 `hmux agy-app read --conversation UUID` 和旧版带 `--after` 的续聊命令。请勿对新会话混用两种入口。
 - [异步通知](../messaging.md) 使用独立通道和持久 consumer。在线运行 `hmux wait --inbox CHANNEL --consumer NAME` 才能接到实时事件。空闲时消息保留至下一次等待。需要启动新轮时使用一次 `send`。
