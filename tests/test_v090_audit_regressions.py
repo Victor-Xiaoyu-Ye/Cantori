@@ -324,8 +324,8 @@ def test_p1_acp_permission_cancel_and_allow_once_no_escalation(tmp_path: Path):
     sid = started["sessionId"]
     deadline = time.monotonic() + 10.0
     while time.monotonic() < deadline:
-        st = asyncio.run(drv.status(sid))
-        if st.get("nativeSessionId") and st.get("childPid"):
+        rd = asyncio.run(drv.read(sid))
+        if any("waiting-cancel" in str(ev.get("text") or "") for ev in rd.get("events") or []):
             break
         time.sleep(0.05)
     inter = asyncio.run(drv.interrupt(sid))
