@@ -47,8 +47,9 @@ jobs:
       - name: Smoke-test wheel in a clean environment outside the checkout
         shell: python {0}
         run: |
-          import os, pathlib, shutil, subprocess, sys, tempfile, venv
+          import os, pathlib, shutil, subprocess, sys, tempfile, tomllib, venv
 
+          pkg_ver = tomllib.loads(pathlib.Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
           with tempfile.TemporaryDirectory() as tmp:
               root = pathlib.Path(tmp)
               subprocess.check_call([sys.executable, "-m", "pip", "wheel", "--no-deps", "-w", tmp, "."])
@@ -58,7 +59,7 @@ jobs:
               python = bin_dir / ("python.exe" if os.name == "nt" else "python")
               subprocess.check_call([python, "-m", "pip", "install", wheel], cwd=root)
               hmux = shutil.which("hmux", path=str(bin_dir))
-              assert subprocess.check_output([hmux, "--version"], cwd=root, text=True).strip() == "harness-mux 1.1.0"
+              assert subprocess.check_output([hmux, "--version"], cwd=root, text=True).strip() == f"harness-mux {pkg_ver}"
               assert shutil.which("cpr", path=str(bin_dir)) is None
               subprocess.check_call([python, "-I", "-c",
                   "import harness_mux, importlib.util; assert importlib.util.find_spec('codex_provider_runtime') is None"], cwd=root)
