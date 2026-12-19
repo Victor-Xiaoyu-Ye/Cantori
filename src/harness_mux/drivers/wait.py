@@ -486,6 +486,7 @@ async def wait_driver_sessions(
     consumer: str | None = None,
     no_advance: bool = False,
     peek_only: bool = False,
+    from_now: bool = False,
     lease_epoch: int | None = None,
     fanout_group: str | None = None,
     cancel_event: asyncio.Event | None = None,
@@ -512,6 +513,22 @@ async def wait_driver_sessions(
         baseline = cursors.load(consumer) if consumer else {"consumer": None, "inboxes": {}, "threads": {}, "sessions": {}}
         working = copy.deepcopy(baseline)
         working.setdefault("sessions", {})
+        if from_now:
+            for target in targets:
+                h = normalize_harness_name(target["harness"])
+                sid = target["sessionId"]
+                skey = session_cursor_key(node_id, h, sid)
+                if skey not in working["sessions"]:
+                    rec = reconcile_session_liveness(store, h, sid)
+                    if rec is not None:
+                        working["sessions"][skey] = {
+                            "node": node_id,
+                            "harness": h,
+                            "sessionId": sid,
+                            "lastSeq": int(rec.get("lastSeq") or 0),
+                            "logGeneration": int(rec.get("logGeneration") or 1),
+                            "ackedTurnId": rec.get("lastTurnId"),
+                        }
         idle_since: dict[str, tuple[float | None, int]] = {}
         events: list[dict[str, Any]] = []
         snapshots: dict[str, dict[str, Any]] = {}

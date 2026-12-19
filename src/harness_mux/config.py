@@ -281,6 +281,14 @@ def validate_drivers_config(raw: object, *, source_name: str = "drivers config")
             if hname != "agy" or entry["backend"] not in ("cli", "app"):
                 raise ConfigUsageError("Only drivers.agy.backend accepts cli or app")
             cleaned["backend"] = entry["backend"]
+        if "appProject" in entry and entry["appProject"] is not None:
+            if hname != "agy":
+                raise ConfigUsageError("Only drivers.agy.appProject is supported")
+            proj = str(entry["appProject"]).strip()
+            if proj and any(ord(ch) < 32 for ch in proj):
+                raise ConfigUsageError("drivers.agy.appProject must be a printable project name or UUID")
+            if proj:
+                cleaned["appProject"] = proj
         if entry.get("binary") is not None:
             b = str(entry["binary"]).strip()
             if not b or any(ord(ch) < 32 for ch in b):

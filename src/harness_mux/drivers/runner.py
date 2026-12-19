@@ -347,7 +347,7 @@ def acp_completion_fields(
     """Prefer durable turn data. Empty session fields also occur before a prompt succeeds."""
     if event and (failure := _config_failure(event)):
         return failure
-    if event and "stopReason" in event:
+    if event and ("stopReason" in event or "truncated" in event or "completionWarning" in event):
         return {key: event[key] for key in _ACP_COMPLETION_KEYS if key in event}
     if session and turn_id and session.get("lastTurnId") == turn_id and session.get("acpConfigFailure"):
         return session["acpConfigFailure"]
@@ -444,6 +444,42 @@ def inspect_session_liveness(store: SessionOverlayStore, harness: str, session_i
             "status": rec_status,
             "lastError": recovered_ev.get("error"),
             "lastAssistantPreview": rec_preview,
+        }
+
+    if harness == "agy" and rec.get("backend") == "app":
+        from .. import agy_app
+
+        app_rec = agy_app.reconcile_turn(rec, request_id=rec.get("activeRequestId"))
+        app_status = app_rec.get("status")
+        if app_status == "completed":
+            rec_text = app_rec.get("reply")
+            rec_preview = str(rec_text)[-2000:] if isinstance(rec_text, str) and rec_text else rec.get("lastAssistantPreview")
+            return {
+                **rec,
+                "status": "completed",
+                "lastError": None,
+                "lastAssistantPreview": rec_preview,
+                "lastTruncated": bool(app_rec.get("truncated")),
+                "lastCompletionWarning": app_rec.get("completionWarning") or None,
+            }
+        if app_status == "failed":
+            return {
+                **rec,
+                "status": "failed",
+                "lastError": app_rec.get("error") or app_rec.get("terminationReason") or "App turn failed",
+            }
+        return {
+            **rec,
+            "status": "delivery_unknown",
+            "deliveryState": app_rec.get("deliveryState", "delivery_unknown"),
+            "lastError": (
+                app_rec.get("error")
+                or (
+                    "Runner exited while App turn is still running or awaiting Stop; inspect hmux recover --request-id"
+                    if app_rec.get("deliveryState") == "delivered"
+                    else "App delivery unconfirmed after runner exit; inspect hmux recover --request-id"
+                )
+            ),
         }
 
     new_status = "failed" if rec.get("runnerPid") is not None else "delivery_unknown"
@@ -685,6 +721,119 @@ def reconcile_session_liveness(store: SessionOverlayStore, harness: str, session
                 "lastError": reason,
                 "lastAssistantPreview": rec_preview,
             }
+        elif harness == "agy" and fresh.get("backend") == "app":
+            from .. import agy_app
+
+            app_rec = agy_app.reconcile_turn(fresh, request_id=active_req_id)
+            app_status = app_rec.get("status")
+            if app_status == "completed":
+                new_status = "completed"
+                reason = None
+                rec_text = app_rec.get("reply") or ""
+                rec_preview = str(rec_text)[-2000:] if rec_text else fresh.get("lastAssistantPreview")
+                ev_extra = {}
+                if app_rec.get("truncated"):
+                    ev_extra["truncated"] = True
+                if app_rec.get("completionWarning"):
+                    ev_extra["completionWarning"] = app_rec["completionWarning"]
+                store.append_event(
+                    harness,
+                    session_id,
+                    {
+                        "kind": "turn_completed",
+                        "severity": "warning" if ev_extra.get("completionWarning") else "info",
+                        "turnId": active_tid,
+                        "status": "completed",
+                        "exitCode": 0,
+                        "text": rec_text or None,
+                        "summary": rec_text[:200] if rec_text else f"Turn {active_tid} completed (reconciled)",
+                        **ev_extra,
+                    },
+                    _locked=True,
+                )
+                patch_meta = {
+                    "status": "completed",
+                    "activeTurnId": None,
+                    "activeRequestId": None,
+                    "activeReservationId": None,
+                    "runnerPid": None,
+                    "runnerPidCreated": None,
+                    "childPid": None,
+                    "childPidCreated": None,
+                    "childPgid": None,
+                    "lastExitCode": 0,
+                    "lastError": None,
+                    "lastAssistantPreview": rec_preview,
+                    "lastTruncated": bool(ev_extra.get("truncated")),
+                    "lastCompletionWarning": ev_extra.get("completionWarning") or None,
+                    **({"observedModel": app_rec["observedModel"]} if app_rec.get("observedModel") else {}),
+                }
+                recovered_ev = ev_extra or None
+            elif app_status == "failed":
+                new_status = "failed"
+                reason = app_rec.get("error") or app_rec.get("terminationReason") or "App turn failed"
+                store.append_event(
+                    harness,
+                    session_id,
+                    {
+                        "kind": "turn_failed",
+                        "severity": "error",
+                        "turnId": active_tid,
+                        "status": "failed",
+                        "summary": reason,
+                        "error": reason,
+                    },
+                    _locked=True,
+                )
+                patch_meta = {
+                    "status": "failed",
+                    "activeTurnId": None,
+                    "activeRequestId": None,
+                    "activeReservationId": None,
+                    "runnerPid": None,
+                    "runnerPidCreated": None,
+                    "childPid": None,
+                    "childPidCreated": None,
+                    "childPgid": None,
+                    "lastError": reason,
+                }
+            else:
+                new_status = "delivery_unknown"
+                dstate = app_rec.get("deliveryState") or "delivery_unknown"
+                reason = (
+                    app_rec.get("error")
+                    or (
+                        "Runner exited while App turn is still running or awaiting Stop; inspect hmux recover --request-id"
+                        if dstate == "delivered"
+                        else "App delivery unconfirmed after runner exit; inspect hmux recover --request-id"
+                    )
+                )
+                store.append_event(
+                    harness,
+                    session_id,
+                    {
+                        "kind": "delivery_unknown",
+                        "severity": "warning" if dstate == "delivered" else "error",
+                        "turnId": active_tid,
+                        "status": "delivery_unknown",
+                        "deliveryState": dstate,
+                        "summary": reason,
+                        "error": reason,
+                    },
+                    _locked=True,
+                )
+                patch_meta = {
+                    "status": "delivery_unknown",
+                    "activeTurnId": None,
+                    "activeRequestId": None,
+                    "activeReservationId": None,
+                    "runnerPid": None,
+                    "runnerPidCreated": None,
+                    "childPid": None,
+                    "childPidCreated": None,
+                    "childPgid": None,
+                    "lastError": reason,
+                }
         else:
             new_status = "failed" if fresh.get("runnerPid") is not None else "delivery_unknown"
             reason = "Runner process exited unexpectedly before recording turn completion"
@@ -1393,9 +1542,17 @@ def run_driver_worker(spec_path: Path) -> dict[str, Any]:
                     final_error = result.get("error") or result.get("terminationReason") or "App turn unconfirmed"
                     if final_status != "delivery_unknown":
                         final_status = "failed"
+                app_truncation_fields: dict[str, Any] = {}
+                if result.get("truncated"):
+                    app_truncation_fields["truncated"] = True
+                if result.get("completionWarning"):
+                    app_truncation_fields["completionWarning"] = result["completionWarning"]
+                if result.get("fullTranscriptPath"):
+                    app_truncation_fields["fullTranscriptPath"] = result["fullTranscriptPath"]
                 _update_session_if_turn_owned(store, harness, session_id, turn_id,
                                               {"observedModel": result.get("observedModel")})
             else:
+                app_truncation_fields = {}
                 if os.name == "nt":
                     # Ensure Python-based CLI drivers/scripts decode our binary UTF-8 LF stdin as UTF-8
                     # even on legacy ANSI codepage Windows hosts (e.g. cp1252).
@@ -1614,10 +1771,15 @@ def run_driver_worker(spec_path: Path) -> dict[str, Any]:
             )
             discovered_native_id = final_native_id
             if final_status != "interrupted":
+                extra_trunc = app_truncation_fields if "app_truncation_fields" in locals() else {}
                 sev = (
-                    "info"
-                    if final_status == "completed"
-                    else ("warning" if final_status in {"waitingForInput", "permission_denied"} else "error")
+                    "warning"
+                    if final_status == "completed" and extra_trunc.get("completionWarning")
+                    else (
+                        "info"
+                        if final_status == "completed"
+                        else ("warning" if final_status in {"waitingForInput", "permission_denied"} else "error")
+                    )
                 )
                 ev_kind = {
                     "completed": "turn_completed",
@@ -1639,6 +1801,7 @@ def run_driver_worker(spec_path: Path) -> dict[str, Any]:
                         "summary": (preview_text[:200] if preview_text else (final_error or f"Turn {turn_id} {final_status}")),
                         **({"error": final_error} if final_error else {}),
                         **({"schemaFallback": True} if schema_fallback else {}),
+                        **extra_trunc,
                     },
                     _locked=True,
                 )
@@ -1648,6 +1811,7 @@ def run_driver_worker(spec_path: Path) -> dict[str, Any]:
             # record a deferred receipt entry separate from active turn ownership.
             receipt_state = _receipt_state_for_status(final_status)
             receipt_ok = _finish_receipt(receipt_state, final_error)
+            extra_trunc_meta = app_truncation_fields if "app_truncation_fields" in locals() else {}
             done_patch: dict[str, Any] = {
                 "status": final_status,
                 "nativeSessionId": final_native_id,
@@ -1664,6 +1828,8 @@ def run_driver_worker(spec_path: Path) -> dict[str, Any]:
                 "lastError": final_error,
                 "lastAssistantPreview": preview,
                 "schemaFallback": bool(schema_fallback),
+                **({"lastTruncated": True} if extra_trunc_meta.get("truncated") else {"lastTruncated": False} if harness == "agy" and cur.get("backend") == "app" else {}),
+                **({"lastCompletionWarning": extra_trunc_meta["completionWarning"]} if extra_trunc_meta.get("completionWarning") else {"lastCompletionWarning": None} if harness == "agy" and cur.get("backend") == "app" else {}),
             }
             if not receipt_ok and (request_id or cur.get("activeRequestId")):
                 done_patch["deferredReceipts"] = merge_deferred_receipt(

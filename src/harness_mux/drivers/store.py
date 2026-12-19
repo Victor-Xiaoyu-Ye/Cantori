@@ -947,6 +947,20 @@ class SessionOverlayStore:
     # 3-state crash-safe request-id receipts
     # ------------------------------------------------------------------
 
+    def find_session_by_native_id(self, harness: str, native_session_id: str) -> dict[str, Any] | None:
+        canonical = normalize_harness_name(harness)
+        target = str(native_session_id or "").strip()
+        if not target:
+            return None
+        for rec in self._records(canonical):
+            if rec.get("nativeSessionId") == target:
+                return rec
+        return None
+
+    def read_receipt(self, request_id: str) -> dict[str, Any] | None:
+        data = read_json(self.receipt_path(request_id))
+        return data if isinstance(data, dict) else None
+
     def receipt_path(self, request_id: str) -> Path:
         return self.receipts_root / f"drv-{key(request_id)}.json"
 

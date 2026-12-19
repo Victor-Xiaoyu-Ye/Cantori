@@ -12,7 +12,7 @@ from pathlib import Path
 import sys
 import uuid
 
-from . import __version__, agy_app, cleanup, codex_queue, delivery, fork_boundary, handoff, history_search, organization, queue_cli, sections, ui
+from . import __version__, agy_app, cleanup, codex_queue, delivery, digest, fork_boundary, handoff, history_search, organization, queue_cli, sections, ui
 from .attribution import Attribution, add_parser as add_prefix_argument, fingerprint_fields, validate_override
 from .config import (
     ConfigError,
@@ -45,7 +45,8 @@ from .drivers import (
 from .drivers.base import decorate_fork_result
 from .drivers import acp_v1
 from .drivers.codex import validate_permission_mode, validate_service_tier
-from .drivers.detached import select_last_turn, validate_detached_effort
+from .drivers.detached import select_last_turn, select_turn, validate_detached_effort
+from .drivers.runner import wait_for_turn_completion
 from .drivers.wait import session_cursor_key
 from .drivers.watch import (
     extract_quiet_text,
@@ -142,13 +143,14 @@ def parser():
     p.add_argument("--sender", help="Backward-compatible alias for --as")
     commands = p.add_subparsers(dest="command", required=True)
     agy_app.add_parser(commands)
+    digest.add_parser(commands)
     ui.add_parser(commands)
     queue_cli.add_parser(commands)
     handoff.add_parser(commands)
     history_search.add_parser(commands)
 
-    def target(q, *, manifest=False):
-        group = q.add_mutually_exclusive_group(required=True)
+    def target(q, *, manifest=False, required=True):
+        group = q.add_mutually_exclusive_group(required=required)
         group.add_argument("--thread")
         group.add_argument("--session")
         group.add_argument("--name")
@@ -249,6 +251,7 @@ def parser():
             fork_boundary.add_parser(q)
         else:
             q.add_argument("--backend", choices=("cli", "app"), help="Antigravity backend for a new agy session")
+            q.add_argument("--app-project", help="Antigravity App project name or UUID (requires --harness agy --backend app)")
             q.add_argument("--provider")
             q.add_argument("--harness", help="Target Layer 1 harness (codex [default], claude, pi, agy, dsh, acp)")
             acp_v1.add_parser(q)
@@ -280,10 +283,12 @@ def parser():
     mutation(q)
     for name in ["read", "interrupt", "status"]:
         q = commands.add_parser(name)
-        target(q)
+        target(q, required=(name != "read"))
         if name == "read":
             q.add_argument("--limit", type=int, help="Recent Codex turns (0: metadata only) or driver events (0: unlimited)")
             q.add_argument("--last", action="store_true", help="Only the latest turn, including all available driver events")
+            q.add_argument("--turn", help="Filter non-Codex driver events to a specific turn ID")
+            q.add_argument("--request-id", help="Read a specific non-Codex turn resolved by request ID receipt")
             q.add_argument("--cursor", help="Read events incrementally after an opaque cursor")
             q.add_argument("--format", choices=["json", "text", "quiet"], default="json")
         if name == "status":
@@ -308,6 +313,8 @@ def parser():
     q.add_argument("--harness", help="Default harness for --session targets")
     q.add_argument("--provider")
     q.add_argument("--turn")
+    q.add_argument("--request-id", help="Wait for one specific non-Codex turn resolved by request ID receipt")
+    q.add_argument("--from-now", action="store_true", help="Start an ephemeral session wait from current lastSeq instead of replaying older turns")
     q.add_argument("--inbox", action="append", default=[])
     q.add_argument("--doorbell", choices=DOORBELL_MODES, help="Inbox wake mode (default: auto or configured doorbellMode)")
     q.add_argument("--inbox-kind", action="append", default=[])
@@ -458,6 +465,7 @@ def parser():
         help="Allow ephemeral reverse tunnels to register in registered-nodes.json on this bridge host",
     )
     cfg_set.add_argument("--agy-backend", choices=("cli", "app"), help="Default for new agy sessions")
+    cfg_set.add_argument("--agy-app-project", help="Default Antigravity App project name or UUID for new agy App sessions")
     cfg_set.add_argument(
         "--driver-binary",
         action="append",
@@ -727,6 +735,10 @@ def _render_output(args, result) -> str:
         return extract_quiet_text(result, last=getattr(args, "last", False))
     if args.command == "cleanup":
         return cleanup.format_text(result)
+    if args.command == "recover":
+        return digest.format_recover_text(result)
+    if args.command == "digest":
+        return digest.format_digest_text(result)
     if args.command == "models":
         return format_models_text(result, endpoint_default=args.provider is None)
     if args.command == "list":
@@ -927,7 +939,10 @@ def _parse_driver_config_updates(args) -> dict[str, dict] | None:
         return h, val.strip()
 
     if getattr(args, "agy_backend", None):
-        updates["agy"] = {"backend": args.agy_backend}
+        updates.setdefault("agy", {})["backend"] = args.agy_backend
+    if getattr(args, "agy_app_project", None) is not None:
+        val = str(args.agy_app_project).strip()
+        updates.setdefault("agy", {})["appProject"] = None if val in ("", "default") else val
     for raw in getattr(args, "driver_binary", []) or []:
         h, val = _split_kv(raw, "--driver-binary")
         updates.setdefault(h, {})["binary"] = val
@@ -1107,6 +1122,12 @@ async def _run_local_driver_command(
         )
         effective_harness = rec["harness"]
         resolved_sid = rec["sessionId"]
+    elif command == "read" and getattr(args, "request_id", None) and not getattr(args, "session", None) and not getattr(args, "thread", None):
+        receipt = drv_registry.store.read_receipt(args.request_id)
+        if not isinstance(receipt, dict) or not receipt.get("harness") or not receipt.get("sessionId"):
+            raise UsageFailure(f"No driver receipt found for --request-id '{args.request_id}'")
+        effective_harness = str(receipt["harness"])
+        resolved_sid = str(receipt["sessionId"])
     else:
         resolved_sid = getattr(args, "session", None) or getattr(args, "thread", None)
 
@@ -1198,6 +1219,8 @@ async def _run_local_driver_command(
         }
         if canonical == "agy" and args.backend:
             create_kwargs["backend"] = args.backend
+        if canonical == "agy" and getattr(args, "app_project", None):
+            create_kwargs["app_project"] = args.app_project
         if canonical == "acp":
             create_kwargs["agent"] = getattr(args, "agent", None)
         res = await driver.create(**create_kwargs, **write_kwargs, **acp_kwargs)
@@ -1286,11 +1309,38 @@ async def _run_local_driver_command(
             await _maybe_anchor_driver_consumer(str(res["sessionId"]), last_seq=0, log_gen=1, only_if_missing=True)
         return decorate_fork_result(res, canonical, body)
     if command == "read":
+        target_turn = getattr(args, "turn", None)
+        read_req_id = getattr(args, "request_id", None)
+        if read_req_id:
+            if canonical == "codex":
+                raise UnsupportedCapabilityError("codex", "read_request_id", "read --request-id is currently supported for non-Codex drivers")
+            receipt = drv_registry.store.read_receipt(read_req_id)
+            if not isinstance(receipt, dict):
+                raise UsageFailure(f"No driver receipt found for --request-id '{read_req_id}'")
+            rec_harness = receipt.get("harness")
+            rec_sid = receipt.get("sessionId")
+            rec_turn = (receipt.get("result") or {}).get("turnId") if isinstance(receipt.get("result"), dict) else None
+            if rec_harness and rec_harness != canonical:
+                raise UsageFailure(f"--request-id '{read_req_id}' belongs to harness '{rec_harness}', not '{canonical}'")
+            if rec_sid and rec_sid != resolved_sid:
+                raise UsageFailure(f"--request-id '{read_req_id}' belongs to session '{rec_sid}', not '{resolved_sid}'")
+            if not rec_turn:
+                raise UsageFailure(f"Receipt '{read_req_id}' has no turnId recorded yet")
+            if target_turn and target_turn != rec_turn:
+                raise UsageFailure(f"--turn '{target_turn}' does not match receipt turn '{rec_turn}'")
+            target_turn = str(rec_turn)
+        if target_turn and canonical == "codex":
+            raise UnsupportedCapabilityError("codex", "read_turn", "read --turn is currently supported for non-Codex drivers")
         res = await driver.read(
             str(resolved_sid),
-            limit=1 if canonical == "codex" and args.last else args.limit,
+            limit=1 if canonical == "codex" and args.last else (None if target_turn else args.limit),
             cursor=args.cursor,
         )
+        if target_turn and canonical != "codex":
+            out = select_turn(res, target_turn)
+            if read_req_id:
+                out["requestId"] = read_req_id
+            return out
         return select_last_turn(res) if args.last and canonical != "codex" else res
     if command == "status":
         return await driver.status(str(resolved_sid))
@@ -1333,8 +1383,17 @@ def _validate_target_options(args, harness, actor):
     if command in {"create", "fork", "send"}:
         validate_permission_mode(harness or "codex", args.permission_mode)
     if command == "read":
-        if args.last and (args.limit is not None or args.cursor is not None):
-            raise UsageFailure("--last cannot be combined with --limit or --cursor")
+        if not any(getattr(args, f, None) for f in ("thread", "session", "name", "request_id")):
+            raise UsageFailure("read requires --thread, --session, --name, or --request-id")
+        if args.last and (args.limit is not None or args.cursor is not None or getattr(args, "turn", None) or getattr(args, "request_id", None)):
+            raise UsageFailure("--last cannot be combined with --limit, --cursor, --turn, or --request-id")
+        if (getattr(args, "turn", None) or getattr(args, "request_id", None)) and (args.limit is not None or args.cursor is not None):
+            raise UsageFailure("--turn/--request-id cannot be combined with --limit or --cursor")
+        if harness in (None, "codex"):
+            if getattr(args, "turn", None):
+                raise UnsupportedCapabilityError("codex", "read_turn", "read --turn is currently supported for non-Codex drivers")
+            if getattr(args, "request_id", None) and getattr(args, "thread", None):
+                raise UnsupportedCapabilityError("codex", "read_request_id", "read --request-id is currently supported for non-Codex drivers")
         if harness in (None, "codex") and args.cursor is not None:
             raise UnsupportedCapabilityError("codex", "cursor", "Codex threads do not support --cursor incremental reads")
     if command == "models":
@@ -1963,6 +2022,7 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
                      or args.clear_driver is not None) if unset else (
                 any(x is not None for x in (args.config_state_dir, args.config_bus_dir, args.config_bus,
                                             args.config_node_id)) or args.driver_binary or args.agy_backend
+                or getattr(args, "agy_app_project", None) is not None
                 or args.driver_permission_mode or args.driver_log_retention_days)
             if named or any(x is not None and x is not False for x in (
                 args.socket_dir, args.doorbell_mode, args.default_provider_mode, args.allow_tunnel_registration
@@ -2128,9 +2188,17 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
     if command == "agy-app":
         if _resolve_node_arg(args) not in (None, "local"):
             raise UsageFailure("Run agy-app on the Antigravity App host")
-        if args.external and args.app_action in ("create", "send") and not explicit_actor:
+        if args.external and args.app_action in ("create", "send", "notify", "adopt") and not explicit_actor:
             raise UsageFailure("External writes require --as or --sender attribution")
         return agy_app.run(args, _read_text_input(getattr(args, "message", None), getattr(args, "message_file", None)))
+    if command == "recover":
+        if _resolve_node_arg(args) not in (None, "local"):
+            raise UsageFailure("Run recover on the target host")
+        return digest.recover_local(args)
+    if command == "digest":
+        if _resolve_node_arg(args) not in (None, "local"):
+            raise UsageFailure("Run digest on the target host")
+        return await digest.run_digest(args, actor=explicit_actor if args.external else actor)
     if command == "handoff":
         return await handoff.run(args, node_arg=_resolve_node_arg(args))
     if command == "search":
@@ -2254,6 +2322,8 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
         eff_h_check = _infer_effective_harness(args)
         if args.backend and eff_h_check != "agy":
             raise UsageFailure("--backend requires --harness agy")
+        if getattr(args, "app_project", None) and eff_h_check != "agy":
+            raise UsageFailure("--app-project requires --harness agy")
         if getattr(args, "agent", None) is not None and eff_h_check != "acp":
             raise UsageFailure("--agent is only supported with --harness acp")
         if getattr(args, "ephemeral", False):
@@ -2344,13 +2414,14 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
     eff_harness = _infer_effective_harness(args)
     if command != "wait" and (
         command == "status"
+        or (command == "read" and getattr(args, "request_id", None) and eff_harness in (None, "__session_auto__"))
         or eff_harness == "__session_auto__"
         or eff_harness == "all"
         or (eff_harness is not None and eff_harness != "codex")
     ):
         return await _run_local_driver_command(
             args,
-            effective_harness=eff_harness or "codex",
+            effective_harness=eff_harness or ("agy" if command == "read" and getattr(args, "request_id", None) else "codex"),
             actor=explicit_actor if args.external else actor,
             body=body,
             request_id=request_id,
@@ -2360,8 +2431,9 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
     local_sessions: list[dict[str, str]] = []
     if command == "wait":
         raw_sessions = list(getattr(args, "session", []) or [])
-        if not args.thread and not args.name and not args.inbox and not raw_sessions:
-            raise UsageFailure("Specify at least one --thread, --session, --name, or --inbox")
+        wait_req_id = getattr(args, "request_id", None)
+        if not args.thread and not args.name and not args.inbox and not raw_sessions and not wait_req_id:
+            raise UsageFailure("Specify at least one --thread, --session, --name, --inbox, or --request-id")
         if args.inbox_kind and not args.inbox:
             raise UsageFailure("--inbox-kind requires --inbox")
         if args.doorbell and not args.inbox:
@@ -2370,6 +2442,29 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
             raise UsageFailure("--no-advance requires --consumer")
         if args.peek and not args.consumer:
             raise UsageFailure("--peek requires --consumer")
+        if wait_req_id and not raw_sessions and not args.thread and not args.name and not args.inbox:
+            if args.consumer or args.wake_on_marker or args.idle_timeout or args.no_advance or args.peek or getattr(args, "from_now", False):
+                raise UsageFailure("--request-id wait cannot be combined with --consumer, --wake-on-marker, --idle-timeout, --no-advance, --peek, or --from-now")
+            resolved_req_cfg = resolve_state_dir(
+                home=args.home,
+                state_dir=getattr(args, "state_dir", None),
+                bus_dir=getattr(args, "bus_dir", None),
+                config_path=args.config_file,
+                bus_only=False,
+            )
+            drv_store = SessionOverlayStore(resolved_req_cfg["effectiveStateDir"])
+            receipt = drv_store.read_receipt(wait_req_id)
+            if not isinstance(receipt, dict) or not receipt.get("harness") or not receipt.get("sessionId"):
+                raise UsageFailure(f"No driver receipt found for --request-id '{wait_req_id}'")
+            rec_turn = (receipt.get("result") or {}).get("turnId") if isinstance(receipt.get("result"), dict) else None
+            if not rec_turn:
+                raise UsageFailure(f"Receipt '{wait_req_id}' has no turnId recorded yet")
+            if args.turn and args.turn != rec_turn:
+                raise UsageFailure(f"--turn '{args.turn}' does not match receipt turn '{rec_turn}'")
+            waited = await wait_for_turn_completion(
+                drv_store, str(receipt["harness"]), str(receipt["sessionId"]), str(rec_turn), timeout=args.timeout
+            )
+            return {**waited, "requestId": wait_req_id}
 
         local_threads, local_names, local_inboxes, remote_targets = list(args.thread), list(args.name), list(args.inbox), {}
         if registry is not None:
@@ -2425,6 +2520,10 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
         if remote_targets:
             if args.turn:
                 raise UsageFailure("--turn is only supported for single-thread local wait")
+            if getattr(args, "request_id", None):
+                raise UsageFailure("--request-id wait is only supported for local non-Codex driver sessions")
+            if getattr(args, "from_now", False):
+                raise UsageFailure("--from-now is only supported for local non-Codex driver sessions")
             local_tasks_obj = None
             local_rows: list[dict] = []
             if local_threads or local_names or local_inboxes:
@@ -2471,10 +2570,35 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
 
         # Pure local driver-session wait (zero Codex binary dependency, unified CursorStore on busDir!)
         if resolved_local_sessions and not local_threads and not local_names and not local_inboxes:
-            if args.turn:
-                raise UsageFailure("--turn is only supported for single-thread Codex wait")
             assert local_state_root is not None and resolved_wait_cfg is not None
             drv_store = SessionOverlayStore(local_state_root)
+            wait_req_id = getattr(args, "request_id", None)
+            if args.turn or wait_req_id:
+                if (len(resolved_local_sessions) != 1
+                        or args.consumer or args.wake_on_marker or args.idle_timeout or args.no_advance or args.peek or getattr(args, "from_now", False)):
+                    raise UsageFailure(
+                        "--turn/--request-id wait requires a single --session without --consumer, --wake-on-marker, --idle-timeout, --no-advance, --peek, or --from-now"
+                    )
+                target_item = resolved_local_sessions[0]
+                target_turn = args.turn
+                if wait_req_id:
+                    receipt = drv_store.read_receipt(wait_req_id)
+                    if not isinstance(receipt, dict):
+                        raise UsageFailure(f"No driver receipt found for --request-id '{wait_req_id}'")
+                    if receipt.get("sessionId") and receipt["sessionId"] != target_item["sessionId"]:
+                        raise UsageFailure(
+                            f"--request-id '{wait_req_id}' belongs to session '{receipt['sessionId']}', not '{target_item['sessionId']}'"
+                        )
+                    rec_turn = (receipt.get("result") or {}).get("turnId") if isinstance(receipt.get("result"), dict) else None
+                    if not rec_turn:
+                        raise UsageFailure(f"Receipt '{wait_req_id}' has no turnId recorded yet")
+                    if target_turn and target_turn != rec_turn:
+                        raise UsageFailure(f"--turn '{target_turn}' does not match receipt turn '{rec_turn}'")
+                    target_turn = str(rec_turn)
+                waited = await wait_for_turn_completion(
+                    drv_store, target_item["harness"], target_item["sessionId"], str(target_turn), timeout=args.timeout
+                )
+                return {**waited, **({"requestId": wait_req_id} if wait_req_id else {})}
             cursors = CursorStore(
                 resolved_wait_cfg["effectiveBusDir"],
                 doorbell_base(),
@@ -2491,6 +2615,7 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
                 consumer=args.consumer,
                 no_advance=args.no_advance,
                 peek_only=args.peek,
+                from_now=getattr(args, "from_now", False),
                 timeout=args.timeout,
                 idle_timeout=args.idle_timeout,
                 commit_callbacks=commit_callbacks,
@@ -2511,6 +2636,10 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
             raise UsageFailure(
                 "--turn is only supported for single-thread wait without multi-target, session, inbox, marker, consumer, or idle-timeout options"
             )
+        if getattr(args, "request_id", None):
+            raise UsageFailure("--request-id wait is only supported for single local non-Codex driver sessions")
+        if getattr(args, "from_now", False):
+            raise UsageFailure("--from-now is only supported for local non-Codex driver sessions")
 
     if command == "inbox":
         if args.inbox_command == "list":
@@ -2560,6 +2689,8 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
         description.pop("harness", None)
     if description.get("backend") is None:
         description.pop("backend", None)
+    if description.get("app_project") is None:
+        description.pop("app_project", None)
     if description.get("permission_mode") is None:
         description.pop("permission_mode", None)
     if description.get("service_tier") is None:

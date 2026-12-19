@@ -611,6 +611,15 @@ class CursorStore:
         async with locked(self.lock_path(consumer), timeout=30, shared_fs=self.shared_fs):
             atomic_json(self.path(consumer), payload)
 
+    async def update_digest(self, consumer: str, sessions: dict[str, dict]) -> None:
+        """Atomically update only the `digest` baseline under the consumer lock without touching wait cursors."""
+        consumer = validate_name(consumer, "consumer")
+        async with locked(self.lock_path(consumer), timeout=30, shared_fs=self.shared_fs):
+            current = self.load(consumer)
+            current["digest"] = {"sessions": copy.deepcopy(sessions), "updatedAt": time.time()}
+            current["updatedAt"] = time.time()
+            atomic_json(self.path(consumer), current)
+
     async def ack_inbox(self, consumer: str, channel: str, seq: int) -> dict:
         consumer = validate_name(consumer, "consumer")
         channel = validate_name(channel, "channel")

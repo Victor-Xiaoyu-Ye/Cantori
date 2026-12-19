@@ -63,15 +63,18 @@ class AgyDriver(DetachedCliDriver):
                         binary=None, version=None, installHint="Run hmux agy-app doctor", searchedPaths=[])
         return info
 
-    async def create(self, *, backend=None, **kwargs):
+    async def create(self, *, backend=None, app_project=None, **kwargs):
         backend = backend or self.driver_config.get("backend", "cli")
         if backend == "app":
             if not (kwargs.get("message") or "").strip():
                 raise ConfigUsageError("App creation requires a message")
             if kwargs.get("ephemeral") or kwargs.get("cwd"):
                 raise ConfigUsageError("App uses a persistent project. Omit --ephemeral and --cwd")
-            result = await _App(self.store, agy_app.project_id()).create(**kwargs)
+            preferred = app_project or self.driver_config.get("appProject")
+            result = await _App(self.store, agy_app.project_id(preferred)).create(**kwargs)
         elif backend == "cli":
+            if app_project:
+                raise ConfigUsageError("--app-project requires --backend app")
             result = await super().create(**kwargs)
         else:
             raise ConfigUsageError("Unsupported agy backend")
@@ -304,12 +307,13 @@ class _App(DetachedCliDriver):
         return {"backend": "app", "appProject": self.project}
 
     def require_binary(self):
-        if agy_app.project_id() != self.project or not agy_app.doctor()["sidecarRunning"]:
+        if not agy_app.is_project_available(self.project):
             raise ConfigUsageError("Bound App project unavailable. Run hmux agy-app doctor")
         return sys.executable
 
     def native_storage_root(self):
-        return str(agy_app._data())
+        _, root = agy_app.data_dir_for_project(self.project, allow_default_fallback=True)
+        return str(root)
 
     def build_cli_args(self, *, session, is_first_turn, model=None, **_):
         return [model] if model else []

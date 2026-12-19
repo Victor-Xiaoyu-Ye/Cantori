@@ -73,6 +73,14 @@ def select_last_turn(result: dict[str, Any]) -> dict[str, Any]:
     return {**result, "events": [e for e in events if target and e.get("turnId") == target]}
 
 
+def select_turn(result: dict[str, Any], turn_id: str) -> dict[str, Any]:
+    """Filter events strictly to one requested turnId without modifying any cursor."""
+    target = (turn_id or "").strip()
+    if not target:
+        raise ConfigUsageError("--turn must not be empty")
+    return {**result, "turnId": target, "events": [e for e in result["events"] if e.get("turnId") == target]}
+
+
 DETACHED_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
 
 
