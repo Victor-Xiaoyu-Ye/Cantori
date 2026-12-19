@@ -1390,9 +1390,9 @@ def _validate_target_options(args, harness, actor):
         if (getattr(args, "turn", None) or getattr(args, "request_id", None)) and (args.limit is not None or args.cursor is not None):
             raise UsageFailure("--turn/--request-id cannot be combined with --limit or --cursor")
         if harness in (None, "codex"):
-            if getattr(args, "turn", None):
+            if getattr(args, "turn", None) and (harness == "codex" or not getattr(args, "request_id", None)):
                 raise UnsupportedCapabilityError("codex", "read_turn", "read --turn is currently supported for non-Codex drivers")
-            if getattr(args, "request_id", None) and getattr(args, "thread", None):
+            if getattr(args, "request_id", None) and (harness == "codex" or getattr(args, "thread", None)):
                 raise UnsupportedCapabilityError("codex", "read_request_id", "read --request-id is currently supported for non-Codex drivers")
         if harness in (None, "codex") and args.cursor is not None:
             raise UnsupportedCapabilityError("codex", "cursor", "Codex threads do not support --cursor incremental reads")
@@ -1473,19 +1473,23 @@ async def _dispatch_remote_command(args, registry: NodeRegistry, spec, *, actor:
     capability = {"models": "codexModels", "archive": "codexArchive",
                   "unarchive": "codexUnarchive", "compact": "codexCompact"}.get(command)
     if command == "read":
-        if eff_harness in (None, "codex"):
+        if getattr(args, "turn", None) or getattr(args, "request_id", None):
+            capability = "driverReadTurn"
+        elif eff_harness in (None, "codex"):
             if args.last or args.limit is not None:
                 capability = "codexReadLimit"
         elif args.last:
             capability = "driverReadLast"
+    ping = None
     if capability:
         ping = await transport.call("ping", {}, origin_node=registry.local_node_id, timeout=30.0)
         caps = ping.get("capabilities")
         if not isinstance(caps, dict) or caps.get(capability) is not True:
-            hint = " Omit --last/--limit only to explicitly read all history." if command == "read" else ""
+            hint = " Omit --last/--limit only to explicitly read all history." if command == "read" and capability != "driverReadTurn" else ""
+            ver_msg = "Upgrade the remote harness-mux node to v1.2.0+." if capability == "driverReadTurn" else "Upgrade both harness-mux clients to v0.9.2+."
             raise RemoteRpcError(
                 f"Remote node '{spec.name}' lacks {capability} for {command}. "
-                f"Upgrade both harness-mux clients to v0.9.2+.{hint}",
+                f"{ver_msg}{hint}",
                 exit_code=2, error_type="UnsupportedRemoteCapability", node=spec.name,
             )
     if command == "models" or command in THREAD_OPERATIONS:
@@ -1502,10 +1506,10 @@ async def _dispatch_remote_command(args, registry: NodeRegistry, spec, *, actor:
         )
     org_op, org_args = _organization_route(args, eff_harness)
     required = organization_requirements(org_op, org_args)
-    ping = None
     check_prefix = args.external and command in {"create", "fork", "resume", "send"} and not protected
     if command in {"section", "rename"}:
-        ping = await transport.call("ping", {}, origin_node=registry.local_node_id, timeout=30.0)
+        if ping is None:
+            ping = await transport.call("ping", {}, origin_node=registry.local_node_id, timeout=30.0)
         require_remote_features(ping, spec.name, required or {SECTIONS})
         if org_op == "section.list":
             return await transport.call(org_op, org_args, origin_node=registry.local_node_id, timeout=45.0)
@@ -1513,7 +1517,8 @@ async def _dispatch_remote_command(args, registry: NodeRegistry, spec, *, actor:
         return await transport.call(op, params, request_id=request_id, sender=qualified_sender,
                                     origin_node=registry.local_node_id, external=args.external, mutating=True)
     if service_tier is not None or exact_fork or check_prefix or (required and not protected):
-        ping = await transport.call("ping", {}, origin_node=registry.local_node_id, timeout=30.0)
+        if ping is None:
+            ping = await transport.call("ping", {}, origin_node=registry.local_node_id, timeout=30.0)
         caps = ping.get("capabilities")
         require_remote_features(ping, spec.name, required)
         if check_prefix:
@@ -1528,12 +1533,13 @@ async def _dispatch_remote_command(args, registry: NodeRegistry, spec, *, actor:
             )
     if command in {"create", "fork", "send", "read", "status", "interrupt", "list"} and (
         command == "status"
+        or (command == "read" and getattr(args, "request_id", None) and eff_harness in (None, "__session_auto__"))
         or eff_harness == "__session_auto__"
         or eff_harness == "all"
         or (eff_harness is not None and eff_harness != "codex")
     ):
-        route_harness = None if eff_harness == "__session_auto__" else eff_harness
-        if eff_harness == "__session_auto__":
+        route_harness = None if eff_harness in (None, "__session_auto__") else eff_harness
+        if eff_harness in (None, "__session_auto__"):
             rpc_op = f"driver.{command}"
             canonical_harness = None
         else:
@@ -1582,11 +1588,21 @@ async def _dispatch_remote_command(args, registry: NodeRegistry, spec, *, actor:
         if command == "create" and args.backend:
             drv_args["backend"] = args.backend
             required.add("agyBackend")
+        if command == "create" and getattr(args, "app_project", None):
+            drv_args["appProject"] = args.app_project
+            required.add("agyAppProject")
         call_timeout = 60.0
         if command == "read" and args.last:
             drv_args["last"] = True
+        if command == "read" and getattr(args, "request_id", None):
+            drv_args["readRequestId"] = args.request_id
         if drv_args.get("wait"):
             call_timeout = drv_args["timeout"] + 30.0 if drv_args["timeout"] else None
+        agy_req = required & {"agyBackend", "agyAppProject"}
+        if agy_req:
+            if ping is None:
+                ping = await transport.call("ping", {}, origin_node=registry.local_node_id, timeout=30.0)
+            require_remote_features(ping, spec.name, agy_req)
         if eff_harness in ("acp", "__session_auto__") and command in ("create", "send"):
             features = acp_v1.required_features(drv_args)
             if features:
@@ -2186,18 +2202,101 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
         args.node = args.models_node
     actor, explicit_actor = _resolve_actor(args)
     if command == "agy-app":
-        if _resolve_node_arg(args) not in (None, "local"):
-            raise UsageFailure("Run agy-app on the Antigravity App host")
+        app_node = _resolve_node_arg(args)
         if args.external and args.app_action in ("create", "send", "notify", "adopt") and not explicit_actor:
             raise UsageFailure("External writes require --as or --sender attribution")
+        if app_node not in (None, "local"):
+            if app_node == "all" or args.app_action != "notify":
+                raise UsageFailure("Run agy-app on the Antigravity App host (only 'agy-app notify' supports remote --node)")
+            app_registry = NodeRegistry.load(
+                home=args.home,
+                state_dir=getattr(args, "state_dir", None),
+                bus_dir=getattr(args, "bus_dir", None),
+                config_path=args.config_file,
+                bus_only=False,
+            )
+            spec = app_registry.resolve_layer1(app_node)
+            if spec is not None:
+                notify_msg = _read_text_input(getattr(args, "message", None), getattr(args, "message_file", None))
+                if not notify_msg or not notify_msg.strip() or not getattr(args, "request_id", "").strip():
+                    raise UsageFailure("A nonblank message and request ID are required")
+                transport = SshTransport(spec)
+                ping = await transport.call("ping", {}, origin_node=app_registry.local_node_id, timeout=30.0)
+                require_remote_features(ping, spec.name, {"agyAppNotify"})
+                qualified_sender = app_registry.qualify_sender(explicit_actor if args.external else actor)
+                return await transport.call(
+                    "agy_app.notify",
+                    {
+                        "conversation": str(args.conversation),
+                        "project": getattr(args, "project", None),
+                        "message": notify_msg,
+                        "title": getattr(args, "title", None),
+                    },
+                    request_id=args.request_id.strip(),
+                    sender=qualified_sender,
+                    origin_node=app_registry.local_node_id,
+                    external=args.external,
+                    mutating=True,
+                    timeout=60.0,
+                )
         return agy_app.run(args, _read_text_input(getattr(args, "message", None), getattr(args, "message_file", None)))
     if command == "recover":
-        if _resolve_node_arg(args) not in (None, "local"):
-            raise UsageFailure("Run recover on the target host")
+        rec_node = _resolve_node_arg(args)
+        if rec_node == "all":
+            raise UsageFailure("--node all is not supported for recover")
+        if rec_node not in (None, "local"):
+            rec_registry = NodeRegistry.load(
+                home=args.home,
+                state_dir=getattr(args, "state_dir", None),
+                bus_dir=getattr(args, "bus_dir", None),
+                config_path=args.config_file,
+                bus_only=False,
+            )
+            spec = rec_registry.resolve_layer1(rec_node)
+            if spec is not None:
+                transport = SshTransport(spec)
+                ping = await transport.call("ping", {}, origin_node=rec_registry.local_node_id, timeout=30.0)
+                require_remote_features(ping, spec.name, {"requestRecover"})
+                params = {"requestId": args.request_id}
+                if getattr(args, "project", None):
+                    params["project"] = args.project
+                return await transport.call("recover", params, origin_node=rec_registry.local_node_id, timeout=30.0)
         return digest.recover_local(args)
     if command == "digest":
-        if _resolve_node_arg(args) not in (None, "local"):
-            raise UsageFailure("Run digest on the target host")
+        dig_node = _resolve_node_arg(args)
+        if dig_node == "all":
+            raise UsageFailure("--node all is not supported for digest")
+        if dig_node not in (None, "local"):
+            dig_registry = NodeRegistry.load(
+                home=args.home,
+                state_dir=getattr(args, "state_dir", None),
+                bus_dir=getattr(args, "bus_dir", None),
+                config_path=args.config_file,
+                bus_only=False,
+            )
+            spec = dig_registry.resolve_layer1(dig_node)
+            if spec is not None:
+                transport = SshTransport(spec)
+                ping = await transport.call("ping", {}, origin_node=dig_registry.local_node_id, timeout=30.0)
+                require_remote_features(ping, spec.name, {"sessionDigest"})
+                remote_consumer = args.consumer if dig_registry.is_same_bus(spec) else dig_registry.qualify_sender(args.consumer)
+                mail_actor = getattr(args, "sub_as", None) or (explicit_actor if args.external else actor)
+                qualified_sender = dig_registry.qualify_sender(explicit_actor if args.external else actor)
+                return await transport.call(
+                    "digest",
+                    {
+                        "consumer": remote_consumer,
+                        "harness": args.harness,
+                        "scope": getattr(args, "scope", None),
+                        "allMail": bool(getattr(args, "all_mail", False)),
+                        "noAdvance": bool(getattr(args, "no_advance", False)),
+                        "mailActor": mail_actor,
+                    },
+                    sender=qualified_sender,
+                    origin_node=dig_registry.local_node_id,
+                    external=args.external,
+                    timeout=45.0,
+                )
         return await digest.run_digest(args, actor=explicit_actor if args.external else actor)
     if command == "handoff":
         return await handoff.run(args, node_arg=_resolve_node_arg(args))
@@ -2445,6 +2544,23 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
         if wait_req_id and not raw_sessions and not args.thread and not args.name and not args.inbox:
             if args.consumer or args.wake_on_marker or args.idle_timeout or args.no_advance or args.peek or getattr(args, "from_now", False):
                 raise UsageFailure("--request-id wait cannot be combined with --consumer, --wake-on-marker, --idle-timeout, --no-advance, --peek, or --from-now")
+            if node_arg not in (None, "local") and registry is not None:
+                spec = registry.resolve_layer1(node_arg)
+                if spec is not None:
+                    transport = SshTransport(spec)
+                    ping = await transport.call("ping", {}, origin_node=registry.local_node_id, timeout=30.0)
+                    require_remote_features(ping, spec.name, {"driverWaitTurn"})
+                    wait_args = {"readRequestId": wait_req_id, "timeout": args.timeout}
+                    if args.turn:
+                        wait_args["turn"] = args.turn
+                    return await transport.call_wait(
+                        wait_args,
+                        op="driver.wait_turn",
+                        sender=registry.qualify_sender(explicit_actor if args.external else actor),
+                        origin_node=registry.local_node_id,
+                        external=args.external,
+                        timeout=args.timeout,
+                    )
             resolved_req_cfg = resolve_state_dir(
                 home=args.home,
                 state_dir=getattr(args, "state_dir", None),
@@ -2518,12 +2634,53 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
             local_state_root = None
 
         if remote_targets:
-            if args.turn:
-                raise UsageFailure("--turn is only supported for single-thread local wait")
-            if getattr(args, "request_id", None):
-                raise UsageFailure("--request-id wait is only supported for local non-Codex driver sessions")
-            if getattr(args, "from_now", False):
-                raise UsageFailure("--from-now is only supported for local non-Codex driver sessions")
+            wait_req_id = getattr(args, "request_id", None)
+            if args.turn or wait_req_id:
+                if (local_threads or local_names or local_inboxes or resolved_local_sessions
+                        or len(remote_targets) != 1
+                        or args.consumer or args.wake_on_marker or args.idle_timeout or args.no_advance or args.peek or getattr(args, "from_now", False)):
+                    raise UsageFailure(
+                        "--turn/--request-id remote wait requires a single non-Codex --session without --consumer, --wake-on-marker, --idle-timeout, --no-advance, --peek, or --from-now"
+                    )
+                remote_node_name, bucket = next(iter(remote_targets.items()))
+                if bucket.get("threads") or bucket.get("names") or bucket.get("inboxes") or len(bucket.get("sessions") or []) != 1:
+                    raise UsageFailure("--turn/--request-id remote wait requires a single non-Codex --session")
+                spec = registry.resolve_layer1(remote_node_name)
+                assert spec is not None
+                target_sess = bucket["sessions"][0]
+                transport = SshTransport(spec)
+                ping = await transport.call("ping", {}, origin_node=registry.local_node_id, timeout=30.0)
+                require_remote_features(ping, spec.name, {"driverWaitTurn"})
+                wait_args = {
+                    "harness": target_sess.get("harness"),
+                    "sessionId": target_sess["sessionId"],
+                    "timeout": args.timeout,
+                }
+                if args.turn:
+                    wait_args["turn"] = args.turn
+                if wait_req_id:
+                    wait_args["readRequestId"] = wait_req_id
+                return await transport.call_wait(
+                    wait_args,
+                    op="driver.wait_turn",
+                    sender=registry.qualify_sender(explicit_actor if args.external else actor),
+                    origin_node=registry.local_node_id,
+                    external=args.external,
+                    timeout=args.timeout,
+                )
+            from_now_flag = bool(getattr(args, "from_now", False))
+            if from_now_flag:
+                if args.consumer:
+                    raise UsageFailure("--from-now cannot be combined with --consumer")
+                if local_threads or local_names or local_inboxes or any(
+                    b.get("threads") or b.get("names") or b.get("inboxes") for b in remote_targets.values()
+                ):
+                    raise UsageFailure("--from-now is only supported for non-Codex driver sessions")
+                for remote_node_name in remote_targets:
+                    spec = registry.resolve_layer1(remote_node_name)
+                    assert spec is not None
+                    ping = await SshTransport(spec).call("ping", {}, origin_node=registry.local_node_id, timeout=30.0)
+                    require_remote_features(ping, spec.name, {"driverWaitTurn"})
             local_tasks_obj = None
             local_rows: list[dict] = []
             if local_threads or local_names or local_inboxes:
@@ -2566,6 +2723,7 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
                 peek=args.peek,
                 provider=args.provider,
                 doorbell_mode=args.doorbell,
+                from_now=from_now_flag,
             )
 
         # Pure local driver-session wait (zero Codex binary dependency, unified CursorStore on busDir!)

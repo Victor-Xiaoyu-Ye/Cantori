@@ -4,6 +4,13 @@
 
 [Harness Mux](https://github.com/xukp20/harness-mux)（原名 `codex-provider-runtime`）的版本变更记录。
 
+## [1.2.0] - 2026-12-19
+
+- **Antigravity App 多项目 Sidecar、轻通知与接管已有会话**：保持默认 `hmux` sidecar 项目隔离不变，新增 `hmux agy-app projects|attach|detach` 按需挂载其他已有 App 项目，并在 `create --app-project` 或 `config set --agy-app-project` 指定目标项目；新增 `hmux agy-app notify`（不带 `--as-user`、不校验历史与 `Stop` 的同项目轻通知）与 `hmux agy-app adopt`（用户显式授权接管同项目空闲手工会话并保留完整历史）。
+- **超长回复全文自动恢复**：当 Antigravity App 精简日志 `transcript.jsonl` 截断超长答复时，自动按行号从 `transcript_full.jsonl` 回读完整正文，不可用时显式标记 `truncated: true` 与 `completionWarning`；同时包含前台结束与原生后台任务唤醒分离修复。
+- **按轮次精准等待/回读、四态恢复与增量摘要**：非 Codex 驱动新增 `wait --turn`、`wait --request-id`、`wait --from-now` 与 `read --turn` / `read --request-id`；新增只读四态核查 `hmux recover --request-id`（明确区分 `accepted` / `delivered` / `completed` / `failed` / `delivery_unknown`，并在 runner 异常退出时自动对照 App 原生日志修正状态）及增量汇总 `hmux digest --consumer`（仅输出状态变化、阻塞与未读紧急邮件）。
+- **跨节点 `--node` RPC 能力协商**：`create --app-project`、`read/wait --turn|--request-id|--from-now`、`recover`、`digest` 与 `agy-app notify` 均支持跨节点调用与能力协商（老节点明确提示升级，不静默丢参数）。
+
 ## [1.1.0] - 2026-12-16
 
 - Antigravity App 通过官方 Sidecar 接入 `agy`，统一创建、续聊、列表、状态、读回、等待和观察。现有 CLI 会话仍绑定 CLI。

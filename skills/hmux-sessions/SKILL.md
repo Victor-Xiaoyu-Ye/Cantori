@@ -7,7 +7,7 @@ Invoke `hmux` from the wheel environment. For tool-sources, resolve skill links 
 
 ## Guardrails
 
-- For `agy`, check `hmux agy-app doctor` and choose `--backend app` or `--backend cli` at creation. Follow up by session ID. Use [App setup](../../docs/harnesses/gemini.md#5-native-antigravity-app-conversations) for permissions, model fallback and uncertain delivery. Never switch backend on failure. App background wakes can follow the foreground reply without a new hmux turn. Check `appObservation` in status and `hmux agy-app read --conversation UUID` for the current result. Wait for a current Stop before sending.
+- For `agy`, check `hmux agy-app doctor` and choose `--backend app` or `--backend cli` at creation (optionally `--app-project <NAME|UUID>` after `hmux agy-app attach --project <NAME> --apply`). Follow up by session ID. Use [App setup](../../docs/harnesses/gemini.md#5-native-antigravity-app-conversations) for multi-project sidecars, `agy-app notify`/`adopt`, model fallback, and uncertain delivery. Never switch backend on failure. Check `hmux recover --request-id <REQ>` on exit 7 or uncertain delivery before retrying. App background wakes can follow the foreground reply without a new hmux turn; check `appObservation` in status and `hmux agy-app read --conversation UUID` for the latest reply. Wait for a current Stop before sending.
 
 - For new sessions, prefer a 10–20 character `--title` and a [`--tag`](../../docs/session-organization.md). External messages have no prefix by default.
 - Pass `--harness <claude|pi|agy|dsh|acp>` on `create`; for `--harness acp`, also pass `--agent <profile>` unless `drivers.acp.defaultAgent` is configured.
@@ -23,7 +23,10 @@ hmux create --harness claude --ephemeral --wait --format quiet --message "Summar
 hmux create --harness acp --agent cursor --cwd /abs/repo --message "Audit diff" --wait
 git diff | hmux send --session last --message-file - --message "Check edge cases" --wait
 hmux list --harness all --limit 10 --format text
-hmux wait --session <ID> --timeout 1800  # inspect worst/events even on exit 0
+hmux wait --session <ID> --turn <TURN> --timeout 1800   # exact turn wait (or --request-id <REQ> / --from-now)
+hmux read --request-id <REQ> --format quiet             # exact turn output without needing --session
+hmux recover --request-id <REQ> --format text           # read-only 4-state reconciliation (local or --node)
+hmux digest --consumer <NAME> --format text             # read-only delta progress & blockers (local or --node)
 hmux watch --session last --format text
 hmux --node mac-local create --harness pi --title "macOS tests" --tag mac --message "Run macOS tests" --wait
 ```

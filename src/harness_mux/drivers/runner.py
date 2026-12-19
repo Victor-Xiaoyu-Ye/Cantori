@@ -1874,6 +1874,7 @@ async def wait_for_turn_completion(
     *,
     timeout: float = 3600.0,
     poll_interval: float = 0.15,
+    cancel_event: asyncio.Event | None = None,
 ) -> dict[str, Any]:
     """Wait locally for a specific detached driver turn and return that exact turn's persisted result."""
     terminal_kinds = {
@@ -1886,6 +1887,13 @@ async def wait_for_turn_completion(
     }
     deadline = time.monotonic() + timeout if timeout else None
     while True:
+        if cancel_event is not None and cancel_event.is_set():
+            return {
+                "harness": harness,
+                "sessionId": session_id,
+                "turnId": turn_id,
+                "status": "cancelled",
+            }
         rec = reconcile_session_liveness(store, harness, session_id)
         if rec is None:
             return {"harness": harness, "sessionId": session_id, "turnId": turn_id, "status": "failed"}
@@ -1931,4 +1939,10 @@ async def wait_for_turn_completion(
                 "status": "timeout",
             }
         step = poll_interval if deadline is None else min(poll_interval, max(0.02, deadline - time.monotonic()))
-        await asyncio.sleep(step)
+        if cancel_event is not None:
+            try:
+                await asyncio.wait_for(cancel_event.wait(), timeout=step)
+            except asyncio.TimeoutError:
+                pass
+        else:
+            await asyncio.sleep(step)

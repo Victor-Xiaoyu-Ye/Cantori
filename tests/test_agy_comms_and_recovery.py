@@ -640,3 +640,218 @@ def test_audit_regressions_detach_digest_cursor_stale_trunc_and_cli_guards(env_h
     assert cli.main([*common, "read", "--harness", "claude", "--session", "c1", "--request-id", "req-agy-only"]) == 2
     assert "belongs to harness 'agy'" in capsys.readouterr().err
 
+
+# ---------------------------------------------------------------------------
+# 6. Cross-node RPC forwarding & capability negotiation
+# ---------------------------------------------------------------------------
+
+
+def test_cross_node_rpc_new_capabilities_end_to_end(env_home, monkeypatch, capsys):
+    from harness_mux import rpc
+
+    caps = rpc.ping_capabilities()
+    for cap in ("agyAppProject", "agyAppNotify", "driverReadTurn", "driverWaitTurn", "requestRecover", "sessionDigest"):
+        assert caps[cap] is True
+    assert "driver.wait_turn" in rpc.DRIVER_RPC_OPS
+
+    local_state = env_home / "local-state"
+    remote_state = env_home / "remote-state"
+    _seed_two_turn_session(remote_state)
+
+    cfg_path = env_home / "nodes-config.json"
+    app.atomic_json(
+        cfg_path,
+        {
+            "nodeId": "mac-client",
+            "stateDir": str(local_state),
+            "busDir": str(local_state),
+            "nodes": {
+                "peer": {"target": "peer-host", "bus": "remote-bus"},
+            },
+        },
+    )
+
+    remote_cfg_path = env_home / "remote-config.json"
+    app.atomic_json(
+        remote_cfg_path,
+        {
+            "nodeId": "peer",
+            "stateDir": str(remote_state),
+            "busDir": str(remote_state),
+        },
+    )
+
+    async def fake_call(self, op, args, *, request_id=None, sender=None, origin_node=None,
+                        external=False, mutating=False, timeout=60.0):
+        env = {
+            "protoVersion": rpc.PROTO_VERSION,
+            "op": op,
+            "args": args,
+            "requestId": request_id,
+            "sender": sender,
+            "originNode": origin_node,
+            "external": external,
+        }
+        return await rpc.dispatch_rpc_request(
+            env,
+            defaults={
+                "stateDir": str(remote_state),
+                "busDir": str(remote_state),
+                "configFile": str(remote_cfg_path),
+            },
+        )
+
+    async def fake_call_wait(self, args, *, op="wait", sender=None, origin_node=None,
+                             external=False, cancel_event=None, timeout=3600.0):
+        env = {
+            "protoVersion": rpc.PROTO_VERSION,
+            "op": op,
+            "args": args,
+            "sender": sender,
+            "originNode": origin_node,
+            "external": external,
+        }
+        return await rpc.dispatch_rpc_request(
+            env,
+            cancel_event=cancel_event,
+            defaults={
+                "stateDir": str(remote_state),
+                "busDir": str(remote_state),
+                "configFile": str(remote_cfg_path),
+            },
+        )
+
+    monkeypatch.setattr(rpc.SshTransport, "call", fake_call)
+    monkeypatch.setattr(rpc.SshTransport, "call_wait", fake_call_wait)
+
+    common = ["--config-file", str(cfg_path), "--state-dir", str(local_state), "--bus-dir", str(local_state)]
+
+    # 1) Remote create --harness agy --backend app --app-project dev
+    captured_create: dict = {}
+    from harness_mux.drivers.agy import AgyDriver
+
+    async def fake_agy_create(self, **kwargs):
+        captured_create.update(kwargs)
+        return {"harness": "agy", "backend": "app", "sessionId": "rem001", "status": "running", "accepted": True}
+
+    monkeypatch.setattr(AgyDriver, "create", fake_agy_create)
+    assert cli.main([
+        *common, "--node", "peer", "create", "--harness", "agy",
+        "--backend", "app", "--app-project", "dev", "--message", "Hi remote", "--request-id", "req-rem-create",
+    ]) == 0
+    created = json.loads(capsys.readouterr().out)
+    assert created["node"] == "peer" and created["sessionId"] == "rem001"
+    assert captured_create["backend"] == "app" and captured_create["app_project"] == "dev"
+
+    # 2) Remote read --turn and read --request-id (without --session!)
+    assert cli.main([*common, "--node", "peer", "read", "--session", "agy:agysess001", "--turn", "turn-0001"]) == 0
+    r1 = json.loads(capsys.readouterr().out)
+    assert r1["turnId"] == "turn-0001" and r1["node"] == "peer"
+    assert any(e.get("text") == "Reply One" for e in r1["events"])
+
+    assert cli.main([*common, "--node", "peer", "read", "--request-id", "req-turn-2"]) == 0
+    r2 = json.loads(capsys.readouterr().out)
+    assert r2["turnId"] == "turn-0002" and r2["requestId"] == "req-turn-2" and r2["node"] == "peer"
+
+    # 3) Remote wait --request-id, wait --session peer:agy:id --turn, and wait --from-now
+    assert cli.main([*common, "--node", "peer", "wait", "--request-id", "req-turn-1", "--timeout", "1"]) == 0
+    w1 = json.loads(capsys.readouterr().out)
+    assert w1["turnId"] == "turn-0001" and w1["requestId"] == "req-turn-1" and w1["node"] == "peer"
+
+    assert cli.main([*common, "wait", "--session", "peer:agy:agysess001", "--turn", "turn-0002", "--timeout", "1"]) == 0
+    w2 = json.loads(capsys.readouterr().out)
+    assert w2["turnId"] == "turn-0002" and w2["node"] == "peer"
+
+    assert cli.main([*common, "--node", "peer", "wait", "--session", "agy:agysess001", "--from-now", "--timeout", "0.2"]) == 5
+    w_now = json.loads(capsys.readouterr().out)
+    assert w_now["status"] == "timeout"
+
+    # 4) Remote recover (both unconfirmed App receipt -> exit 7 AND confirmed CLI receipt -> exit 0)
+    assert cli.main([*common, "--node", "peer", "recover", "--request-id", "req-turn-1"]) == 7
+    rec_unc = json.loads(capsys.readouterr().out)
+    assert rec_unc["deliveryState"] == "accepted" and rec_unc["node"] == "peer"
+
+    remote_store = SessionOverlayStore(remote_state)
+    remote_store.create_session("claude", session_id="clsess01", title="Remote CLI", extra={"status": "completed", "lastTurnId": "turn-c1"})
+    remote_store.append_event("claude", "clsess01", {"kind": "turn_completed", "turnId": "turn-c1", "status": "completed", "text": "CLI done"})
+    remote_store.begin_receipt("req-cli-done", harness="claude", op="send", session_id="clsess01", reservation_id="rc1", fingerprint_payload={"m": "ok"})
+    remote_store.update_receipt("req-cli-done", state="finished", session_id="clsess01", reservation_id="rc1",
+                                result={"harness": "claude", "sessionId": "clsess01", "turnId": "turn-c1", "status": "completed"})
+    assert cli.main([*common, "--node", "peer", "recover", "--request-id", "req-cli-done"]) == 0
+    rec = json.loads(capsys.readouterr().out)
+    assert rec["deliveryState"] == "completed" and rec["node"] == "peer" and rec["reply"] == "CLI done"
+
+    # 5) Remote digest (baseline advance + no-delta second call)
+    assert cli.main([*common, "--node", "peer", "digest", "--consumer", "mac-watcher", "--harness", "agy"]) == 0
+    d1 = json.loads(capsys.readouterr().out)
+    assert d1["node"] == "peer" and d1["hasUpdates"] is True and d1["advanced"] is True
+
+    assert cli.main([*common, "--node", "peer", "digest", "--consumer", "mac-watcher", "--harness", "agy"]) == 0
+    d2 = json.loads(capsys.readouterr().out)
+    assert d2["node"] == "peer" and d2["hasUpdates"] is False and d2["changed"] == []
+
+    # 6) Remote agy-app notify (with external attribution) & host-only guard on attach
+    cid = str(uuid.uuid4())
+    captured_notify: dict = {}
+
+    def fake_notify(**kwargs):
+        captured_notify.update(kwargs)
+        return {"status": "delivered", "deliveryState": "delivered", "conversationId": cid, "project": "dev", "requestId": kwargs["request_id"]}
+
+    monkeypatch.setattr(app, "notify_conversation", fake_notify)
+    assert cli.main([
+        *common, "--node", "peer", "--external", "--as", "MacAgent",
+        "agy-app", "notify", "--conversation", cid, "--message", "Wake up", "--request-id", "req-rn-1",
+    ]) == 0
+    n_res = json.loads(capsys.readouterr().out)
+    assert n_res["status"] == "delivered" and n_res["node"] == "peer"
+    assert captured_notify["conversation"] == cid and captured_notify["request_id"] == "req-rn-1"
+
+    assert cli.main([*common, "--node", "peer", "agy-app", "attach", "--project", "dev"]) == 2
+    assert "only 'agy-app notify' supports remote --node" in capsys.readouterr().err
+
+
+def test_cross_node_capability_negotiation_rejects_old_peer(env_home, monkeypatch, capsys):
+    from harness_mux import rpc
+
+    local_state = env_home / "local-state-old"
+    cfg_path = env_home / "old-peer-config.json"
+    app.atomic_json(
+        cfg_path,
+        {
+            "nodeId": "mac-client",
+            "stateDir": str(local_state),
+            "busDir": str(local_state),
+            "nodes": {"oldpeer": {"target": "old-host"}},
+        },
+    )
+
+    seen_ops: list[str] = []
+
+    async def fake_old_call(self, op, args, **kwargs):
+        seen_ops.append(op)
+        if op == "ping":
+            return {"ok": True, "node": "oldpeer", "version": "1.0.0", "capabilities": {}}
+        raise AssertionError(f"Should not send unsupported op {op} to old peer")
+
+    monkeypatch.setattr(rpc.SshTransport, "call", fake_old_call)
+    common = ["--config-file", str(cfg_path), "--state-dir", str(local_state), "--bus-dir", str(local_state)]
+    cid = str(uuid.uuid4())
+
+    for argv, expected_cap in [
+        (["--node", "oldpeer", "create", "--harness", "agy", "--app-project", "dev", "--message", "hi", "--request-id", "r1"], "agyAppProject"),
+        (["--node", "oldpeer", "read", "--session", "agy:s1", "--turn", "t1"], "driverReadTurn"),
+        (["--node", "oldpeer", "read", "--request-id", "r1"], "driverReadTurn"),
+        (["--node", "oldpeer", "wait", "--request-id", "r1"], "driverWaitTurn"),
+        (["wait", "--session", "oldpeer:agy:s1", "--turn", "t1"], "driverWaitTurn"),
+        (["wait", "--session", "oldpeer:agy:s1", "--from-now", "--timeout", "1"], "driverWaitTurn"),
+        (["--node", "oldpeer", "recover", "--request-id", "r1"], "requestRecover"),
+        (["--node", "oldpeer", "digest", "--consumer", "c1"], "sessionDigest"),
+        (["--node", "oldpeer", "agy-app", "notify", "--conversation", cid, "--message", "hi", "--request-id", "r1"], "agyAppNotify"),
+    ]:
+        assert cli.main([*common, *argv]) == 2
+        err = capsys.readouterr().err
+        assert expected_cap in err
+    assert all(op == "ping" for op in seen_ops)
+
+

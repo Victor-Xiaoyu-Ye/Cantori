@@ -4,6 +4,13 @@
 
 Release history for [Harness Mux](https://github.com/xukp20/harness-mux), formerly `codex-provider-runtime`.
 
+## [1.2.0] - 2026-12-19
+
+- **Multi-project Antigravity App sidecars, lightweight notifications & session adoption**: keep the default `hmux` sidecar isolated while optionally attaching additional App projects via `hmux agy-app projects|attach|detach`, selecting target projects via `create --app-project` or `config set --agy-app-project`. Send lightweight same-project agent notifications (without `--as-user` or history/`Stop` checks) via `hmux agy-app notify`, or explicitly adopt an idle manual App conversation with history intact via `hmux agy-app adopt`.
+- **Automatic full-text transcript recovery**: when Antigravity App truncates long replies (`truncated_fields`) in compact `transcript.jsonl`, `hmux` automatically reads the complete untruncated reply from the line-aligned `transcript_full.jsonl` (or surfaces explicit `truncated: true` and `completionWarning` if unavailable). Includes the foreground completion vs. native background task wakeup separation fix.
+- **Exact turn wait/read, 4-state recovery & delta-only digest**: non-Codex drivers now support `wait --turn`, `wait --request-id`, `wait --from-now`, and `read --turn` / `read --request-id`. Added read-only `hmux recover --request-id` (`accepted` / `delivered` / `completed` / `failed` / `delivery_unknown`) with automatic dead-runner App reconciliation, and `hmux digest --consumer` to summarize only changed progress, blockers, and unread blocking mail.
+- **Cross-node RPC support**: `create --app-project`, `read/wait --turn|--request-id|--from-now`, `recover`, `digest`, and `agy-app notify` work over `--node` with explicit capability negotiation (`agyAppProject`, `agyAppNotify`, `driverReadTurn`, `driverWaitTurn`, `requestRecover`, `sessionDigest`).
+
 ## [1.1.0] - 2026-12-16
 
 - Antigravity App joins the `agy` harness through the official sidecar. Use create, send, list, status, read, wait and watch with either backend. Existing CLI sessions stay on CLI.

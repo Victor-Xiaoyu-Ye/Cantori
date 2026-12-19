@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from contextlib import suppress
 import time
+from types import SimpleNamespace
 from typing import Any
 
 from . import agy_app, snapshot
@@ -471,3 +472,48 @@ def format_digest_text(data: dict[str, Any]) -> str:
         for m in data["unreadMail"]:
             lines.append(f"  - {m['id']} [{m['priority']}] from={m['from']}: {m['subject']}")
     return "\n".join(lines)
+
+
+async def handle_rpc(op: str, args: dict[str, Any], *, actor: str | None = None) -> dict[str, Any]:
+    """Handle remote `recover` and `digest` RPC operations."""
+    base_kwargs = {
+        "home": args.get("home"),
+        "state_dir": args.get("stateDir"),
+        "bus_dir": args.get("busDir"),
+        "config_file": args.get("configFile"),
+        "app_socket": args.get("appSocket"),
+    }
+    if op == "recover":
+        rid = str(args.get("requestId") or "").strip()
+        if not rid:
+            raise ConfigUsageError("recover requires a non-empty 'requestId'")
+        ns = SimpleNamespace(
+            request_id=rid,
+            project=args.get("project"),
+            **base_kwargs,
+        )
+        res = recover_local(ns)
+        resolved = resolve_state_dir(
+            home=base_kwargs["home"],
+            state_dir=base_kwargs["state_dir"],
+            bus_dir=base_kwargs["bus_dir"],
+            config_path=base_kwargs["config_file"],
+            bus_only=False,
+        )
+        res["node"] = resolved["effectiveNodeId"]
+        return res
+    if op == "digest":
+        consumer = str(args.get("consumer") or "").strip()
+        if not consumer:
+            raise ConfigUsageError("digest requires a non-empty 'consumer'")
+        ns = SimpleNamespace(
+            consumer=consumer,
+            harness=args.get("harness") or "all",
+            scope=args.get("scope"),
+            sub_as=args.get("mailActor"),
+            all_mail=bool(args.get("allMail", False)),
+            no_advance=bool(args.get("noAdvance", False)),
+            **base_kwargs,
+        )
+        return await run_digest(ns, actor=actor)
+    raise ConfigUsageError(f"Unsupported digest RPC op: {op}")

@@ -966,6 +966,33 @@ def recover_request(request_id: str, *, project: str | None = None) -> dict:
     return {**obs, "deliveryState": dstate}
 
 
+def notify_conversation(
+    *,
+    conversation: str,
+    message: str,
+    request_id: str,
+    project: str | None = None,
+    title: str | None = None,
+) -> dict:
+    """Send a lightweight agent notification (no --as-user, no history/Stop check) to an App conversation."""
+    try:
+        cid = str(uuid.UUID(str(conversation)))
+    except (ValueError, TypeError) as err:
+        raise ConfigUsageError(f"Invalid conversation UUID '{conversation}'") from err
+    if not isinstance(message, str) or not message.strip() or not isinstance(request_id, str) or not request_id.strip():
+        raise ConfigUsageError("A nonblank message and request ID are required")
+    proj, root = _resolve_target_project_and_root(project, cid, probe_running_sidecars=True)
+    req = {
+        "action": "notify",
+        "project": proj,
+        "conversationId": cid,
+        "message": message,
+        "requestId": request_id.strip(),
+        "title": title,
+    }
+    return _exchange(root, req)
+
+
 def run(args, message):
     action = args.app_action
     if action == "setup":
@@ -989,6 +1016,14 @@ def run(args, message):
         return {"decision": "allow"}
     if action == "recover":
         return recover_request(args.request_id, project=getattr(args, "project", None))
+    if action == "notify":
+        return notify_conversation(
+            conversation=str(args.conversation),
+            message=message or "",
+            request_id=str(getattr(args, "request_id", "") or ""),
+            project=getattr(args, "project", None),
+            title=getattr(args, "title", None),
+        )
 
     cid = str(args.conversation) if action != "create" else None
     proj, root = _resolve_target_project_and_root(

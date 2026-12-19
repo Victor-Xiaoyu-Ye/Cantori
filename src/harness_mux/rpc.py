@@ -31,7 +31,8 @@ from .drivers import (
 from .drivers import acp_v1
 from .drivers.base import decorate_fork_result
 from .drivers.codex import validate_permission_mode, validate_service_tier
-from .drivers.detached import select_last_turn, validate_detached_effort
+from .drivers.detached import select_last_turn, select_turn, validate_detached_effort
+from .drivers.runner import wait_for_turn_completion
 from .drivers.wait import session_cursor_key
 from .inbox import ConsumerBusyError, CursorStore, InboxUsageError
 from .mail import MailUsageError
@@ -55,6 +56,7 @@ DRIVER_RPC_OPS = (
     "driver.fork",
     "driver.wait_peek",
     "driver.wait_commit",
+    "driver.wait_turn",
 )
 TUNNEL_RPC_OPS = (
     "tunnel.register",
@@ -180,6 +182,12 @@ def ping_capabilities() -> dict[str, Any]:
     return {
         "driverOps": list(DRIVER_RPC_OPS),
         "agyBackend": True,
+        "agyAppProject": True,
+        "agyAppNotify": True,
+        "driverReadTurn": True,
+        "driverWaitTurn": True,
+        "requestRecover": True,
+        "sessionDigest": True,
         ORGANIZATION: True,
         SECTIONS: True,
         FILTERS: True,
@@ -841,6 +849,9 @@ async def _dispatch_driver_rpc(
                     targets.append({"harness": rec["harness"], "sessionId": rec["sessionId"]})
         if not targets:
             raise ConfigUsageError("driver.wait_peek requires at least one session target")
+        from_now = bool(args.get("fromNow", False))
+        if from_now and args.get("consumer"):
+            raise ConfigUsageError("--from-now cannot be combined with --consumer")
         cursors = CursorStore(bus_dir, doorbell_base(), shared_fs=shared_bus, node_id=node_id)
         return await wait_driver_sessions(
             registry.store,
@@ -860,7 +871,59 @@ async def _dispatch_driver_rpc(
             commit_callbacks=commit_callbacks,
             delivery_checks=delivery_checks,
             local_state_dir=state_dir,
+            from_now=from_now,
         )
+
+    if op == "driver.wait_turn":
+        read_req_id = str(args.get("readRequestId") or "").strip() or None
+        target_turn = str(args.get("turn") or "").strip() or None
+        raw_h = str(args.get("harness") or "").strip() or None
+        h = normalize_harness_name(raw_h) if raw_h and raw_h != "all" else None
+        sid = str(args.get("sessionId") or args.get("session") or "").strip() or None
+        if h == "codex":
+            raise UnsupportedCapabilityError("codex", "wait_turn", "wait --turn/--request-id is currently supported for non-Codex drivers")
+        if read_req_id:
+            receipt = registry.store.read_receipt(read_req_id)
+            if not isinstance(receipt, dict) or not receipt.get("harness") or not receipt.get("sessionId"):
+                raise ConfigUsageError(f"No driver receipt found for --request-id '{read_req_id}'")
+            rec_harness = str(receipt["harness"])
+            rec_sid = str(receipt["sessionId"])
+            rec_turn = (receipt.get("result") or {}).get("turnId") if isinstance(receipt.get("result"), dict) else None
+            if h and h != rec_harness:
+                raise ConfigUsageError(f"--request-id '{read_req_id}' belongs to harness '{rec_harness}', not '{h}'")
+            if sid:
+                found = registry.store.find_session(harness=h, session_id=sid) if h else registry.store.find_session(session_id=sid)
+                if found["harness"] != rec_harness or found["sessionId"] != rec_sid:
+                    raise ConfigUsageError(
+                        f"--request-id '{read_req_id}' belongs to '{rec_harness}:{rec_sid}', not '{found['harness']}:{found['sessionId']}'"
+                    )
+            if not rec_turn:
+                raise ConfigUsageError(f"Receipt '{read_req_id}' has no turnId recorded yet")
+            if target_turn and target_turn != str(rec_turn):
+                raise ConfigUsageError(f"--turn '{target_turn}' does not match receipt turn '{rec_turn}'")
+            h = rec_harness
+            sid = rec_sid
+            target_turn = str(rec_turn)
+        else:
+            if not sid or not target_turn:
+                raise ConfigUsageError("driver.wait_turn requires 'sessionId' and 'turn', or 'readRequestId'")
+            found = registry.store.find_session(harness=h, session_id=sid) if h else registry.store.find_session(session_id=sid)
+            h = found["harness"]
+            sid = found["sessionId"]
+            if h == "codex":
+                raise UnsupportedCapabilityError("codex", "wait_turn", "wait --turn/--request-id is currently supported for non-Codex drivers")
+        waited = await wait_for_turn_completion(
+            registry.store,
+            h,
+            sid,
+            str(target_turn),
+            timeout=float(args.get("timeout", 3600)),
+            cancel_event=cancel_event,
+        )
+        out = {**waited, "node": node_id}
+        if read_req_id:
+            out["requestId"] = read_req_id
+        return out
 
     harness = str(args.get("harness") or "").strip() or None
     if op == "driver.rename":
@@ -960,6 +1023,8 @@ async def _dispatch_driver_rpc(
         }
         if harness == "agy" and args.get("backend"):
             create_kwargs["backend"] = args["backend"]
+        if harness == "agy" and args.get("appProject"):
+            create_kwargs["app_project"] = str(args["appProject"])
         if harness == "acp":
             create_kwargs["agent"] = args.get("agent")
             create_kwargs.update(acp_v1.driver_kwargs(args))
@@ -976,6 +1041,30 @@ async def _dispatch_driver_rpc(
     # Session-targeted ops: resolve harness, `last`, and unique short prefixes automatically
     sid = args.get("sessionId") or args.get("session") or args.get("thread")
     sname = args.get("name")
+    resolved_read_turn: str | None = None
+    read_req_id = str(args.get("readRequestId") or "").strip() or None if op == "driver.read" else None
+    if op == "driver.read" and read_req_id:
+        receipt = registry.store.read_receipt(read_req_id)
+        if not isinstance(receipt, dict) or not receipt.get("harness") or not receipt.get("sessionId"):
+            raise ConfigUsageError(f"No driver receipt found for --request-id '{read_req_id}'")
+        rec_harness = str(receipt["harness"])
+        rec_sid = str(receipt["sessionId"])
+        rec_turn = (receipt.get("result") or {}).get("turnId") if isinstance(receipt.get("result"), dict) else None
+        if harness and harness != "all" and harness != rec_harness:
+            raise ConfigUsageError(f"--request-id '{read_req_id}' belongs to harness '{rec_harness}', not '{harness}'")
+        if not rec_turn:
+            raise ConfigUsageError(f"Receipt '{read_req_id}' has no turnId recorded yet")
+        if args.get("turn") and str(args["turn"]) != str(rec_turn):
+            raise ConfigUsageError(f"--turn '{args['turn']}' does not match receipt turn '{rec_turn}'")
+        if sid:
+            found_check = registry.store.find_session(harness=rec_harness, session_id=str(sid))
+            if found_check["sessionId"] != rec_sid:
+                raise ConfigUsageError(
+                    f"--request-id '{read_req_id}' belongs to session '{rec_sid}', not '{found_check['sessionId']}'"
+                )
+        harness = rec_harness
+        sid = rec_sid
+        resolved_read_turn = str(rec_turn)
     if harness is None or harness == "all":
         rec = registry.store.find_session(session_id=sid, name=sname)
         harness = rec["harness"]
@@ -1057,17 +1146,24 @@ async def _dispatch_driver_rpc(
             await _anchor_remote_consumer(harness, str(res["sessionId"]), last_seq=0, log_gen=1, only_if_missing=True)
         res = decorate_fork_result(res, harness, body)
     elif op == "driver.read":
+        target_turn = resolved_read_turn or (str(args["turn"]).strip() if args.get("turn") else None)
+        if target_turn and harness == "codex":
+            raise UnsupportedCapabilityError("codex", "read_turn", "read --turn is currently supported for non-Codex drivers")
         wait_secs = float(args.get("waitSeconds") or 0.0)
         if wait_secs < 0 or wait_secs > 30.0:
             wait_secs = min(30.0, max(0.0, wait_secs))
         res = await drv.read(
             str(sid),
-            limit=args.get("limit"),
+            limit=None if target_turn else args.get("limit"),
             cursor=args.get("cursor"),
             wait_seconds=wait_secs,
             read_only=bool(args.get("readOnly", False)),
         )
-        if args.get("last") and harness != "codex":
+        if target_turn and harness != "codex":
+            res = select_turn(res, target_turn)
+            if read_req_id:
+                res["requestId"] = read_req_id
+        elif args.get("last") and harness != "codex":
             res = select_last_turn(res)
     elif op == "driver.status":
         res = await drv.status(str(sid))
@@ -1128,6 +1224,11 @@ async def dispatch_rpc_request(
                 or args.get("backend") not in ("cli", "app")):
             raise ConfigUsageError("Invalid or unnegotiated agy backend")
         required.remove("agyBackend")
+    if "appProject" in args or "agyAppProject" in required:
+        if (op != "driver.create" or args.get("harness") != "agy" or "agyAppProject" not in required
+                or not codex_queue.nonempty(args.get("appProject"))):
+            raise ConfigUsageError("Invalid or unnegotiated agy appProject")
+        required.remove("agyAppProject")
     if required - set(acp_v1.FEATURES) - set(codex_queue.CAPABILITIES.values()) - {fork_boundary.CAPABILITY}:
         raise ConfigUsageError("Unexpected v1.strict requirements")
     if op in STRICT_LOGICAL_OPS and type(envelope.get("external", False)) is not bool:
@@ -1207,6 +1308,32 @@ async def dispatch_rpc_request(
     if op in {"snapshot.get", "snapshot.tail"}:
         from . import snapshot
         return await snapshot.handle_rpc(op, args, cancel_event=cancel_event)
+    if op in {"recover", "digest"}:
+        from . import digest
+        return await digest.handle_rpc(op, args, actor=envelope.get("sender"))
+    if op == "agy_app.notify":
+        from . import agy_app
+        if envelope.get("external") and not codex_queue.nonempty(envelope.get("sender")):
+            raise ConfigUsageError("External writes require --as or --sender attribution")
+        rid = str(envelope.get("requestId") or args.get("requestId") or "").strip()
+        if not rid:
+            raise ConfigUsageError("agy_app.notify requires requestId")
+        res = agy_app.notify_conversation(
+            conversation=str(args.get("conversation") or ""),
+            message=str(args.get("message") or ""),
+            request_id=rid,
+            project=args.get("project"),
+            title=args.get("title"),
+        )
+        resolved_notify = resolve_state_dir(
+            home=args.get("home"),
+            state_dir=args.get("stateDir"),
+            bus_dir=args.get("busDir"),
+            config_path=args.get("configFile"),
+            bus_only=False,
+        )
+        res["node"] = resolved_notify["effectiveNodeId"]
+        return res
     if op in {"driver.create", "driver.send"}:
         target = normalize_harness_name(args["harness"]) if args.get("harness") else None
         if target == "acp" or acp_fields or (target is None and acp_v1.required_features(args)):
@@ -1235,11 +1362,19 @@ async def dispatch_rpc_request(
             raise ConfigUsageError("--limit must be a nonnegative integer")
     if op in {"read", "driver.read"}:
         last = args.get("last", False)
-        if not isinstance(last, bool) or (last and (limit is not None or args.get("cursor") is not None)):
-            raise ConfigUsageError("last must be boolean and cannot be combined with limit or cursor")
+        turn = args.get("turn")
+        read_req = args.get("readRequestId")
+        if not isinstance(last, bool) or (last and (limit is not None or args.get("cursor") is not None or turn is not None or read_req is not None)):
+            raise ConfigUsageError("last must be boolean and cannot be combined with limit, cursor, turn, or readRequestId")
+        if (turn is not None or read_req is not None) and (limit is not None or args.get("cursor") is not None):
+            raise ConfigUsageError("turn/readRequestId cannot be combined with limit or cursor")
         if op == "driver.read" and args.get("harness") is not None:
             args["harness"] = normalize_harness_name(args["harness"])
         if op == "read" or args.get("harness") == "codex":
+            if turn is not None:
+                raise UnsupportedCapabilityError("codex", "read_turn", "read --turn is currently supported for non-Codex drivers")
+            if read_req is not None:
+                raise UnsupportedCapabilityError("codex", "read_request_id", "read --request-id is currently supported for non-Codex drivers")
             if args.get("cursor") is not None:
                 raise UnsupportedCapabilityError("codex", "cursor", "Codex threads do not support --cursor incremental reads")
             if last:
@@ -1844,6 +1979,7 @@ async def wait_across_nodes(
     local_state_dir: Path | None = None,
     local_bus_dir: Path | None = None,
     local_shared_bus: bool = False,
+    from_now: bool = False,
 ) -> dict[str, Any]:
     """Multiplex local + N remote peek-only waits; flush stdout before committing the winning cursor."""
     cancel_event = asyncio.Event()
@@ -1879,6 +2015,7 @@ async def wait_across_nodes(
                 commit_callbacks=local_commits,
                 delivery_checks=local_checks,
                 local_state_dir=local_state_dir,
+                from_now=from_now,
             )
             return registry.local_node_id, res, local_commits, local_checks
         assert local_tasks is not None
@@ -1924,6 +2061,7 @@ async def wait_across_nodes(
                 "fanoutGroup": fanout_group if branch_consumer else None,
                 "timeout": timeout,
                 "idleTimeout": idle_timeout,
+                **({"fromNow": True} if from_now else {}),
             }
         else:
             wait_op = "wait"

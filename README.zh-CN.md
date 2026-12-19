@@ -9,7 +9,7 @@
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/version-1.1.0-blue?style=flat-square" alt="Version 1.1.0" />
+  <img src="https://img.shields.io/badge/version-1.2.0-blue?style=flat-square" alt="Version 1.2.0" />
   <img src="https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square" alt="Python 3.11+" />
   <img src="https://img.shields.io/badge/harnesses-Codex%20%7C%20Claude%20%7C%20Gemini%20%7C%20DSH%20%7C%20Pi%20%7C%20ACP-0f766e?style=flat-square" alt="Codex, Claude, Gemini, DSH, Pi, ACP" />
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-1f2937?style=flat-square" alt="Linux, macOS, Windows" />
@@ -32,11 +32,10 @@
 
 ---
 
-## v1.1.0 新功能
+## v1.2.0 新功能
 
-- 通过同一套会话命令选择 [Antigravity App 或 CLI](docs/zh-CN/harnesses/gemini.md#agy-app)。用 `hmux create --harness agy --backend app --message "你好"` 创建 App 会话。
-- `hmux agy-app doctor` 检查配置。启用后可用 `hmux config set --agy-backend app`，已有会话保持原后端。
-- 对话使用 `send`，在线通知使用 `wait --inbox`，离线交接使用 `mail`。详见[消息说明](docs/zh-CN/messaging.md)。
+- **Antigravity App 多项目挂载与会话互通**：保持默认 `hmux` 项目隔离不变，用 `hmux agy-app attach --project <名称> --apply` 按需挂载已有 App 项目；支持 `create --app-project`、`hmux agy-app notify` 轻通知唤醒同项目会话，以及 `hmux agy-app adopt` 接管空闲手工会话并保留历史。详见 [Antigravity App 指南](docs/zh-CN/harnesses/gemini.md#agy-app)。
+- **全文回读、按轮次精准等待/回读与增量汇总**：自动从 `transcript_full.jsonl` 恢复被精简日志截断的长答复；非 Codex 驱动支持 `wait`/`read --turn|--request-id` 与 `wait --from-now`；新增四态恢复 `hmux recover --request-id` 与增量进度/阻塞汇总 `hmux digest --consumer`，均支持本机及跨节点 `--node` 调用。
 
 ## 核心能力
 
@@ -133,7 +132,7 @@ hmux read --thread <WORK_THREAD> --last --format quiet
 
 ### 方式一：GitHub Release 便携包（推荐，含全部 Skill，安装时拉取依赖）
 
-从 [GitHub Releases](https://github.com/xukp20/harness-mux/releases) 下载 `harness-mux-v1.1.0-bundle.tar.gz`（或 `.zip`），解压后执行：
+从 [GitHub Releases](https://github.com/xukp20/harness-mux/releases) 下载 `harness-mux-v1.2.0-bundle.tar.gz`（或 `.zip`），解压后执行：
 
 ```bash
 python scripts/install.py --target all --external-home ~/.gemini/config
@@ -142,7 +141,7 @@ python scripts/install.py --target all --external-home ~/.gemini/config
 ### 方式二：仅安装 CLI Wheel
 
 ```bash
-python -m pip install harness_mux-1.1.0-py3-none-any.whl
+python -m pip install harness_mux-1.2.0-py3-none-any.whl
 hmux doctor
 ```
 

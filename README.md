@@ -9,7 +9,7 @@
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/version-1.1.0-blue?style=flat-square" alt="Version 1.1.0" />
+  <img src="https://img.shields.io/badge/version-1.2.0-blue?style=flat-square" alt="Version 1.2.0" />
   <img src="https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square" alt="Python 3.11+" />
   <img src="https://img.shields.io/badge/harnesses-Codex%20%7C%20Claude%20%7C%20Gemini%20%7C%20DSH%20%7C%20Pi%20%7C%20ACP-0f766e?style=flat-square" alt="Codex, Claude, Gemini, DSH, Pi, ACP" />
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-1f2937?style=flat-square" alt="Linux, macOS, Windows" />
@@ -32,11 +32,10 @@
 
 ---
 
-## New in v1.1.0
+## New in v1.2.0
 
-- Choose [Antigravity App or CLI](docs/harnesses/gemini.md#agy-app) through the same session commands. Create an App conversation with `hmux create --harness agy --backend app --message "Hello"`.
-- Check setup with `hmux agy-app doctor`. Set `hmux config set --agy-backend app` after enabling the sidecar. Existing sessions keep their backend.
-- Use `send` for turns, `wait --inbox` for live events and `mail` for offline handoffs. See [messaging](docs/messaging.md).
+- **Multi-project Antigravity App sidecars & notifications**: keep the default `hmux` project isolated and attach existing App projects with `hmux agy-app attach --project <NAME> --apply`, create with `--app-project`, wake same-project conversations via `hmux agy-app notify`, or adopt idle manual conversations via `hmux agy-app adopt`. See [Antigravity App guide](docs/harnesses/gemini.md#agy-app).
+- **Full-text replies, exact turn re-entry & delta summaries**: automatic `transcript_full.jsonl` recovery eliminates `<truncated ... bytes>` in App replies; non-Codex `wait`/`read` support `--turn`, `--request-id`, and `--from-now`; new `hmux recover --request-id` and `hmux digest --consumer` provide 4-state reconciliation and delta-only progress/blocker summaries locally or over `--node`.
 
 ## What It Does
 
@@ -133,7 +132,7 @@ Codex rejects `--permission-mode` with exit `2`. Tasks use full access with no a
 
 ### Option 1: Portable Release Bundle (Recommended, Installs Skills and Dependencies)
 
-Download `harness-mux-v1.1.0-bundle.tar.gz` (or `.zip`) from [GitHub Releases](https://github.com/xukp20/harness-mux/releases), extract it, and run:
+Download `harness-mux-v1.2.0-bundle.tar.gz` (or `.zip`) from [GitHub Releases](https://github.com/xukp20/harness-mux/releases), extract it, and run:
 
 ```bash
 python scripts/install.py --target all --external-home ~/.gemini/config
@@ -142,7 +141,7 @@ python scripts/install.py --target all --external-home ~/.gemini/config
 ### Option 2: CLI Wheel Only
 
 ```bash
-python -m pip install harness_mux-1.1.0-py3-none-any.whl
+python -m pip install harness_mux-1.2.0-py3-none-any.whl
 hmux doctor
 ```
 
