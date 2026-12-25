@@ -252,9 +252,14 @@ pre { padding:12px; background:var(--side); border-radius:10px; max-height:32vh;
 .node.active,.node:hover,.node[data-state=pending] { border-color:var(--active); box-shadow:0 0 0 2px var(--active) }
 .node:not([data-state=idle])::after { content:""; width:8px; height:8px; border:2px solid var(--card); background:var(--warn); border-radius:50%; position:absolute; right:-1px; bottom:0 }
 .node:is([data-state=completed],[data-state=pending])::after { background:var(--active) }
-@keyframes transmit { from { left:20px; opacity:.2 } to { left:60px; opacity:1 } }
+@keyframes transmit {
+  from { transform:translateX(0); opacity:0 }
+  15% { opacity:.65 }
+  75% { opacity:1 }
+  to { transform:translateX(40px); opacity:0 }
+}
 @media(prefers-reduced-motion:no-preference) {
-  .spoke:has([data-state=pending])::before { content:""; width:5px; height:5px; position:absolute; top:-2px; border-radius:50%; background:var(--active); animation:transmit 1.1s ease-in-out infinite }
+  .spoke:has([data-state=pending])::before { content:""; width:5px; height:5px; position:absolute; left:20px; top:-2px; border-radius:50%; background:var(--active); animation:transmit 1.1s linear infinite }
 }
 
 /* Context from the original CLI */

@@ -19,7 +19,7 @@ function readOriginal(m, ready) {
   const state = {}
   records.set(m, state)
   state.promise = api('native.preview',m.origin).then(result=>{ state.data = result })
-    .catch(e=>{ state.error = e.message }).finally(()=>{ delete state.promise; ready() })
+    .catch(e=>{ state.error = e.message }).finally(()=>{ delete state.promise; ready(m) })
 }
 
 export function contextPanel(env, room, reply, transfer, update, assignProject) {
@@ -32,20 +32,24 @@ export function contextPanel(env, room, reply, transfer, update, assignProject) 
   let expanded = false
   let current = selected.get(room)
   if (!people.includes(current)) current = people[0]
-  const at = ms => new Date(ms).toLocaleDateString(document.documentElement.lang,
-    {month:'short',day:'numeric'}) + '  ' + clock(ms)
+  const date = new Intl.DateTimeFormat(document.documentElement.lang,{month:'short',day:'numeric'})
+  const at = ms => Number.isFinite(ms) ? date.format(ms) + '  ' + clock(ms) : ''
+
+  function drawTabs() {
+    tabs.replaceChildren(...people.map(p=>btn('thread'+(p===current?'.active':''),p.originTitle,()=>{
+      current=p
+      selected.set(room,p)
+      draw(true)
+    },avatar(p.harness,p.agent),el('span.cut',p.name),
+    blocked(env,p) && records.get(p)?.data ? icon('alert',14) : null)))
+  }
 
   function draw(scroll = false) {
     if (!panel.isConnected && scroll) return
     const m = current
     const record = records.get(m)?.data
     const reason = blocked(env,m)
-    tabs.replaceChildren(...people.map(p=>btn('thread'+(p===m?'.active':''),p.originTitle,()=>{
-      current=p
-      selected.set(room,p)
-      draw(true)
-    },avatar(p.harness,p.agent),el('span.cut',p.name),
-    blocked(env,p) && records.get(p)?.data ? icon('alert',14) : null)))
+    drawTabs()
     const source = sourceLabel({source:m.harness,agent:m.agent}) + (m.harness==='agy' && record?.backend ? ' ' + record.backend.toUpperCase() : '')
     // Native turns can also arrive from another client after the first meeting.
     // Keep the complete preview in its own foldout, separate from the meeting log.
@@ -87,15 +91,17 @@ export function contextPanel(env, room, reply, transfer, update, assignProject) 
       if (stream && !firstSend) stream.scrollTop = stream.scrollHeight
     }
   }
-  function ready() {
+  function ready(member) {
     // A rerender can replace this panel while the same request is pending.
     if (!panel.isConnected) return
-    draw(true)
+    // Other agents finishing their previews must not reset the current transcript.
+    if (member===current) draw(true)
+    else drawTabs()
     update()
   }
   for (const m of people) {
     if (!records.has(m)) readOriginal(m,ready)
-    else if (records.get(m).promise) records.get(m).promise.then(ready)
+    else if (records.get(m).promise) records.get(m).promise.then(()=>ready(m))
   }
   draw()
   return panel

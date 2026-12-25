@@ -14,6 +14,8 @@ python -m pytest -q tests/
 cantori web
 ```
 
+For an offline browser check, run `node tests/browser/motion.cjs` with Chrome and `playwright-core` installed. This uses synthetic data to check frame pacing, reduced motion, history selection, and eight agents replying at once.
+
 Open the **Demo** meeting for a first check without calling a model. Use test fixtures or a disposable project for changes that send messages or modify files. See the [desktop build guide](https://github.com/Victor-Xiaoyu-Ye/Cantori/blob/main/desktop/README.md) for native installers.
 
 ## Before opening a pull request

@@ -11,8 +11,6 @@ export const inProject = (env,r)=>!r.cwdFallback && projectKey(env,r.cwd)===proj
 export const sourceLabel = row => row.source==='acp' ? agentName(row.agent) + ' · ACP' : names[row.source]
 
 const ids = r => r.source + '/' + r.nativeId
-const date = ms => ms ? new Date(ms).toLocaleDateString(document.documentElement.lang,
-  {year:'numeric',month:'short',day:'numeric'}) : '—'
 
 export function availability(env, record) {
   if (record.reason==='legacy') return t('旧版 OpenCode 记录只供预览','Legacy OpenCode history is preview only')
@@ -200,33 +198,47 @@ export function welcome(env, existing, finish, first = false) {
   function picker() {
     const rows = sources.filter(s=>enabled.has(s)).flatMap(s=>status.get(s).items).sort((a,b)=>b.updated-a.updated)
     for(const [k,r] of chosen) if(!enabled.has(r.source)) chosen.delete(k)
-    let filter = '', current = rows[0], ticket=0
+    let filter = '', current, ticket=0
+    let items = [], options = [], shown = new Map()
     const list = el('.pick-list')
     const detail = el('.pick-detail')
     const tabs = el('.pick-tabs')
+    const filters = ['',...sources.filter(s=>enabled.has(s))]
+    for (const key of filters) {
+      const label = key ? names[key] : t('全部','All')
+      tabs.append(btn('filter',label,()=>{filter=key; refresh()},label))
+    }
     const query = input(t('搜索标题或项目目录','Search titles or folders'))
     const count = el('span.selection-count')
     const projects = new Map()
+    const folderCounts = new Map()
+    const dateFormat = new Intl.DateTimeFormat(document.documentElement.lang,
+      {year:'numeric',month:'short',day:'numeric'})
+    const dates = new Map()
     for (const row of rows) {
+      const date = new Date(row.updated)
+      dates.set(row,row.updated && !Number.isNaN(date.getTime()) ? dateFormat.format(date) : '—')
       if (!row.cwd || row.cwdFallback) continue
       const key = projectKey(env,row.cwd)
-      if (!projects.has(key)) projects.set(key,row.cwd)
+      if (projects.has(key)) continue
+      projects.set(key,row.cwd)
+      const name = shortPath(row.cwd)
+      folderCounts.set(name,(folderCounts.get(name) || 0)+1)
     }
     const here = projectKey(env,env.cwd)
     const folders = [...projects].sort(([a],[b])=>Number(b===here)-Number(a===here))
     const project = el('select.project-select',el('option',{value:''},t('所有项目','All projects')),
       folders.map(([key,path])=>{
         const name = shortPath(path)
-        const sameName = folders.some(([other,p])=>other!==key && shortPath(p)===name)
-        const display = sameName ? path : name
+        const display = folderCounts.get(name)>1 ? path : name
         return el('option',{value:key,title:path},(key===here?t('当前项目 · ','Current · '):'')+display)
       }))
     project.setAttribute('aria-label',t('筛选项目','Filter projects'))
     project.onchange = ()=>{project.title=projects.get(project.value)||''; filter=''; query.value=''; refresh()}
     const suggestTitle=t('项目内各选最新','Latest per agent')
-    const candidates = ()=>{
+    const candidates = items=>{
       const latest = new Map()
-      for (const r of visible()) {
+      for (const r of items) {
         if (r.source==='acp' || availability(env,r)) continue
         if (!project.value && !inProject(env,r)) continue
         if (!latest.has(r.source)) latest.set(r.source,r)
@@ -235,22 +247,21 @@ export function welcome(env, existing, finish, first = false) {
     }
     const suggest = btn('soft.suggest',suggestTitle,()=>{
       chosen.clear()
-      for (const r of candidates()) chosen.set(ids(r),r)
-      current = chosen.values().next().value
-      refresh()
-      preview()
+      for (const r of options) chosen.set(ids(r),r)
+      updateSelection()
+      show(options[0])
     },icon('spark',14),suggestTitle)
     const follow = el('input',{type:'checkbox',checked:auto})
     follow.onchange=()=>auto=follow.checked
     const discovery = el('label.line.follow',follow,t('以后自动发现所选工具的本项目对话','Discover new project chats from selected native tools'))
 
     const all = btn('soft',t('全选','Select all'),()=>{
-      const remove = visible().every(r=>chosen.has(ids(r)))
-      for (const r of visible()) {
+      const remove = items.every(r=>chosen.has(ids(r)))
+      for (const r of items) {
         if (remove) chosen.delete(ids(r))
         else chosen.set(ids(r),r)
       }
-      refresh()
+      updateSelection()
     })
     const connect = t('导入并编排','Import as team')
     const together = btn('secondary',connect,()=>leave(true,true),icon('layers',17),connect)
@@ -263,24 +274,12 @@ export function welcome(env, existing, finish, first = false) {
       el('.pick-actions',el('.pick-help',discovery,el('small',t('选择 2–8 条对话即可组成团队，每位成员保留自己的上下文。','Select 2–8 chats to form a team. Each keeps its own context.'))),
         el('.line',together,save)))
     content.replaceChildren(panel)
-    function visible() {
-      const q = query.value.trim().toLowerCase()
-      return rows.filter(r=>(!project.value || (!r.cwdFallback && projectKey(env,r.cwd)===project.value)) && (!filter || r.source === filter) && (r.title+' '+r.cwd+' '+r.nativeId).toLowerCase().includes(q))
-    }
-    function select(r) {
-      if (chosen.has(ids(r))) chosen.delete(ids(r))
-      else chosen.set(ids(r),r)
-      refresh()
-      list.querySelectorAll('.pick-tick')[visible().indexOf(r)]?.focus({preventScroll:true})
-    }
-    function refresh() {
-      const items = visible()
+    function updateSelection(changed) {
+      if (changed) shown.get(changed).sync()
+      else for (const item of shown.values()) item.sync()
       const n = chosen.size
       const nr = items.length
-      const options=candidates()
-      suggest.hidden = options.length===0
       suggest.disabled = options.length===chosen.size && options.every(r=>chosen.has(ids(r)))
-      suggest.title = (project.value ? projects.get(project.value) : env.cwd) + ' · '+options.length
       discovery.hidden = ![...chosen.values()].some(r=>r.source!=='acp' && !env.followed.includes(r.source))
       all.disabled = !nr
       all.textContent = nr && items.every(r=>chosen.has(ids(r))) ? t('取消全选','Deselect all') : t('全选','Select all')+' ('+nr+')'
@@ -288,26 +287,54 @@ export function welcome(env, existing, finish, first = false) {
       together.disabled = n<2 || n>8
       save.disabled = n===0
       save.textContent = t('导入所选','Import selected') + (n?' ('+n+')':'')
-      tabs.replaceChildren(...['',...sources.filter(s=>enabled.has(s))].map(key => {
-        const label = key ? names[key] : t('全部','All')
-        return btn('filter'+(filter===key?'.active':''),label,()=>{filter=key; refresh()},label)
-      }))
-      const previous = current
-      if (!items.includes(current)) current = items[0]
-      if (previous !== current) preview()
-      const scroll = list.scrollTop
-      list.replaceChildren(...items.map(r=>{
-        const checked = chosen.has(ids(r))
-        const check = btn('pick-tick'+(checked?'.checked':''),t('选中 ','Select ')+r.title,()=>select(r),el('span.tick',checked ? icon('check',14) : null))
+    }
+    function show(r) {
+      shown.get(current)?.node.classList.remove('current')
+      current = r
+      shown.get(current)?.node.classList.add('current')
+      preview()
+    }
+    function makeRow(r) {
+      const key = ids(r)
+      const tick = el('span.tick')
+      const check = btn('pick-tick',t('选中 ','Select ')+r.title,()=>{
+        if (chosen.has(key)) chosen.delete(key)
+        else chosen.set(key,r)
+        updateSelection(r)
+        check.focus({preventScroll:true})
+      },tick)
+      let selected
+      function sync() {
+        const checked = chosen.has(key)
+        if (selected===checked) return
+        selected = checked
+        check.classList.toggle('checked',checked)
         check.setAttribute('aria-pressed',checked)
-        return el('.pick-item'+(current===r?'.current':''),check,btn('pick-title',r.title,()=>{
-          current=r; refresh(); preview()
-        },avatar(r.source,r.agent),el('.grow',el('strong.cut',r.title),el('small.cut',
-          (linked.has(ids(r)) ? t('已接入 · ','Linked · ') : '') + (r.agent ? agentName(r.agent)+' · ' : '') + (r.projectName || (!r.cwdFallback && shortPath(r.cwd || '')) || providerName(r)))),
-          el('small.date',date(r.updated))))
-      }))
+        if (checked) tick.append(icon('check',14))
+        else tick.replaceChildren()
+      }
+      const node = el('.pick-item',check,btn('pick-title',r.title,()=>show(r),
+        avatar(r.source,r.agent),el('.grow',el('strong.cut',r.title),el('small.cut',
+          (linked.has(key) ? t('已接入 · ','Linked · ') : '') + (r.agent ? agentName(r.agent)+' · ' : '') + (r.projectName || (!r.cwdFallback && shortPath(r.cwd || '')) || providerName(r)))),
+        el('small.date',dates.get(r))))
+      return {node,sync}
+    }
+    function refresh() {
+      const scroll = list.scrollTop
+      const q = query.value.trim().toLowerCase()
+      items = rows.filter(r=>(!project.value || (!r.cwdFallback && projectKey(env,r.cwd)===project.value)) &&
+        (!filter || r.source === filter) && (!q || (r.title+' '+r.cwd+' '+r.nativeId).toLowerCase().includes(q)))
+      options = candidates(items)
+      suggest.hidden = options.length===0
+      suggest.title = (project.value ? projects.get(project.value) : env.cwd) + ' · '+options.length
+      filters.forEach((key,i)=>tabs.children[i].classList.toggle('active',filter===key))
+      // Retain only matching rows. Selection and preview changes leave the list in place.
+      shown = new Map(items.map(r=>[r,shown.get(r) || makeRow(r)]))
+      updateSelection()
+      list.replaceChildren(...items.map(r=>shown.get(r).node))
+      if (!items.length) list.append(el('p.muted',t('没有匹配的会话','No matching conversations')))
+      if (!shown.has(current)) show(items[0])
       list.scrollTop = scroll
-      if (!nr) list.append(el('p.muted',t('没有匹配的会话','No matching conversations')))
     }
     async function preview() {
       const target = current
@@ -316,7 +343,7 @@ export function welcome(env, existing, finish, first = false) {
       const body = el('.sample', el('small',t('读取预览…','Reading preview…')))
       const reason = availability(env,target)
       detail.replaceChildren(el('.sample-heading',
-        el('.line',avatar(target.source,target.agent),providerName(target), el('small',date(target.updated))),
+        el('.line',avatar(target.source,target.agent),providerName(target), el('small',dates.get(target))),
         el('h2',target.title), el('small.cut',{title:target.cwd||''},target.projectName || (target.cwdFallback?t('使用启动目录','Using launch directory'):shortPath(target.cwd||'')) || t('原项目','Original project')),
         reason ? el('.notice',reason+' · '+(target.needsProject ? t('导入后可验证目录','Verify it after importing') :
           t('可用节选新建对话','Start a new chat with an excerpt'))) : null),
@@ -333,7 +360,6 @@ export function welcome(env, existing, finish, first = false) {
     }
     query.oninput = refresh
     refresh()
-    preview()
     query.focus()
   }
   intro()

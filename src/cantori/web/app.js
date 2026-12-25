@@ -102,7 +102,15 @@ function persist() {
       sessionStorage.current = r.id
       if (firstSave) await remember(r.id)
     }
-    historyRows = [{...saved, id:r.id, title:r.title}, ...historyRows.filter(row => row.id !== r.id)]
+    const previous = historyRows[0]
+    const next = {...saved, id:r.id, title:r.title}
+    if (previous?.id===r.id) {
+      historyRows[0] = next
+      // Receipts and partial replies change the revision, not the sidebar.
+      if (previous.title===next.title && previous.cwd===next.cwd &&
+          previous.unassigned===next.unassigned && previous.projectName===next.projectName &&
+          previous.agents?.length===next.agents?.length) return
+    } else historyRows = [next, ...historyRows.filter(row => row.id !== r.id)]
     sidebar()
   })
   saves = job.catch(error => toast(error.message))
@@ -371,16 +379,26 @@ function network() {
 }
 
 function indicators() {
+  const latest = new Map()
+  const waiting = new Set(room.members.map(m=>m.key))
+  for (let i=room.messages.length-1; i>=0 && waiting.size; i--) {
+    const msg = room.messages[i]
+    if (waiting.delete(msg.key)) latest.set(msg.key,msg.status)
+  }
+  const states = new Map()
   for (const m of room.members) {
-    const last = [...room.messages].reverse().find(msg=>msg.key===m.key)
-    const state = blocked(env,m) ? 'blocked' : last?.status || 'idle'
-    for (const dot of document.querySelectorAll('[data-member]')) {
-      if (dot.dataset.member===m.key) dot.dataset.state=state
-    }
-    const note = Array.from(document.querySelectorAll('.member small')).find(node=>node.dataset.member===m.key)
-    if (note) note.textContent = state==='pending' ? t('发言中…','Responding…') :
-      blocked(env,m) || m.role || m.originTitle || (m.fork ? t('发言时创建分支','Fork on send') : m.session ?
+    const reason = blocked(env,m)
+    const state = reason ? 'blocked' : latest.get(m.key) || 'idle'
+    const note = state==='pending' ? t('发言中…','Responding…') :
+      reason || m.role || m.originTitle || (m.fork ? t('发言时创建分支','Fork on send') : m.session ?
         t('已连接会话','Linked session') : m.model || m.agent || t('默认模型','Default model'))
+    states.set(m.key,{state,note})
+  }
+  for (const dot of document.querySelectorAll('[data-member]')) {
+    const current = states.get(dot.dataset.member)
+    if (!current) continue
+    if (dot.dataset.state!==current.state) dot.dataset.state=current.state
+    if (dot.tagName==='SMALL' && dot.textContent!==current.note) dot.textContent=current.note
   }
 }
 
@@ -525,7 +543,9 @@ function templates() {
   }, icon(key,15),title)))
 }
 
-function render() {
+function render(keepScroll = false) {
+  const previous = keepScroll && $('.stream')
+  const position = previous && !nearEnd(previous) ? previous.scrollTop : null
   sidebar()
   header()
   const panel = $('#workspace')
@@ -535,7 +555,7 @@ function render() {
   const desk = el('.desk')
   panel.className = initial ? 'home' : 'meeting'
   if (initial) {
-    desk.replaceChildren(el('.landing',field(true),
+    desk.replaceChildren(el('.landing',panel.querySelector('.field-art') || field(),
       el('h1',t('今天想讨论什么？','What’s on the agenda?')), folder,composer(true), templates()))
   } else {
     desk.replaceChildren(el('.stream',contextPanel(env,room,reply,transfer,indicators,assignProject),el('.messages')), demo ?
@@ -546,8 +566,14 @@ function render() {
     icon('people',16),t('团队','Team')+' · '+room.members.length,icon('right',14))
   if (!demo) desk.querySelector('fieldset').prepend(agents)
   panel.replaceChildren(desk,roster())
-  indicators()
-  messages(true)
+  cancelAnimationFrame(messageFrame)
+  messageFrame = null
+  dirty.clear()
+  if (initial) indicators()
+  else {
+    paintMessages(room.messages, position===null)
+    if (position!==null) $('.stream').scrollTop = position
+  }
 }
 
 // Treat replies as untrusted text. Only style headings, emphasis and code.
@@ -576,37 +602,71 @@ function reply(text) {
   return content
 }
 
-function messages(force = false) {
-  const stream = $('.stream')
-  if (!stream) return
-  const stick = force || stream.scrollHeight - stream.scrollTop - stream.clientHeight < 90
-  const rows = room.messages.map(m => {
-    if (!m.harness) return el('.question', m.to ? el('small', '@ ' + m.to) : null, el('.bubble', m.text))
-    const pending = m.status === 'pending'
-    const more = m.turn && !pending && !['completed','interrupted','failed'].includes(m.status)
-    const state = {paused:t('读取暂停','Paused'), unconfirmed:t('发送未确认，请先检查会话','Unconfirmed. Check the session before resending.'),
-      interrupted:t('已中断','Interrupted'), failed:t('运行失败','Failed'), unavailable:t('未找到这轮发言','Turn unavailable'),
-      cancelled:t('已取消','Cancelled')}[m.status] || m.status
-    const action = t('刷新本轮','Refresh turn')
-    return el('.answer',avatar(m.harness,m.agent),el('.grow',
-      el('.line',el('strong.cut', m.name),m.time ? el('small',clock(m.time)) : null,
-        pending ? el('small.working', m.turn ? t('思考中…','Thinking…') : t('正在发送…','Sending…')) : null,
-        m.text ? copy(m.text) : null),
-      m.text ? reply(m.text) : null,
-      m.status === 'completed' && !m.text ? el('small',t('本轮无文本回复','No text returned')) : null,
-      m.gaps ? el('small',t('部分历史已不可用','Some history is unavailable')) : null,
-      !pending && m.status !== 'completed' ? el('.problem', state + (m.error ? ' · ' + m.error : ''),
-        m.request ? el('small','request-id  ' + m.request) : null,
-        more && !busy ? btn('soft',action, async () => {
-          await read(m)
-          if (m.status === 'pending') m.status = 'paused'
-          messages()
-          await persist()
-        },icon('round',15), action) : null) : null))
+function messageRow(m) {
+  if (!m.harness) return el('.question', m.to ? el('small', '@ ' + m.to) : null, el('.bubble', m.text))
+  const pending = m.status === 'pending'
+  const more = m.turn && !pending && !['completed','interrupted','failed'].includes(m.status)
+  const state = {paused:t('读取暂停','Paused'), unconfirmed:t('发送未确认，请先检查会话','Unconfirmed. Check the session before resending.'),
+    interrupted:t('已中断','Interrupted'), failed:t('运行失败','Failed'), unavailable:t('未找到这轮发言','Turn unavailable'),
+    cancelled:t('已取消','Cancelled')}[m.status] || m.status
+  const action = t('刷新本轮','Refresh turn')
+  return el('.answer',avatar(m.harness,m.agent),el('.grow',
+    el('.line',el('strong.cut', m.name),m.time ? el('small',clock(m.time)) : null,
+      pending ? el('small.working', m.turn ? t('思考中…','Thinking…') : t('正在发送…','Sending…')) : null,
+      m.text ? copy(m.text) : null),
+    m.text ? reply(m.text) : null,
+    m.status === 'completed' && !m.text ? el('small',t('本轮无文本回复','No text returned')) : null,
+    m.gaps ? el('small',t('部分历史已不可用','Some history is unavailable')) : null,
+    !pending && m.status !== 'completed' ? el('.problem', state + (m.error ? ' · ' + m.error : ''),
+      m.request ? el('small','request-id  ' + m.request) : null,
+      more && !busy ? btn('soft',action, async () => {
+        const owner = room
+        await read(m)
+        if (room!==owner) return
+        if (m.status === 'pending') m.status = 'paused'
+        queueMessage(m)
+        await persist()
+      },icon('round',15), action) : null) : null))
+}
+
+// Persistence and agent polling are independent of the display clock. Batch
+// only DOM work, so background tabs still complete and save every turn.
+const dirty = new Set()
+const messageNodes = new WeakMap()
+let messageFrame = null
+const nearEnd = stream => stream.scrollHeight - stream.scrollTop - stream.clientHeight < 90
+
+function queueMessage(msg) {
+  dirty.add(msg)
+  if (messageFrame!==null) return
+  messageFrame = requestAnimationFrame(() => {
+    messageFrame = null
+    const stream = $('.stream')
+    if (stream) paintMessages(dirty,nearEnd(stream))
+    dirty.clear()
   })
+}
+
+function paintMessages(changes, stick) {
+  const list = $('.messages')
+  for (const msg of changes) {
+    const old = messageNodes.get(msg)
+    // Published questions and completed answers are immutable. Keep their
+    // rendered Markdown and copy controls when rebuilding the room chrome.
+    if (old?.final) {
+      if (old.node.parentNode!==list) list.append(old.node)
+      continue
+    }
+    const node = messageRow(msg)
+    if (old?.node.parentNode===list) old.node.replaceWith(node)
+    else list.append(node)
+    messageNodes.set(msg,{node,final:!msg.harness || msg.status==='completed'})
+  }
   indicators()
-  $('.messages').replaceChildren(...rows)
-  if (stick) stream.scrollTop = stream.scrollHeight
+  if (stick) {
+    const stream = list.parentNode
+    stream.scrollTop = stream.scrollHeight
+  }
 }
 
 function submit(text = draft, summary = false) {
@@ -679,7 +739,7 @@ async function deliver(m, text, context) {
   const msg = {key:m.key, harness:m.harness, name:m.name, agent:m.agent, time:Date.now(), request:id(), status:'pending'}
   room.messages.push(msg)
   live.add(msg)
-  messages(true)
+  queueMessage(msg)
   try {
     await persist()
     if (stopping) { msg.status = 'cancelled'; return }
@@ -702,7 +762,7 @@ async function deliver(m, text, context) {
     m.session = msg.session
     m.fork = false
     if (!m.origin) m.cwd ||= room.cwd
-    messages()
+    queueMessage(msg)
     if (stopping) await interrupt(msg).catch(e => toast(e.message))
     await persist()
     for (let i = 0; i < 1800; i++) {
@@ -711,7 +771,7 @@ async function deliver(m, text, context) {
       await read(msg)
       if (msg.status === 'unavailable' && i < 3) msg.status = 'pending'
       if (msg.status !== 'pending') return
-      if (prior !== msg.text) messages()
+      if (prior !== msg.text) queueMessage(msg)
     }
     msg.status = 'paused'
   } catch (error) {
@@ -719,7 +779,7 @@ async function deliver(m, text, context) {
     msg.error = error.message
   } finally {
     live.delete(msg)
-    messages()
+    queueMessage(msg)
     await persist()
   }
 }
@@ -748,7 +808,7 @@ async function runRound(text, summary, members) {
     }
   } finally {
     busy = false
-    render()
+    render(true)
   }
 }
 

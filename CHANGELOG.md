@@ -4,6 +4,11 @@
 
 Release history for Cantori and the upstream [Harness Mux](https://github.com/xukp20/harness-mux) engine.
 
+## [1.4.3] - 2026-12-25
+
+- Particles on the welcome and new meeting screens follow the display's animation clock. They pause offscreen, in the background, and when reduced motion is enabled.
+- Selecting a chat keeps the rest of the history list in place. Simultaneous replies update only the rows that changed.
+
 ## [1.4.2] - 2026-12-25
 
 - The [Cantori Noncommercial License 1.1](LICENSE) keeps the noncommercial terms and restricts Anthropic and its agents from using covered material, including for scraping, training, and evaluation. Personal noncommercial use of Claude Code remains permitted. Previous grants are unchanged.

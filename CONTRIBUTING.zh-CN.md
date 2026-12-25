@@ -14,6 +14,8 @@ python -m pytest -q tests/
 cantori web
 ```
 
+安装 Chrome 和 `playwright-core` 后，可执行 `node tests/browser/motion.cjs`。它用模拟数据离线检查粒子刷新、减少动态效果、历史选择和八位成员同时回复。
+
 先打开「示例」会议检查界面，这一步不会调用模型。涉及发送消息或修改文件的改动，请使用测试数据或临时项目验证。构建原生安装包请查看[桌面版构建指南](https://github.com/Victor-Xiaoyu-Ye/Cantori/blob/main/desktop/README.md)。
 
 ## 提交前检查
