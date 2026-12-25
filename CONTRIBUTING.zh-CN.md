@@ -1,24 +1,30 @@
-# 参与贡献（Cantori）
+# 参与贡献 · Cantori
 
-Cantori 的反馈和代码请提交到[本仓库](https://github.com/Victor-Xiaoyu-Ye/harness-mux)。底层引擎问题可在 [Harness Mux 上游](https://github.com/xukp20/harness-mux) 跟踪。贡献代码或文档时请遵守以下原则。
+[反馈问题](https://github.com/Victor-Xiaoyu-Ye/Cantori/issues) · [提交改动](https://github.com/Victor-Xiaoyu-Ye/Cantori/pulls) · [English](CONTRIBUTING.md)
 
-1. **零常驻转发守护进程**：保持单机零守护进程，外部智能体的唤醒由接收方启动的等待进程负责。
-2. 保持单机默认流程可用。保留既有业务目录和跨版本安装锁路径，以隔离安装验证升级护栏。
-3. **三端跨平台兼容**：保持 Linux / macOS / Windows（Python 3.11+）一致可用，避免写死 POSIX 专属路径或依赖本地代码页。
-4. **安全优先**：不绕过 SSH 主机密钥校验，不向远端 shell 拼接用户正文，不在代码或文档中暴露私有凭据。
+先说说你想完成什么、期待什么结果、实际发生了什么，再附上最短的复现步骤。请注明操作系统、Cantori 版本和相关 Agent CLI 的版本。尽量使用示例项目和对话。分享日志或截图前，请移除令牌、本地访问链接、个人路径和私密消息。
 
-## 本地开发与测试
+## 在本机运行
 
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
+使用 Python 3.11 或更高版本，激活虚拟环境后，在仓库根目录运行以下命令。
+
+```sh
 python -m pip install -e ".[test]"
-hmux --help
 python -m pytest -q tests/
+cantori web
 ```
 
-运行 `HMUX_TEST_BINARY=/path/to/codex python -m pytest -q tests/` 可一并验证隔离的原生 Codex 和字节代理。
+先打开「示例」会议检查界面，这一步不会调用模型。涉及发送消息或修改文件的改动，请使用测试数据或临时项目验证。构建原生安装包请查看[桌面版构建指南](https://github.com/Victor-Xiaoyu-Ye/Cantori/blob/main/desktop/README.md)。
 
-- 从仓库外验证干净 wheel 安装只提供 `cantori` 和 `hmux` 两个入口，并确认原有 `hmux` 命令仍可用。
-- 修改安装器或文档时，确认 `tests/test_install.py` 通过，并避免将私有路径和凭据写入受版本控制的文件。
-- 保持 `skills/*/SKILL.md` 简明。详细配置、排障和协议说明放在 `docs/`，供智能体按需查阅。
+## 提交前检查
+
+- 说明用户能看到的变化和验证方法。界面改动请附截图，并检查简体中文和英文显示。
+- 让第一次操作尽可能简单。用户走到需要高级选项的那一步时，再展示相应的控件。
+- 改动历史功能时，确认预览不会调用模型，续聊会沿用原会话和项目目录。升级后应能继续使用已有会议和设置。
+- 同步更新相关文档的中英文版本。修复问题时补充回归测试。
+
+## 许可与致谢
+
+Cantori 的源码可查看。自 1.4.1 起，Cantori 新增且有权许可的改动仅供非商业使用，可查看、修改和再分发，详见 [LICENSE](LICENSE)。上游代码与既有 MIT 版本保留原许可。
+
+感谢 xukp20 及 [Harness Mux](https://github.com/xukp20/harness-mux) 的贡献者。

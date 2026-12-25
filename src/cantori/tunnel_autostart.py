@@ -164,7 +164,7 @@ def _render_windows_launcher_script(
     ]
     if extra_paths:
         lines.append(f"sys.path[:0] = {extra_paths!r}")
-    lines.append("from harness_mux.cli import main")
+    lines.append("from cantori.cli import main")
     lines.append(f"raise SystemExit(main({cli_args!r}))")
     return "\n".join(lines) + "\n"
 
@@ -431,7 +431,7 @@ def render_linux_systemd_unit(*, name: str, argv: list[str], log_path: Path) -> 
     safe_log = _systemd_escape_specifiers(str(log_path))
     return (
         "[Unit]\n"
-        f"Description=Harness Mux loopback-only SSH reverse tunnel ({_systemd_escape_specifiers(name)})\n"
+        f"Description=Cantori loopback-only SSH reverse tunnel ({_systemd_escape_specifiers(name)})\n"
         "After=network-online.target\n"
         "Wants=network-online.target\n"
         "\n"

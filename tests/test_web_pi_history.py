@@ -7,13 +7,13 @@ import uuid
 
 import pytest
 
-from harness_mux import cli
-from harness_mux.config import ConfigUsageError
-from harness_mux.drivers import pi
-from harness_mux.drivers.pi import PiDriver
-from harness_mux.drivers.store import SessionOverlayStore
-from harness_mux.web import pi_history
-from harness_mux.web.actions import Workspace
+from cantori import cli
+from cantori.config import ConfigUsageError
+from cantori.drivers import pi
+from cantori.drivers.pi import PiDriver
+from cantori.drivers.store import SessionOverlayStore
+from cantori.web import pi_history
+from cantori.web.actions import Workspace
 
 
 @pytest.fixture

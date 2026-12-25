@@ -46,10 +46,10 @@ def test_runtime_layout_is_isolated_and_relocatable(runtime, tmp_path, target, m
     runtime.build(target, out, offline=True)
     folder = out / target / "runtime"
     module = folder / stdlib / "site-packages"
-    assert (module / "harness_mux/cli.py").is_file()
-    assert (module / "harness_mux/web/index.html").is_file()
+    assert (module / "cantori/cli.py").is_file()
+    assert (module / "cantori/web/index.html").is_file()
     assert (module / "example.dist-info/licenses/LICENSE").is_file()
-    assert (folder / stdlib / "LICENSE.txt").is_file() and (folder / "LICENSE-harness-mux.txt").is_file()
+    assert (folder / stdlib / "LICENSE.txt").is_file() and (folder / "LICENSE-cantori.txt").is_file()
     assert not (folder / "include").exists() and not (module / "pip").exists()
     assert not (folder / stdlib / "ensurepip").exists() and not list(folder.rglob("*.pyc"))
     exe = folder / ("python.exe" if win else "bin/python3")

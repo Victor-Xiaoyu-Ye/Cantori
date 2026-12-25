@@ -106,7 +106,7 @@ export function welcome(env, existing, finish, first = false) {
         env.sources[key].map(path=>el('code.cut',{title:path},path))),box)
     }
     checks.replaceChildren(...native.map(toggler))
-    const extra = t('包含已有的 hmux ACP 会话','Include existing hmux ACP sessions')
+    const extra = t('包含已有的 Cantori ACP 会话','Include existing Cantori ACP sessions')
     const use = el('input',{type:'checkbox',checked:enabled.has('acp'),disabled:!status.get('acp')?.items?.length})
     const save = t('应用','Apply')
     const more = t('历史来源与自动发现','Sources and discovery')
@@ -117,7 +117,7 @@ export function welcome(env, existing, finish, first = false) {
       checks,
       el('small',t('找不到对话？请核对上面的目录和启动终端里的环境变量。只有可读的本地记录才能预览。','Missing a chat? Check these paths and your terminal environment. Previews require local history files.')),
       el('h3',t('更多 Agent · 可选 ACP','More agents · optional ACP')), profiles,
-      el('small',t('仅列出已由 hmux 管理的 ACP 会话。可在「邀请 Agent」中显式添加其他工具。','Only ACP threads already managed by hmux appear here. Invite more tools explicitly from Invite agent.')),
+      el('small',t('仅列出已由 Cantori 管理的 ACP 会话。可在「邀请 Agent」中显式添加其他工具。','Only ACP threads already managed by Cantori appear here. Invite more tools explicitly from Invite agent.')),
       el('label.line.follow',use,extra+' ('+(status.get('acp')?.items?.length || 0)+')'),
       el('.bar',el('small',t('不会自动向任何工具发消息','Nothing is sent automatically')),
         btn('primary',save,async()=>{
@@ -170,7 +170,7 @@ export function welcome(env, existing, finish, first = false) {
       const waiting = status.size !== sources.length
       options.disabled = retry.disabled = waiting
       next.disabled = !enabled.size || waiting
-      other.textContent = enabled.has('acp')?t('已包含 hmux ACP 会话','Including hmux ACP sessions'):''
+      other.textContent = enabled.has('acp')?t('已包含 Cantori ACP 会话','Including Cantori ACP sessions'):''
       next.hidden = !waiting && !sources.some(k=>status.get(k)?.items?.length)
       skipButton.className=next.hidden?'primary':'subtle'
       description.textContent = next.hidden ?

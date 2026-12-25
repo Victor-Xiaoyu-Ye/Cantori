@@ -4,29 +4,29 @@
 
 Layer 1 operations for inspecting, creating, forking, sending to, replying between, and interrupting local or remote Codex App Server threads across official and third-party providers.
 
-Global options precede the command (`hmux [--home PATH] [--state-dir PATH] [--node NAME] [--binary PATH] [--app-socket PATH] [--external] [--as NAME | --sender NAME] COMMAND`). Provider IDs and credentials come strictly from native Codex configuration/environment — never place secrets in arguments or messages.
+Global options precede the command (`cantori [--home PATH] [--state-dir PATH] [--node NAME] [--binary PATH] [--app-socket PATH] [--external] [--as NAME | --sender NAME] COMMAND`). Provider IDs and credentials come strictly from native Codex configuration/environment — never place secrets in arguments or messages.
 
 ## Inspect & Connect
 
 ```bash
-hmux doctor --format text
-hmux server status --provider PROVIDER_ID
-hmux list --name "part of a title" --limit 10 --format text
-hmux find --name "Exact or unique title" --provider PROVIDER_ID
-hmux list --archived
-hmux models --format text
-hmux --node B models --provider PROVIDER_ID --format text
-hmux status --thread THREAD_ID --format text
-hmux read --thread THREAD_ID --limit 3 --format text
-hmux read --thread THREAD_ID --last --format quiet
+cantori doctor --format text
+cantori server status --provider PROVIDER_ID
+cantori list --name "part of a title" --limit 10 --format text
+cantori find --name "Exact or unique title" --provider PROVIDER_ID
+cantori list --archived
+cantori models --format text
+cantori --node B models --provider PROVIDER_ID --format text
+cantori status --thread THREAD_ID --format text
+cantori read --thread THREAD_ID --limit 3 --format text
+cantori read --thread THREAD_ID --last --format quiet
 ```
 
 - `list`, `find`, `read`, and `wait` never start inference. Titles resolve by exact match first, then unique case-insensitive substring; ambiguity returns candidates without delivery. Prefer resolved thread IDs for writes (or `--thread last` / unique short prefix).
 - Existing threads route through their recorded `modelProvider` (and to the specific App vs. managed instance that currently loads the thread). An explicit conflicting `--provider` fails fast before delivery.
 - Non-default providers have at most one tool-managed service per local provider ID:
   ```bash
-  hmux server ensure --provider PROVIDER_ID --request-id ENSURE_REQ
-  hmux server stop --provider PROVIDER_ID --request-id STOP_REQ
+  cantori server ensure --provider PROVIDER_ID --request-id ENSURE_REQ
+  cantori server stop --provider PROVIDER_ID --request-id STOP_REQ
   ```
 - `server stop` checks recorded PID, start time, exact `--listen` args, and active `inProgress` turns; it **never** stops an external Codex App.
 
@@ -51,8 +51,8 @@ List JSON preserves raw `status`. Target `thread.id` because related threads may
 - **`app-only`**: strictly requires an external App control socket and fails if unreachable.
 
 ```bash
-hmux config set --default-provider-mode app-only
-hmux config unset --default-provider-mode
+cantori config set --default-provider-mode app-only
+cantori config unset --default-provider-mode
 ```
 
 For Windows byte-proxy transport, Win32 ACLs, and Codex Desktop coexistence, see [windows.md](windows.md).
@@ -60,11 +60,11 @@ For Windows byte-proxy transport, Win32 ACLs, and Codex Desktop coexistence, see
 ## Create, Fork & Resume
 
 ```bash
-hmux create --provider PROVIDER_ID --tag audit --title "Review" --cwd /abs/project \
+cantori create --provider PROVIDER_ID --tag audit --title "Review" --cwd /abs/project \
   --model gpt-6.2-sol --effort high --context-window 100000 --auto-compact-token-limit 80000 \
   --request-id CREATE_REQ
-hmux fork --thread SOURCE_THREAD --provider TARGET_PROVIDER_ID --title "Experiment" --request-id FORK_REQ
-hmux resume --session codex:THREAD_ID --service-tier fast --effort persistent --request-id RESUME_REQ
+cantori fork --thread SOURCE_THREAD --provider TARGET_PROVIDER_ID --title "Experiment" --request-id FORK_REQ
+cantori resume --session codex:THREAD_ID --service-tier fast --effort persistent --request-id RESUME_REQ
 ```
 
 - `create` and `fork` without `--message` create a thread without starting a turn; add `--message "..." --wait` to execute immediately.
@@ -79,10 +79,10 @@ hmux resume --session codex:THREAD_ID --service-tier fast --effort persistent --
 ## Send, Interrupt & Single-Thread `wait`
 
 ```bash
-hmux send --thread THREAD_ID --message "Follow-up brief" --mode followup --request-id SEND_REQ
-git diff | hmux send --thread THREAD_ID --message-file - --message "Check edge cases" --mode start --wait --format quiet --request-id SEND_REQ_2
-hmux wait --thread THREAD_ID --turn TURN_ID --timeout 3600
-hmux interrupt --thread THREAD_ID --turn TURN_ID --request-id INT_REQ
+cantori send --thread THREAD_ID --message "Follow-up brief" --mode followup --request-id SEND_REQ
+git diff | cantori send --thread THREAD_ID --message-file - --message "Check edge cases" --mode start --wait --format quiet --request-id SEND_REQ_2
+cantori wait --thread THREAD_ID --turn TURN_ID --timeout 3600
+cantori interrupt --thread THREAD_ID --turn TURN_ID --request-id INT_REQ
 ```
 
 `send` / `create` / `fork` / `resume` accept `--message`, `--message-file <path|->`, or both concatenated with a blank line. Codex threads explicitly reject `read --cursor` / `watch --cursor`.
@@ -100,10 +100,10 @@ hmux interrupt --thread THREAD_ID --turn TURN_ID --request-id INT_REQ
 ## Archive, restore and compact a single thread
 
 ```bash
-hmux --external --sender alice --node B archive --thread THREAD_ID --request-id arch-001
-hmux --node B list --archived --provider P --format text
-hmux --external --sender alice --node B unarchive --session codex:THREAD_ID --request-id restore-001
-hmux --node B list --provider P --format text
+cantori --external --sender alice --node B archive --thread THREAD_ID --request-id arch-001
+cantori --node B list --archived --provider P --format text
+cantori --external --sender alice --node B unarchive --session codex:THREAD_ID --request-id restore-001
+cantori --node B list --provider P --format text
 ```
 
 - `archive` and `compact` search the regular catalog. `unarchive` searches only the archive. Prefer full thread IDs. `--name` requires one exact, case-sensitive match in the selected catalog. Duplicate names exit `2`. If metadata is missing, use a full `--thread` ID. Unique ID prefixes and `last` require a complete catalog. An explicit `--provider` must match. Archive and compaction reject active or errored threads. Neither starts a server or resumes a thread.
@@ -112,10 +112,10 @@ hmux --node B list --provider P --format text
 **Compaction may call a model and incur charges.** The thread must be loaded and idle. Review settings and explicitly `resume` a cold thread first. Record existing turn and compaction item IDs before starting.
 
 ```bash
-hmux --node B status --thread THREAD_ID --format text
-hmux --node B read --thread THREAD_ID --last
-hmux --external --sender alice --node B compact --thread THREAD_ID --request-id compact-001
-hmux --node B read --thread THREAD_ID --limit 3
+cantori --node B status --thread THREAD_ID --format text
+cantori --node B read --thread THREAD_ID --last
+cantori --external --sender alice --node B compact --thread THREAD_ID --request-id compact-001
+cantori --node B read --thread THREAD_ID --limit 3
 ```
 
 Exit `0` and `accepted: true, completion: "unknown"` confirm acceptance only. There is no `--wait` or returned turn ID to track. Look for a new `contextCompaction` item and check its turn’s terminal state. Widen the read window if needed. An old item, idle state or receipt replay cannot establish completion. If concurrent operations make attribution unclear, leave completion unverified.
@@ -123,8 +123,8 @@ Exit `0` and `accepted: true, completion: "unknown"` confirm acceptance only. Th
 ## Reply Delivery (`--reply-to` & `reply`)
 
 ```bash
-hmux send --thread WORK_THREAD --message "Task brief" --reply-to DEST_THREAD --request-id WORK_REQ
-hmux reply --thread DEST_THREAD --source WORK_THREAD --turn SOURCE_TURN --wait --request-id REPLY_REQ
+cantori send --thread WORK_THREAD --message "Task brief" --reply-to DEST_THREAD --request-id WORK_REQ
+cantori reply --thread DEST_THREAD --source WORK_THREAD --turn SOURCE_TURN --wait --request-id REPLY_REQ
 ```
 
 - `--reply-to` spawns a single-use watcher that delivers the terminal result to `DEST_THREAD` via `followup` (steering if active, starting if idle) and verifies readback.
@@ -134,8 +134,8 @@ hmux reply --thread DEST_THREAD --source WORK_THREAD --turn SOURCE_TURN --wait -
 ## External Agents (`--external`)
 
 ```bash
-hmux --external find --name "Task title"
-hmux --external --as Claude send --thread THREAD_ID --message-file /abs/brief.txt --wait --request-id EXT_REQ
+cantori --external find --name "Task title"
+cantori --external --as Claude send --thread THREAD_ID --message-file /abs/brief.txt --wait --request-id EXT_REQ
 ```
 
 - External **reads** require no identity flag; external **writes** require explicit global `--as <NAME>` or `--sender <NAME>` (`HMUX_AGENT` alone does not satisfy `--external`).

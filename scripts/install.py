@@ -26,22 +26,25 @@ import tomllib
 import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from harness_mux.config import ConfigError, ConfigUsageError, load_user_config, save_state_dir, validate_state_dir
-from harness_mux.harnesses.base import (
+from cantori.config import ConfigError, ConfigUsageError, load_user_config, save_state_dir, validate_state_dir
+from cantori.harnesses.base import (
     ALL_SKILLS,
     CODEX_SKILLS,
     EXTERNAL_SKILLS,
+    INSTALL_NAME,
     LEGACY_INSTALL_HINT,
     create_skill_link,
+    install_root,
+    is_link,
     legacy_install_conflicts,
     resolve_link_target,
 )
-from harness_mux.harnesses.registry import ADAPTERS
-from harness_mux.state import INSTALL_LOCK_NAME
-from harness_mux.upgrade import _read_tool_sources_version, has_installation_files, parse_semver
+from cantori.harnesses.registry import ADAPTERS
+from cantori.state import INSTALL_LOCK_NAME
+from cantori.upgrade import _read_tool_sources_version, has_installation_files, parse_semver
 
 
-NAME = "harness-mux"
+NAME = INSTALL_NAME
 FILES = (
     "README.md",
     "README.zh-CN.md",
@@ -128,13 +131,6 @@ def exists(path):
     return os.path.lexists(path)
 
 
-def is_link(path):
-    if path.is_symlink():
-        return True
-    # Python 3.11 has no Path.is_junction; Windows junctions are reparse points.
-    return os.name == "nt" and bool(getattr(path.lstat(), "st_file_attributes", 0) & 0x400)
-
-
 def remove_link(path):
     if path.is_symlink():
         path.unlink()
@@ -150,8 +146,8 @@ def install_lock(parent):
     except FileExistsError as error:
         raise InstallError(f"Installer lock exists: {path}; check for an active installer before removing a stale lock") from error
     try:
-        os.write(descriptor, str(os.getpid()).encode())
-        os.close(descriptor)
+        with os.fdopen(descriptor, "wb") as lock:
+            lock.write(str(os.getpid()).encode())
         yield
     finally:
         path.unlink(missing_ok=True)
@@ -176,7 +172,7 @@ def copy_source(source, destination):
 
     for relative in FILES:
         copy(source / relative, destination / relative)
-    copy(source / "src/harness_mux", destination / "src/harness_mux")
+    copy(source / "src/cantori", destination / "src/cantori")
     for name in ALL_SKILLS:
         copy(source / "skills" / name, destination / "skills" / name)
         if not (destination / "skills" / name / "SKILL.md").is_file():
@@ -282,6 +278,8 @@ def write_build_meta(source, stage):
 def check_targets(selected, accept_breaking):
     for item in selected:
         destination = item["destination"]
+        if is_link(destination.parent) or install_root(item["home"]) != destination:
+            raise InstallError(f"Runtime location changed or is linked: {destination}")
         if exists(destination) and (is_link(destination) or not destination.is_dir()):
             raise InstallError(f"Runtime destination must be a real directory: {destination}")
         if not accept_breaking and has_installation_files(destination):
@@ -316,7 +314,7 @@ def install(
     source = Path(source).expanduser().resolve()
     legacy_tree = source.name == "codex-provider-runtime" and source.parent.name == "tool-sources"
     legacy_package = (source / "src/codex_provider_runtime").is_dir()
-    if legacy_tree or (legacy_package and not (source / "src/harness_mux").is_dir()):
+    if legacy_tree or (legacy_package and not (source / "src/cantori").is_dir()):
         raise InstallError(f"Unsupported legacy source: {source}. {LEGACY_INSTALL_HINT}")
     resolved_state_dir = None
     if state_dir is not None:
@@ -331,11 +329,11 @@ def install(
         ):
             continue
         home = Path(homes.get(kind) or ADAPTERS[kind].home()).expanduser().resolve()
-        selected.append({"kind": kind, "home": home, "destination": home / "tool-sources" / NAME,
+        selected.append({"kind": kind, "home": home, "destination": install_root(home),
                          "skills": ADAPTERS[kind].skills})
     for idx, extra in enumerate(external_homes or [], start=1):
         home = Path(extra).expanduser().resolve()
-        selected.append({"kind": f"external:{home.name or idx}", "home": home, "destination": home / "tool-sources" / NAME,
+        selected.append({"kind": f"external:{home.name or idx}", "home": home, "destination": install_root(home),
                          "skills": EXTERNAL_SKILLS})
     if not selected:
         raise InstallError("No install targets selected; specify --target or --external-home")
@@ -351,7 +349,7 @@ def install(
                 parent.mkdir(mode=0o700, parents=True, exist_ok=True)
                 locks.enter_context(install_lock(parent))
             for item in selected:
-                stage = Path(tempfile.mkdtemp(prefix=".hmux-stage-", dir=item["destination"].parent))
+                stage = Path(tempfile.mkdtemp(prefix=".cantori-stage-", dir=item["destination"].parent))
                 item["stage"] = stage
                 stages.append(stage)
                 copy_source(source, stage)
@@ -365,7 +363,7 @@ def install(
             # Activate only after every selected source/dependency tree is ready.
             for item in selected:
                 destination = item["destination"]
-                backup = destination.with_name(NAME + ".before-" + stamp) if destination.exists() else None
+                backup = destination.with_name(destination.name + ".before-" + stamp) if destination.exists() else None
                 item["backup"] = backup
                 if backup is not None:
                     os.replace(destination, backup)
@@ -422,8 +420,8 @@ def main(argv=None):
     parser.add_argument("--python", default=sys.executable)
     parser.add_argument("--accept-breaking", action="store_true", help="Confirm replacement of a 0.x or unknown installation")
     parser.add_argument("--skip-deps", action="store_true", help="Skip vendoring; tests or externally supplied dependency environments only")
-    parser.add_argument("--state-dir", help="Persist a custom shared state directory into user Harness Mux config (outside agent homes)")
-    parser.add_argument("--config-file", type=Path, help="Override Harness Mux config file path used with --state-dir")
+    parser.add_argument("--state-dir", help="Persist a custom shared state directory into user Cantori config (outside agent homes)")
+    parser.add_argument("--config-file", type=Path, help="Override Cantori config file path used with --state-dir")
     args = parser.parse_args(argv)
     try:
         result = install(

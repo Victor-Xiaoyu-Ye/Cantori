@@ -409,7 +409,7 @@ def format_doctor_text(result: dict[str, Any]) -> str:
         return "\n\n".join(parts)
 
     lines = [
-        f"Harness Mux v{result.get('version') or '?'}  node={result.get('nodeId') or result.get('node') or 'local'}  bus={result.get('bus') or '(local)'}",
+        f"Cantori v{result.get('version') or '?'}  node={result.get('nodeId') or result.get('node') or 'local'}  bus={result.get('bus') or '(local)'}",
     ]
     if result.get("stateDir"):
         lines.append(f"  stateDir: {result['stateDir']}")
@@ -726,7 +726,7 @@ async def watch_remote_driver_session(
         raise UnsupportedCapabilityError(
             harness or "driver",
             "remote_watch_readonly",
-            "Remote node does not advertise `readOnlyWatch` capability; upgrade remote harness-mux to v0.9.0+ for strictly read-only remote `watch`.",
+            "Remote node does not advertise `readOnlyWatch` capability; upgrade remote Cantori to v0.9.0+ for strictly read-only remote `watch`.",
         )
 
     first_poll = True
@@ -787,7 +787,7 @@ async def watch_remote_driver_session(
                 raise UnsupportedCapabilityError(
                     resolved_harness or "driver",
                     "remote_watch_cursor",
-                    "Remote node does not support incremental read cursors (`nextCursor`); upgrade remote harness-mux to v0.9.0+ for live remote `watch`.",
+                    "Remote node does not support incremental read cursors (`nextCursor`); upgrade remote Cantori to v0.9.0+ for live remote `watch`.",
                 )
             break
         if events:

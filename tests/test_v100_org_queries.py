@@ -8,12 +8,12 @@ from uuid import UUID
 
 import pytest
 
-from harness_mux import history_search as search
-from harness_mux import observe, organization, snapshot, ui
-from harness_mux.config import ConfigUsageError
-from harness_mux.drivers.store import SessionOverlayStore
-from harness_mux.nodes import NodeRegistry, NodeSpec
-from harness_mux.transport import RpcError
+from cantori import history_search as search
+from cantori import observe, organization, snapshot, ui
+from cantori.config import ConfigUsageError
+from cantori.drivers.store import SessionOverlayStore
+from cantori.nodes import NodeRegistry, NodeSpec
+from cantori.transport import RpcError
 
 
 def sid(i):
@@ -266,7 +266,7 @@ async def test_filtered_remote_strict_or_unsupported(monkeypatch, cap):
     (["search", "topic", "--occurrences", sid(1)], "history.occurrences"),
 ])
 def test_filtered_cli_through_remote_receiver(paths, monkeypatch, capsys, argv, op):
-    from harness_mux import cli, rpc
+    from cantori import cli, rpc
 
     mark(paths, 1)
     catalog = Catalog([thread(1), thread(2)])

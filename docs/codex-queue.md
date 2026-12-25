@@ -7,9 +7,9 @@ Use an explicit Codex target such as `--thread T`, `--session codex:T` or `--ses
 ## Send and check
 
 ```sh
-hmux --node lab-a send --thread T --mode queue --request-id R --message-file -
-hmux --node lab-a queue list --thread T --limit 20
-hmux --node lab-a queue check --thread T --request-id R
+cantori --node lab-a send --thread T --mode queue --request-id R --message-file -
+cantori --node lab-a queue list --thread T --limit 20
+cantori --node lab-a queue check --thread T --request-id R
 ```
 
 Use a full thread ID on one node. Add `--provider` to assert ownership. External writes require global `--external --as NAME` or `--external --sender NAME`. The body stays unchanged by default. Both `send` and `queue update` accept an [external message prefix](session-organization.md).
@@ -30,23 +30,23 @@ The check reads the original receipt, queue and full turn items. It never repair
 ## Edit a queue
 
 ```sh
-hmux queue list --thread T
-hmux queue update --thread T --id Q --message-file - --request-id E --if-revision REV
-hmux queue delete --thread T --id Q --request-id D --if-revision REV
-hmux queue reorder --thread T --id Q2 --id Q1 --request-id O --if-revision REV
+cantori queue list --thread T
+cantori queue update --thread T --id Q --message-file - --request-id E --if-revision REV
+cantori queue delete --thread T --id Q --request-id D --if-revision REV
+cantori queue reorder --thread T --id Q2 --id Q1 --request-id O --if-revision REV
 ```
 
 Treat these as independent examples. Get a fresh **REV** from a complete list for each change. A limited page with more results, or a continuation using `--cursor`, has no revision. The cursor is opaque. Positions are page-local. Previews omit metadata and show up to 120 characters. Use submission IDs for edits. Reorder takes every current ID exactly once.
 
 The revision hashes ordered submission IDs, client IDs and input digests. A write rereads all pages, checks the revision and verifies the result afterwards. A scan is bounded to 50 pages of up to 100 entries. A native client can still change the queue between the check and the write. If `verified` is false, inspect the reported order and list again. A false `deleted` indicates the item was absent or changed. After a lost write response, inspect the queue and the edit receipt before deciding what to do.
 
-Each remote operation needs its own advertised capability. An old hmux node is rejected. Only an older trusted native build with an explicit undispatched `thread/queue/add` method-not-found response can use the existing CLI fallback. Disabled queues, permission errors, malformed replies and timeouts never qualify. Legacy delivery exposes text in argv, has command-line length limits and lacks native correlation.
+Each remote operation needs its own advertised capability. An old Cantori node is rejected. Only an older trusted native build with an explicit undispatched `thread/queue/add` method-not-found response can use the existing CLI fallback. Disabled queues, permission errors, malformed replies and timeouts never qualify. Legacy delivery exposes text in argv, has command-line length limits and lacks native correlation.
 
 ## Override one turn
 
 ```sh
-hmux send --thread T --mode start --service-tier-for-turn fast --message "Review the diff"
-hmux send --thread T --mode start --service-tier-for-turn default --message "Use standard speed"
+cantori send --thread T --mode start --service-tier-for-turn fast --message "Review the diff"
+cantori send --thread T --mode start --service-tier-for-turn default --message "Use standard speed"
 ```
 
 Use explicit Codex start on an idle thread. Omit the option to inherit the persistent tier. A custom nonblank tier is passed through. Do not combine it with `--service-tier`, followup, steer or queue. The current server handshake must identify an unambiguous Codex release at least 0.177.0. A request records `requestedServiceTierForTurn` without claiming an effective speed. A concurrent start can merge into an existing turn. Check delivery if the result is unconfirmed.

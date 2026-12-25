@@ -13,11 +13,11 @@ import time
 import psutil
 import pytest
 
-from harness_mux import cli, config, gc, rpc
-from harness_mux.drivers import DriverRegistry, UnsupportedCapabilityError
-from harness_mux.drivers.acp_profiles import select_acp_permission_option
-from harness_mux.drivers.runner import inspect_session_liveness, reconcile_session_liveness
-from harness_mux.drivers.watch import (
+from cantori import cli, config, gc, rpc
+from cantori.drivers import DriverRegistry, UnsupportedCapabilityError
+from cantori.drivers.acp_profiles import select_acp_permission_option
+from cantori.drivers.runner import inspect_session_liveness, reconcile_session_liveness
+from cantori.drivers.watch import (
     extract_quiet_text,
     watch_local_driver_session,
     watch_remote_driver_session,
@@ -658,7 +658,7 @@ def test_r4_watch_wal_recovery_moved_binary_replay_and_ssh_cancel_cleanup(tmp_pa
     assert replayed["idempotent"] is True and replayed["status"] == "completed"
 
     # 3. Cancelling `SshTransport.call()` terminates and reaps the underlying subprocess cleanly!
-    from harness_mux.nodes import NodeSpec
+    from cantori.nodes import NodeSpec
 
     sleeper_pid_file = tmp_path / "ssh_fake.pid"
     fake_ssh = tmp_path / "fake_ssh.py"
@@ -686,9 +686,9 @@ def test_r4_watch_wal_recovery_moved_binary_replay_and_ssh_cancel_cleanup(tmp_pa
 
 
 def test_r5_receipt_write_failure_recovery_interrupt_order_and_acp_gc_race(tmp_path: Path, monkeypatch):
-    from harness_mux.drivers import runner as runner_mod
-    from harness_mux.drivers.runner import interrupt_session_process, run_driver_worker, spawn_detached_turn
-    from harness_mux.drivers.store import SessionOverlayStore
+    from cantori.drivers import runner as runner_mod
+    from cantori.drivers.runner import interrupt_session_process, run_driver_worker, spawn_detached_turn
+    from cantori.drivers.store import SessionOverlayStore
 
     mock_acp = _write_adv_acp_server(tmp_path / "adv_acp.py")
     state_dir = tmp_path / "state"
@@ -995,7 +995,7 @@ def test_r5_receipt_write_failure_recovery_interrupt_order_and_acp_gc_race(tmp_p
 
     # 9. A rejected/pending `send` (no turnId) whose receipt disappeared during reconciliation MUST NOT
     #    borrow an unrelated turn's `completed` status (fails closed with DriverDeliveryUnknownError)!
-    from harness_mux.drivers.base import DriverDeliveryUnknownError
+    from cantori.drivers.base import DriverDeliveryUnknownError
 
     store.create_session("claude", session_id="rej-send-1")
     store.update_session("claude", "rej-send-1", {"status": "completed", "lastTurnId": "turn-other-1", "turnCount": 1})

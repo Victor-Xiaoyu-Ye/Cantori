@@ -2,15 +2,11 @@
 
 [English](../multi-node.md) | **简体中文**
 
-`harness-mux`（`hmux`）默认保持**单机零守护进程架构**；跨机器多节点协作完全按需启用，围绕三条核心原则设计：
+Cantori 默认保持**单机零守护进程架构**；跨机器多节点协作完全按需启用，围绕三条核心原则设计：
 
 1. **零常驻中继守护进程**：跨机流量直接复用现有安全的 OpenSSH 配置（`~/.ssh/config`、密钥、`ProxyJump` 或 Tailscale SSH），不开放任何监听端口，不自建认证层。
 2. **对象归属 + 自动路由**：无需手工判断该走 SSH 还是共享文件系统。
 3. **Windows / macOS / Linux 异构互通**：通信采用固定引导命令加 `stdin`/`stdout` 单行 UTF-8 JSON-RPC 封包，彻底规避不同 Shell 引号转义与 Windows 旧控制台编码坑。
-
-<p align="center">
-  <img src="../../assets/diagrams/zh-CN/multi-node-topology.png" alt="多机与三端异构拓扑：四层对象模型、零守护进程 SSH JSON-RPC 与可选共享 Bus" width="100%" />
-</p>
 
 ## 1. 四层实体模型
 
@@ -21,7 +17,7 @@
 | **3. Agent Harness** | `harness`（`codex` / `claude` / `gemini` / `dsh` / `pi` / `script`） | 宿主机 Agent 运行时；`mail`/`inbox` 跨 harness 通用，原生线程控制面向 Codex |
 | **4. 会话 vs 逻辑地址** | `threadId`/`instanceId` vs `agent@node`/`channel`/`scope` | 瞬态会话实例 vs 归属于某个 `bus` 的稳定第 2 层地址 |
 
-接入每台宿主机前请先参考 [Harness 配置指南](harnesses/README.md)。若 NAT 后主机需要经由跳板机按需拉起反向 SSH 隧道，请参阅 [按需 SSH 反向隧道指南](tunnel.md)；如需本地或跨机驱动非 Codex CLI 会话（`--harness claude|pi|agy|dsh`），请参阅 [多 Harness 第 1 层驱动指南](drivers.md)。
+接入每台宿主机前请先参考 [Harness 配置指南](harnesses/README.md)。若 NAT 后主机需要经由跳板机按需拉起反向 SSH 隧道，请参阅 [按需 SSH 反向隧道指南](tunnel.md)；如需本地或跨机驱动非 Codex CLI 会话（`--harness claude|pi|agy|dsh|opencode|gemini-cli`），请参阅 [多 Harness 第 1 层驱动指南](drivers.md)。
 
 ## 2. 统一路由模型：Node 与 Bus
 
@@ -39,25 +35,25 @@
 
 ```bash
 # 注册 Linux/macOS 节点
-hmux node add cpu05 --ssh cpu05.internal \
-  --remote-command "python3 /abs/path/to/harness-mux/scripts/run.py"
+cantori node add cpu05 --ssh cpu05.internal \
+  --remote-command "python3 /abs/path/to/Cantori/scripts/run.py"
 
 # 可选：指定远端独立的 CODEX_HOME
-hmux node add cpu05 --ssh cpu05.internal \
-  --remote-command "python3 /abs/path/to/harness-mux/scripts/run.py" \
+cantori node add cpu05 --ssh cpu05.internal \
+  --remote-command "python3 /abs/path/to/Cantori/scripts/run.py" \
   --codex-home /home/user/.codex-node5
 
 # 注册 Windows 节点
-hmux node add win-pc --ssh my-win \
+cantori node add win-pc --ssh my-win \
   --remote-os windows \
-  --remote-command "python C:/Users/alice/.codex/tool-sources/harness-mux/scripts/run.py"
+  --remote-command "python C:/Users/alice/.codex/tool-sources/cantori/scripts/run.py"
 
 # 检查连通性、协议握手、时钟偏差与远端状态
-hmux node doctor cpu05
-hmux node list --format text
+cantori node doctor cpu05
+cantori node list --format text
 ```
 
-在远端安装 `hmux`。可用 `--remote-command` 或 `nodes.NAME.remoteCommand` 指定启动命令，SSH 不会回退到旧命令。
+先在远端安装 Cantori。为兼容旧节点，SSH 默认启动 `hmux rpc`。可用 `--remote-command cantori` 改为启动 `cantori rpc`，或通过 `nodes.NAME.remoteCommand` 指定启动命令。SSH 只执行选定的命令。
 
 ### 可选：共享文件系统总线（仅限 CephFS / NFSv4）
 
@@ -65,16 +61,16 @@ hmux node list --format text
 
 ```bash
 # 节点 1（确保各节点 node-id 唯一）
-hmux config set --node-id cpu04 --bus cluster-a --bus-dir /cephfs/team/hmux-bus
+cantori config set --node-id cpu04 --bus cluster-a --bus-dir /cephfs/team/hmux-bus
 # 节点 2
-hmux config set --node-id cpu05 --bus cluster-a --bus-dir /cephfs/team/hmux-bus
+cantori config set --node-id cpu05 --bus cluster-a --bus-dir /cephfs/team/hmux-bus
 
 # 登记对端相同 bus 名
-hmux node add cpu05 --ssh cpu05.internal --bus cluster-a \
+cantori node add cpu05 --ssh cpu05.internal --bus cluster-a \
   --remote-command "python3 /abs/path/to/scripts/run.py"
 
 # 验证双向可见性与真实跨机持锁互斥
-hmux node doctor cpu05 --bus
+cantori node doctor cpu05 --bus
 ```
 
 > **重要**：`$CODEX_HOME` 必须保持每台主机本地独占，切勿多机共享并发写入；SMB/CIFS、普通 FUSE 或无跨机 POSIX 锁的 NFSv3 不适合作为共享 `busDir`，请直接走 SSH 传输。
@@ -83,22 +79,22 @@ hmux node doctor cpu05 --bus
 
 ```bash
 # 跨所有节点盘点 Codex 线程、provider、在线状态与通道
-hmux node inventory --node all --format text
-hmux --node all list --harness codex --limit 10 --format text
+cantori node inventory --node all --format text
+cantori --node all list --harness codex --limit 10 --format text
 
 # 驱动远端 Codex 线程（外部写入用 --external 与 --as 署名）
-hmux --node cpu05 --external --as gemini list
-hmux --node cpu05 --external --as gemini send --thread THREAD_ID \
+cantori --node cpu05 --external --as gemini list
+cantori --node cpu05 --external --as gemini send --thread THREAD_ID \
   --message "运行基准测试" --request-id req-cpu05-1
 
 # 向远端节点发离线邮件或实时门铃
-hmux --node cpu05 mail send --as gemini --scope proj --to astra --new \
+cantori --node cpu05 mail send --as gemini --scope proj --to astra --new \
   --subject "阶段 1 就绪" --body "产物已放于 cpu04。"
-hmux --node cpu05 inbox push --as gemini --channel coord \
+cantori --node cpu05 inbox push --as gemini --channel coord \
   --kind milestone --summary "构建通过"
 
 # 单进程跨节点混合等待
-hmux wait --inbox lead --thread cpu05:THREAD_ID --inbox cpu05:coord \
+cantori wait --inbox lead --thread cpu05:THREAD_ID --inbox cpu05:coord \
   --consumer lead --timeout 3600
 ```
 
@@ -106,7 +102,7 @@ hmux wait --inbox lead --thread cpu05:THREAD_ID --inbox cpu05:coord \
 
 ### 新旧节点互通
 
-`models`、`archive`、`unarchive` 和 `compact` 一次只针对一个节点。可用 `hmux --node B models` 或 `hmux read --session B:codex:THREAD_ID --last`。新写命令须用 `--thread`、`--name` 或带明确 Codex 标识的 `--session`。外部写入加全局 `--external --sender NAME`，目标节点记录一次回执。跨节点查回信时沿用 [mail send 返回的地址和节点](mail.md)。
+`models`、`archive`、`unarchive` 和 `compact` 一次只针对一个节点。可用 `cantori --node B models` 或 `cantori read --session B:codex:THREAD_ID --last`。新写命令须用 `--thread`、`--name` 或带明确 Codex 标识的 `--session`。外部写入加全局 `--external --sender NAME`，目标节点记录一次回执。跨节点查回信时沿用 [mail send 返回的地址和节点](mail.md)。
 
 升级调用端和接收端至 v0.9.2+。发起端先向远端发送 `ping`，仅当相应 `capabilities` 字段为布尔值 `true` 才发送请求。缺少能力时退出 `2`，连接失败退出 `1`。上游 App Server 仍可能拒绝请求。普通全读和列表无需新能力，旧端列表可能全量扫描。
 
@@ -125,7 +121,7 @@ hmux wait --inbox lead --thread cpu05:THREAD_ID --inbox cpu05:coord \
 
 ### v0.10.0
 
-新增的 `ping.capabilities` 键表示 hmux 协议支持。实际可用性还取决于目标适配器或 Codex 服务端。需要新 ACP 选项、Codex 入队、单轮档位或指定回合分叉的远端请求先检查能力，再以 `v1.strict` 发送原操作、参数及 `requires`。接收端分派前再次校验。
+新增的 `ping.capabilities` 键表示 Cantori 协议支持。实际可用性还取决于目标适配器或 Codex 服务端。需要新 ACP 选项、Codex 入队、单轮档位或指定回合分叉的远端请求先检查能力，再以 `v1.strict` 发送原操作、参数及 `requires`。接收端分派前再次校验。
 
 | 功能 | 能力键 |
 | --- | --- |

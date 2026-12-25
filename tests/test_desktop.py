@@ -1,6 +1,7 @@
 """No test here needs a live release, model, code signing identity or OS GUI."""
 from __future__ import annotations
 
+from email.message import Message
 import hashlib
 from io import BytesIO
 import json
@@ -9,12 +10,14 @@ import runpy
 import subprocess
 import sys
 from types import SimpleNamespace
+import urllib.request
+from urllib.response import addinfourl
 
 import pytest
 
-from harness_mux import __version__, cli
-from harness_mux.web import desktop as d
-from harness_mux.web.actions import Workspace
+from cantori import __version__, cli
+from cantori.web import desktop as d
+from cantori.web.actions import Workspace
 
 
 BODY = b"fixture installer"
@@ -45,14 +48,65 @@ def test_highest_stable_native_package(target):
 
 
 @pytest.mark.parametrize("target,name", INSTALLERS.items())
-def test_cantori_updates_use_new_assets_in_original_fork(target, name):
+def test_cantori_updates_use_new_assets_in_renamed_fork(target, name):
     entry = release("1.4.0", target)
     legacy = dict(entry["assets"][0], name=name.replace("Cantori-", "Harness-Mux-"))
     assert d.latest([dict(entry, assets=[legacy])], target, "1.3.2") is None
     entry["assets"].insert(0, legacy)
     update = d.latest([entry], target, "1.3.2")
     assert update.name == name
-    assert update.url == f"https://github.com/Victor-Xiaoyu-Ye/harness-mux/releases/download/v1.4.0/{name}"
+    assert d.API == "https://api.github.com/repos/Victor-Xiaoyu-Ye/Cantori/releases?per_page=30"
+    assert update.url == f"https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/download/v1.4.0/{name}"
+
+
+@pytest.mark.parametrize("prefix", ["Harness-Mux", "Cantori"])
+def test_previous_clients_follow_repository_and_asset_redirects(monkeypatch, tmp_path, prefix):
+    # Simulate both generations of pre-rename clients. Only replace the HTTPS
+    # transport so urllib still follows every hop through _ReleaseRedirect.
+    old_repo = "Victor-Xiaoyu-Ye/harness-mux"
+    old_api = f"https://api.github.com/repos/{old_repo}/releases?per_page=30"
+    old_releases = f"https://github.com/{old_repo}/releases"
+    api = "https://api.github.com/repositories/123/releases?per_page=30"
+    name = f"{prefix}-mac-arm64.dmg"
+    suffix = f"/download/v999.0.0/{name}"
+    package = d.RELEASES + suffix
+    asset = "https://release-assets.githubusercontent.com/github-production-release-asset/123/file"
+    entry = release("999.0.0", "mac-arm64")
+    entry["assets"].append(dict(entry["assets"][0], name="Harness-Mux-mac-arm64.dmg"))
+    replies = {
+        old_api: (301, api, b""),
+        api: (200, None, json.dumps([entry]).encode()),
+        old_releases + suffix: (301, package, b""),
+        package: (302, asset, b""),
+        asset: (200, None, BODY),
+    }
+    seen = []
+
+    def serve(handler, request):
+        seen.append(request.full_url)
+        code, location, data = replies[request.full_url]
+        headers = Message()
+        if location:
+            headers["Location"] = location
+        reply = addinfourl(BytesIO(data), headers, request.full_url, code)
+        reply.msg = "Fixture"
+        return reply
+
+    monkeypatch.setattr(d, "API", old_api)
+    monkeypatch.setattr(d, "RELEASES", old_releases)
+    monkeypatch.setitem(d.INSTALLERS, "mac-arm64", name)
+    monkeypatch.setattr(urllib.request, "getproxies", lambda: {})
+    monkeypatch.setattr(urllib.request.HTTPSHandler, "https_open", serve)
+    monkeypatch.setattr(d, "_internet_origin", lambda path, url: None)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    app = d.Desktop(None)
+    app.target = "mac-arm64"
+    update = app.dispatch(dict(action="desktop.check"))
+    assert update["sha256"] == DIGEST
+    result = app.dispatch(dict(action="desktop.download", version=update["version"]))
+    saved = Path(result["path"])
+    assert saved.name == name and saved.read_bytes() == BODY
+    assert seen == list(replies)
 
 
 def test_full_build_copies_finished_installers_and_hashes_both_names(tmp_path, monkeypatch, capsys):
@@ -127,7 +181,8 @@ def test_marker_failure_removes_partial_download(monkeypatch, tmp_path):
 def test_release_origin_is_pinned():
     redirect = d._ReleaseRedirect()
     for bad in ("http://github.com/proj", "https://github.com.example.com/",
-                "https://someuser@github.com/", "file:///local/file"):
+                "https://someuser@github.com/", "https://victor-xiaoyu-ye.github.io/Cantori/",
+                "file:///local/file"):
         with pytest.raises(ValueError):
             redirect.redirect_request(None, None, 302, "Location", {}, bad)
 

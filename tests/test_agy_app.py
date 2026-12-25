@@ -9,7 +9,7 @@ import uuid
 
 import pytest
 
-from harness_mux import agy_app as app, cli
+from cantori import agy_app as app, cli
 
 
 @pytest.fixture
@@ -150,7 +150,7 @@ print(json.dumps({{"response": {{"conversation_id": "{cid}", "project_id": "exam
     env = dict(os.environ, ANTIGRAVITY_EXECUTABLE_DATA_DIR=str(home),
                ANTIGRAVITY_PROJECT_ID="example", PATH=str(home) + os.pathsep + os.environ["PATH"],
                PYTHONPATH=str(Path(app.__file__).resolve().parents[1]))
-    server = subprocess.Popen([sys.executable, "-m", "harness_mux.cli", "agy-app", "serve"], cwd=home, env=env)
+    server = subprocess.Popen([sys.executable, "-m", "cantori.cli", "agy-app", "serve"], cwd=home, env=env)
 
     def call(*args, code=0):
         assert cli.main(["agy-app", *args]) == code
@@ -231,7 +231,7 @@ def configure_app():
 
 
 def test_unsupported_and_offline_app(home, monkeypatch, capsys):
-    from harness_mux import config
+    from cantori import config
     configure_app()
     assert not app.doctor()["available"]
     for harness, backend in (("pi", "app"), ("agy", "other")):
@@ -246,7 +246,7 @@ def test_unsupported_and_offline_app(home, monkeypatch, capsys):
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX executable fixture")
 def test_unified_native_driver(home, capsys, monkeypatch):
-    from harness_mux import rpc
+    from cantori import rpc
 
     configure_app()
     cid = str(uuid.uuid4())
@@ -261,7 +261,7 @@ print(json.dumps({{"response": {{"conversationId": "{cid}", "projectId": "exampl
     env = dict(os.environ, ANTIGRAVITY_EXECUTABLE_DATA_DIR=str(home), ANTIGRAVITY_PROJECT_ID="example",
                PATH=str(home) + os.pathsep + os.environ["PATH"],
                PYTHONPATH=str(Path(app.__file__).resolve().parents[1]))
-    proc = subprocess.Popen([sys.executable, "-m", "harness_mux.cli", "agy-app", "serve"], cwd=home, env=env)
+    proc = subprocess.Popen([sys.executable, "-m", "cantori.cli", "agy-app", "serve"], cwd=home, env=env)
     common = ["--state-dir", str(home / "state"), "--config-file", str(home / "config.json")]
 
     def call(*args, code=0):

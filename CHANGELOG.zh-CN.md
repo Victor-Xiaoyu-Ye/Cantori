@@ -4,6 +4,12 @@
 
 Cantori 和底层 [Harness Mux](https://github.com/xukp20/harness-mux) 的版本变更记录。
 
+## [1.4.1] - 2026-12-25
+
+- 从侧栏直接接入历史对话或开始会议。会话、协作消息、命令参考和教程收进「更多工具」。
+- 安装 Python 包后，输入 `cantori` 打开工作区。保留 `hmux` 命令和旧版桌面更新。
+- 从 [Cantori 官网](https://victor-xiaoyu-ye.github.io/Cantori/) 下载。新增内容[禁止商用](LICENSE)，已获 MIT 授权的部分保留原许可。
+
 ## [1.4.0] - 2026-12-25
 
 - 桌面应用和网页工作区更名为 Cantori（和鸣），新增三条弧线组成的 C 标志、单色 Agent 线稿和适配系统外观的中性配色。

@@ -11,19 +11,19 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from harness_mux import cli, config, gc, native_features, observe, queue_cli, rpc, runtime, ui
-from harness_mux.drivers import DriverRegistry, runner
-from harness_mux.drivers.acp_v1 import FEATURES
-from harness_mux.drivers.codex import CodexDriver
-from harness_mux.drivers.detached import DetachedCliDriver
-from harness_mux.drivers.store import SessionOverlayStore
-from harness_mux.inbox import CursorStore
-from harness_mux.mail import MailStore
-from harness_mux.nodes import NodeRegistry, NodeSpec
-from harness_mux.presence import PresenceStore
-from harness_mux.state import FileLock, atomic_json, key, read_json
-from harness_mux.tasks import Tasks
-from harness_mux.transport import Rpc, RpcError, TransportError
+from cantori import cli, config, gc, native_features, observe, queue_cli, rpc, runtime, ui
+from cantori.drivers import DriverRegistry, runner
+from cantori.drivers.acp_v1 import FEATURES
+from cantori.drivers.codex import CodexDriver
+from cantori.drivers.detached import DetachedCliDriver
+from cantori.drivers.store import SessionOverlayStore
+from cantori.inbox import CursorStore
+from cantori.mail import MailStore
+from cantori.nodes import NodeRegistry, NodeSpec
+from cantori.presence import PresenceStore
+from cantori.state import FileLock, atomic_json, key, read_json
+from cantori.tasks import Tasks
+from cantori.transport import Rpc, RpcError, TransportError
 
 
 def strict(op, args, *keys):
@@ -318,11 +318,11 @@ async def test_no_remote_inline_mcp_or_config_override(adapter, extra):
 
 
 @pytest.mark.parametrize("agent,version,supported", [
-    ("codex_cli_rs/0.176.9 (Linux) harness_mux/0.178.0", (0, 176, 9), False),
+    ("codex_cli_rs/0.176.9 (Linux) cantori/0.178.0", (0, 176, 9), False),
     ("codex_cli_rs/0.177.0", (0, 177, 0), True),
-    ("harness_mux/0.177.3 (Ubuntu 20.4.0; x86_64) unknown (harness_mux; 0.9.2)", (0, 177, 3), True),
-    ("harness_mux/0.176.9", (0, 176, 9), False),
-    ("harness_mux/0.177.3 codex/0.176.9", None, False),
+    ("cantori/0.177.3 (Ubuntu 20.4.0; x86_64) unknown (cantori; 0.9.2)", (0, 177, 3), True),
+    ("cantori/0.176.9", (0, 176, 9), False),
+    ("cantori/0.177.3 codex/0.176.9", None, False),
     ("codex/0.177.3 (Linux; x86_64)", (0, 177, 3), True),
     ("codex-app-server/0.178.0 client/0.1.0", (0, 178, 0), True),
     ("codex/0.177.30", (0, 177, 30), True),
@@ -535,7 +535,7 @@ async def test_snapshot_index_uses_actual_initialize_response(observation, monke
     monkeypatch.setattr(observe, "_discover", lambda *a: [runtime.Endpoint("", "fixture", "")])
     replies = asyncio.Queue()
     calls = []
-    agent = server + " (PRIVATE_OS) harness_mux/0.999.0"
+    agent = server + " (PRIVATE_OS) cantori/0.999.0"
 
     class Socket:
         async def send(self, raw):
@@ -1056,7 +1056,7 @@ async def test_resolved_thread_rejects_unrelated_or_malformed_error_frame(monkey
 
 
 def test_t4_handoff_local_canonical_json(observation, capsys, monkeypatch):
-    from harness_mux import handoff
+    from cantori import handoff
 
     root = observation
     summary = root / "brief.json"
@@ -1522,7 +1522,7 @@ async def test_compound_queue_rechecks_capability_before_mutation(codex_route, o
     ("minimal", "via {sender}", "via alice@here\n\n"),
 ])
 async def test_remote_queue_update_prefix_and_replay(codex_route, default, override, header):
-    from harness_mux.codex_queue import revision
+    from cantori.codex_queue import revision
 
     s = codex_route
     s.tasks.runtime.message_prefix = default
@@ -1734,7 +1734,7 @@ async def test_org_section_routes(organized, node):
 @pytest.mark.parametrize("harness", ["claude", "pi", "agy", "dsh", "acp"])
 @pytest.mark.parametrize("node", [[], ["--node", "lab"]])
 async def test_org_overlay_routes(adapter, codex_route, node, harness, monkeypatch):
-    from harness_mux.drivers import detached
+    from cantori.drivers import detached
 
     state, path, _ = adapter
     cfg = read_json(path)

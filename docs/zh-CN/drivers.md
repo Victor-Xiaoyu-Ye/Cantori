@@ -2,18 +2,18 @@
 
 [English](../drivers.md) | **简体中文**
 
-`hmux` 将所有受支持的 CLI Agent 运行时（`codex`、`claude`、`pi`、`agy`、`dsh`、`opencode`、`gemini-cli` 与通用 `acp`）统一为平等的第 1 层 `SessionDriver`，复用同一套 CLI 与 RPC 接口（`create`、`send`、`list`、`read`、`status`、`watch`、`interrupt`、`fork`、`wait`），同时保持 Codex `app-server` 与非 Codex 独立 CLI/ACP 会话完全解耦。
+要在[本地会议室](usage.md#本地会议室)中接入历史或组队，先安装并登录对应的 CLI。Cantori 会按需启动它们。下面的说明适用于从终端直接操作会话，或排查工具路径和权限问题。
 
-App 原生会话入口见 [Antigravity App Sidecar](harnesses/gemini.md#agy-app)。`agy` 可选 `--backend app` 或 `--backend cli`，下表列出 CLI 能力。
+用 `--harness` 选择工具，省略时默认为 Codex。`agy`（兼容别名 `gemini`）对应 Antigravity，`gemini-cli` 对应独立的 Gemini CLI。要接入 Antigravity App 项目，使用 `--backend app` 并参考 [App sidecar 配置](harnesses/gemini.md#agy-app)。原生 CLI 不需要 ACP。
 
 ## 架构与单一事实源（SSOT）
 
-- **`codex`（省略 `--harness` 时的默认行为）**：直接实时读取 `codex app-server`（hmux 的 `sessionId` 取自 `thread.id`）。Codex 专属参数见 [codex-threads.md](codex-threads.md)。
+- **`codex`（省略 `--harness` 时的默认行为）**：直接实时读取 `codex app-server`（Cantori 的 `sessionId` 取自 `thread.id`）。Codex 专属参数见 [codex-threads.md](codex-threads.md)。
 - **非 Codex 与 ACP 驱动（`claude`、`pi`、`agy`、`dsh`、`opencode`、`gemini-cli`、`acp`）**：
   - 本地与跨机 SSH `driver.*` RPC 均**零 Codex 依赖**。
   - 每轮任务经独立 `_driver-run` 后台执行器运行（`0600` 临时 prompt 文件读后即删、二进制 UTF-8 LF `stdin`、独立 `stderr.log`）。
   - 节点本地 `<stateDir>/sessions/<harness>/<sessionId>/` 仅保存轻量运行态覆盖层（`session.json`、`events.jsonl`、`stderr.log`），原生历史由各 CLI 自身管理并通过 `nativeSessionId` 续接。
-  - 双 PID 追踪配合 Windows Job Object / `taskkill /T /F` 与 POSIX `setsid` + `killpg`，`hmux interrupt` 可连根终止整个进程树。
+  - 双 PID 追踪配合 Windows Job Object / `taskkill /T /F` 与 POSIX `setsid` + `killpg`，`cantori interrupt` 可连根终止整个进程树。
 
 ## 驱动能力矩阵
 
@@ -30,47 +30,47 @@ App 原生会话入口见 [Antigravity App Sidecar](harnesses/gemini.md#agy-app)
 
 - **会话校验**。OpenCode 和 Gemini CLI 要求原生会话 ID 和明确的完成事件。响应中的 ID 不匹配时，本轮标记为失败，原绑定保持不变。其他独立 CLI 驱动可用有界的通用输出解析（`schemaFallback: true`）。
 - **快速失败**：目标二进制缺失（`HarnessNotInstalledError`）或调用不支持能力（`UnsupportedCapabilityError`，如对 `claude` 传 `--provider` 或对非 Codex 用 `--reply-to`）均退出 `2`。
-- **归属规则**：直接运行 `hmux create --harness ...` 无需身份参数；若开启全局 `--external`，写入必须显式带 `--as <NAME>` 或 `--sender`（读取无需）。
+- **归属规则**：直接运行 `cantori create --harness ...` 无需身份参数；若开启全局 `--external`，写入必须显式带 `--as <NAME>` 或 `--sender`（读取无需）。
 - 所有 Harness 均支持[标题、标签与来源](session-organization.md)。Claude（非 `--resume`）和 Pi 首启透传 `--name`。ACP 仅在声明能力时对新会话发送 `session/set_title`。AGY、DSH、OpenCode 和 Gemini CLI 仅保存覆盖层标题。非 Codex 后续 `rename --session HARNESS:ID` 只改覆盖层。
 - **省略分叉消息也可能产生费用。** Claude/Pi 会自动提交 `Continue from forked context.`，Codex 只建分支。检查 `firstTurnRequested`、`implicitPrompt` 和 `forkWarning`。请求首轮不代表已推理或扣费。旧回执中这些字段为 null 时请核查。无消息 `fork` 不能加 `--wait`。
 
 ## OpenCode 和 Google Gemini CLI
 
-用 `hmux web` [接入在 hmux 之外创建的历史对话](usage.md)。打开会话时可预览近期消息，发送后才会调用原生 CLI。命令行也可以直接新建会话。
+用 `cantori web` [接入在 Cantori 之外创建的历史对话](usage.md)。打开会话时可预览近期消息，发送后才会调用原生 CLI。命令行也可以直接新建会话。
 
 ```bash
-hmux harness doctor opencode --format text
-hmux harness doctor gemini-cli --format text
-hmux create --harness opencode --message "检查测试覆盖率" --wait
-hmux create --harness gemini-cli --message "检查项目文档" --wait
+cantori harness doctor opencode --format text
+cantori harness doctor gemini-cli --format text
+cantori create --harness opencode --message "检查测试覆盖率" --wait
+cantori create --harness gemini-cli --message "检查项目文档" --wait
 ```
 
-继续上述会话时使用 `hmux send --session HARNESS:ID --message "继续" --wait`，将 HARNESS 和 ID 替换成创建结果里的 `harness` 和 `sessionId`。hmux 将新消息通过标准输入传给原生进程。旧别名 `--harness gemini` 仍选择 Antigravity（`agy`）。
+继续上述会话时使用 `cantori send --session HARNESS:ID --message "继续" --wait`，将 HARNESS 和 ID 替换成创建结果里的 `harness` 和 `sessionId`。Cantori 将新消息通过标准输入传给原生进程。旧别名 `--harness gemini` 仍选择 Antigravity（`agy`）。
 
 ## 日常用法与顺手快捷键
 
 ```bash
 # 查看已安装的驱动与 ACP 适配器（零子进程拉起，100% 只读）
-hmux harness doctor --format text
+cantori harness doctor --format text
 
 # 一次性用完即清会话，仅输出最终回复正文
-hmux create --harness claude --ephemeral --wait --format quiet --message "总结本仓库结构"
+cantori create --harness claude --ephemeral --wait --format quiet --message "总结本仓库结构"
 
 # 管道传入 diff 并拼接追问指令，支持 `--session last` 与唯一短前缀
-git diff | hmux send --session last --message-file - --message "检查边界条件" --request-id req-1 --wait --format quiet
+git diff | cantori send --session last --message-file - --message "检查边界条件" --request-id req-1 --wait --format quiet
 
 # 多 provider Pi 会话；跨全部 harness 统一列表
-hmux create --harness pi --provider openai --model gpt-5 --effort high --message "重构解析器"
-hmux list --harness all --limit 10 --format text
+cantori create --harness pi --provider openai --model gpt-5 --effort high --message "重构解析器"
+cantori list --harness all --limit 10 --format text
 
 # 查看状态、读取事件（返回不透明 nextCursor）、等待或中断
-hmux status --session <ID> --format text
-hmux read --session <ID> --limit 50 --format text
-hmux wait --session <ID> --timeout 1800               # 多目标等待、租约与退出码见 inbox-wait.md
-hmux interrupt --session <ID>
+cantori status --session <ID> --format text
+cantori read --session <ID> --limit 50 --format text
+cantori wait --session <ID> --timeout 1800               # 多目标等待、租约与退出码见 inbox-wait.md
+cantori interrupt --session <ID>
 
 # 跨节点 SSH 远程执行（走 `driver.*` RPC）
-hmux --node mac-local create --harness agy --message "运行 macOS 构建检查" --wait
+cantori --node mac-local create --harness agy --message "运行 macOS 构建检查" --wait
 ```
 
 多目标混合 `wait` 与标准退出码见 [inbox-wait.md](inbox-wait.md)；`config set --driver-*` 与 `gc` 维护见 [ops-and-config.md](ops-and-config.md)。
@@ -78,8 +78,8 @@ hmux --node mac-local create --harness agy --message "运行 macOS 构建检查"
 ### 只查看最后一轮
 
 ```bash
-hmux read --session claude:SESSION_ID --last --format text
-hmux read --thread THREAD_ID --last --format quiet
+cantori read --session claude:SESSION_ID --last --format text
+cantori read --thread THREAD_ID --last --format quiet
 ```
 
 | 目标 | `read --limit N` | `--limit 0` | `--last` |
@@ -132,7 +132,7 @@ hmux read --thread THREAD_ID --last --format quiet
 2. **回放隔离**。恢复阶段只接收匹配的会话元数据，历史输出不会重复写入或唤醒 `wait`、`watch`。
 3. **权限应答**。按命令行、已保存会话、配置档、驱动的顺序选择策略，默认拒绝。恢复阶段拒绝授权。
 4. **[ACP v1 续接](acp-v1.md)**。优先用 `session/resume`，仅支持加载时用 `session/load`。两者均不支持时标记 `singleTurnOnly`，后续发送前重新探测。
-5. **最小客户端面与优雅中断**：不向适配器暴露客户端 `fs`/`terminal` 能力（意外回调回 `-32601`）；`hmux interrupt` 先发 `session/cancel` 给宽限期，再按需连根清理整个进程树。
+5. **最小客户端面与优雅中断**：不向适配器暴露客户端 `fs`/`terminal` 能力（意外回调回 `-32601`）；`cantori interrupt` 先发 `session/cancel` 给宽限期，再按需连根清理整个进程树。
 
 ### ACP 停止原因
 
@@ -140,14 +140,15 @@ hmux read --thread THREAD_ID --last --format quiet
 
 `create/send --wait`、`read` 和 `watch` 使用 `--format quiet` 时，stdout 只放正文。即使没有正文，stderr 仍会报告 `Warning: ACP stopReason=...`。独立 `wait` 的事件批次规则见 [inbox-wait.md](inbox-wait.md)。
 
-## 只读实时流：`hmux watch` vs `hmux wait`
+<a id="只读实时流hmux-watch-vs-hmux-wait"></a>
+## 只读实时流：`cantori watch` vs `cantori wait`
 
-- **`hmux wait` 等结果（面向 Agent）**：获取独占 `CursorStore.lease`，推进消费游标，支持混合监听 Codex 线程、驱动会话与 `inbox` 通道。
-- **`hmux watch` 看进度（面向人类 / UI）**：严格**只读**——零租约、绝不修改游标或签收状态、绝不触碰 `mail`/`inbox`，`Ctrl+C` 随时安全退出且绝不中断后台任务。
+- **`cantori wait` 等结果（面向 Agent）**：获取独占 `CursorStore.lease`，推进消费游标，支持混合监听 Codex 线程、驱动会话与 `inbox` 通道。
+- **`cantori watch` 看进度（面向人类 / UI）**：严格**只读**——零租约、绝不修改游标或签收状态、绝不触碰 `mail`/`inbox`，`Ctrl+C` 随时安全退出且绝不中断后台任务。
 
 ```bash
-hmux watch --session last --format text
-hmux --node mac-local watch --session acp:<SESSION_ID> --format json
+cantori watch --session last --format text
+cantori --node mac-local watch --session acp:<SESSION_ID> --format json
 ```
 
 Codex 的 `watch --format json` 每行输出一条记录。按 `(turnId, itemId)` 应用 `event.update`，`initial` 给出全文，`append` 仅追加后缀，`replace` 用新全文覆盖旧值。空占位不清空内容。结束时输出一条 `done`。文本模式用 `[replace itemId]` 标记改写。

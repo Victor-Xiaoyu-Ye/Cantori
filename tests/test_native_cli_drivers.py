@@ -8,12 +8,12 @@ import time
 
 import pytest
 
-from harness_mux import cli
-from harness_mux.config import ConfigUsageError
-from harness_mux.drivers.gemini_cli import GeminiCliDriver, gemini_home
-from harness_mux.drivers.opencode import OpenCodeDriver, opencode_db, opencode_home
-from harness_mux.drivers.registry import DriverRegistry
-from harness_mux.web.actions import Workspace
+from cantori import cli
+from cantori.config import ConfigUsageError
+from cantori.drivers.gemini_cli import GeminiCliDriver, gemini_home
+from cantori.drivers.opencode import OpenCodeDriver, opencode_db, opencode_home
+from cantori.drivers.registry import DriverRegistry
+from cantori.web.actions import Workspace
 
 
 GEMINI_ID = "67fee8ee-dafa-4cc8-8f8a-c62646bfe8bc"

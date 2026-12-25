@@ -7,12 +7,12 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from harness_mux import codex_queue as queue, queue_cli, rpc
-from harness_mux.config import ConfigUsageError
-from harness_mux.nodes import NodeRegistry, NodeSpec
-from harness_mux.runtime import RuntimeFailure
-from harness_mux.tasks import Tasks, text_input
-from harness_mux.transport import RpcError, TransportError
+from cantori import codex_queue as queue, queue_cli, rpc
+from cantori.config import ConfigUsageError
+from cantori.nodes import NodeRegistry, NodeSpec
+from cantori.runtime import RuntimeFailure
+from cantori.tasks import Tasks, text_input
+from cantori.transport import RpcError, TransportError
 
 
 ROW = {"id": "T", "modelProvider": "p"}

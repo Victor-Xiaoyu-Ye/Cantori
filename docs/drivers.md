@@ -2,18 +2,18 @@
 
 **English** | [简体中文](zh-CN/drivers.md)
 
-`hmux` treats every supported CLI agent runtime (`codex`, `claude`, `pi`, `agy`, `dsh`, `opencode`, `gemini-cli`, and universal `acp`) as an equal Layer 1 `SessionDriver` behind one unified CLI & RPC surface (`create`, `send`, `list`, `read`, `status`, `watch`, `interrupt`, `fork`, `wait`), while keeping Codex's `app-server` and non-Codex detached CLI/ACP sessions cleanly decoupled.
+To import conversations or form a team in the [local meeting room](usage.md#local-meeting-room), install and sign in to the relevant CLIs. Cantori launches them on demand. Use this guide to manage sessions from a terminal or troubleshoot executable paths and permissions.
 
-For App-native conversations, see [Antigravity App sidecar](harnesses/gemini.md#agy-app). The `agy` driver accepts `--backend app` or `--backend cli`. The table below describes CLI capabilities.
+Choose the agent with `--harness`. The default is Codex. Use `agy` (also accepted as `gemini`) for Antigravity and `gemini-cli` for the standalone Gemini CLI. To work in an Antigravity App project, choose `--backend app` and follow the [App sidecar guide](harnesses/gemini.md#agy-app). Native CLIs work without ACP.
 
 ## Architecture & Single Source of Truth (SSOT)
 
-- **`codex` (default when `--harness` is omitted)**: reads live directly from `codex app-server` (hmux takes `sessionId` from `thread.id`). For Codex-specific controls, see [codex-threads.md](codex-threads.md).
+- **`codex` (default when `--harness` is omitted)**: reads live directly from `codex app-server` (Cantori takes `sessionId` from `thread.id`). For Codex-specific controls, see [codex-threads.md](codex-threads.md).
 - **Non-Codex & ACP drivers (`claude`, `pi`, `agy`, `dsh`, `opencode`, `gemini-cli`, `acp`)**:
   - Require **no `codex` binary** locally or over remote SSH `driver.*` RPCs.
   - Each turn runs via a detached `_driver-run` worker (`0600` temp prompt file read & immediately unlinked, binary UTF-8 LF `stdin`, isolated `stderr.log`).
   - Lightweight node-local overlay under `<stateDir>/sessions/<harness>/<sessionId>/` (`session.json`, normalized `events.jsonl`, `stderr.log`); native history stays in each harness's storage and resumes via `nativeSessionId`.
-  - Dual-PID tracking (`runnerPid` + `childPid`) with Windows Job Object / `taskkill /T /F` and POSIX `setsid` + `killpg` stops the full process tree on `hmux interrupt`.
+  - Dual-PID tracking (`runnerPid` + `childPid`) with Windows Job Object / `taskkill /T /F` and POSIX `setsid` + `killpg` stops the full process tree on `cantori interrupt`.
 
 ## Driver Capability Matrix
 
@@ -30,47 +30,47 @@ For App-native conversations, see [Antigravity App sidecar](harnesses/gemini.md#
 
 - **Session identity**. OpenCode and Gemini CLI require the native ID and a completion event. A mismatched ID fails the turn and preserves the original binding. Other detached CLIs can use bounded output fallback (`schemaFallback: true`).
 - **Fail-fast**: explicitly targeting a missing binary (`HarnessNotInstalledError`) or unsupported capability (`UnsupportedCapabilityError`, e.g. `--provider` on `claude` or `--reply-to` on non-Codex drivers) exits `2`.
-- **Attribution**: plain `hmux create --harness ...` works directly; when global `--external` is passed, writes require explicit `--as <NAME>` or `--sender` (reads require neither).
+- **Attribution**: plain `cantori create --harness ...` works directly; when global `--external` is passed, writes require explicit `--as <NAME>` or `--sender` (reads require neither).
 - [Titles, tags and origins](session-organization.md) work across all harnesses. Claude (without `--resume`) and Pi pass `--name` on first launch. ACP sends `session/set_title` on creation only when advertised. AGY, DSH, OpenCode and Gemini CLI keep titles in the overlay. Later `rename --session HARNESS:ID` changes only the non-Codex overlay.
 - **A fork without a message can incur charges.** Claude/Pi automatically submit `Continue from forked context.` Codex creates only a branch. Check `firstTurnRequested`, `implicitPrompt` and `forkWarning`. A requested turn proves neither inference nor billing. Verify older receipts with null fields. A message-free `fork` rejects `--wait`.
 
 ## OpenCode and Google Gemini CLI
 
-Use `hmux web` to [link conversations started outside hmux](usage.md). Previewing reads local history. Sending a message runs the corresponding native CLI. To start new sessions from a terminal, run the following commands.
+Use `cantori web` to [link conversations started outside Cantori](usage.md). Previewing reads local history. Sending a message runs the corresponding native CLI. To start new sessions from a terminal, run the following commands.
 
 ```bash
-hmux harness doctor opencode --format text
-hmux harness doctor gemini-cli --format text
-hmux create --harness opencode --message "Review test coverage" --wait
-hmux create --harness gemini-cli --message "Review the project docs" --wait
+cantori harness doctor opencode --format text
+cantori harness doctor gemini-cli --format text
+cantori create --harness opencode --message "Review test coverage" --wait
+cantori create --harness gemini-cli --message "Review the project docs" --wait
 ```
 
-Continue with `hmux send --session HARNESS:ID --message "Continue" --wait` using the returned `harness` and `sessionId`. hmux sends the new message to the native process via stdin. The older `--harness gemini` alias still selects Antigravity (`agy`).
+Continue with `cantori send --session HARNESS:ID --message "Continue" --wait` using the returned `harness` and `sessionId`. Cantori sends the new message to the native process via stdin. The older `--harness gemini` alias still selects Antigravity (`agy`).
 
 ## Everyday Usage & CLI Ergonomics
 
 ```bash
 # Inspect installed drivers (zero spawns, 100% read-only)
-hmux harness doctor --format text
+cantori harness doctor --format text
 
 # One-shot ephemeral run printing only the final assistant text
-hmux create --harness claude --ephemeral --wait --format quiet --message "Summarize this repo"
+cantori create --harness claude --ephemeral --wait --format quiet --message "Summarize this repo"
 
 # Pipe diff/logs on stdin + inline instruction; target `last` or a unique ID prefix
-git diff | hmux send --session last --message-file - --message "Check edge cases" --request-id req-1 --wait --format quiet
+git diff | cantori send --session last --message-file - --message "Check edge cases" --request-id req-1 --wait --format quiet
 
 # Multi-provider Pi session; unified cross-harness list
-hmux create --harness pi --provider openai --model gpt-5 --effort high --message "Refactor parser"
-hmux list --harness all --limit 10 --format text
+cantori create --harness pi --provider openai --model gpt-5 --effort high --message "Refactor parser"
+cantori list --harness all --limit 10 --format text
 
 # Inspect status/events, wait for completion, or interrupt cleanly
-hmux status --session <ID> --format text
-hmux read --session <ID> --limit 50 --format text     # returns opaque `nextCursor` for `read --cursor` / `watch --cursor`
-hmux wait --session <ID> --timeout 1800               # for multi-target wait, leases & exit codes see inbox-wait.md
-hmux interrupt --session <ID>
+cantori status --session <ID> --format text
+cantori read --session <ID> --limit 50 --format text     # returns opaque `nextCursor` for `read --cursor` / `watch --cursor`
+cantori wait --session <ID> --timeout 1800               # for multi-target wait, leases & exit codes see inbox-wait.md
+cantori interrupt --session <ID>
 
 # Cross-node execution over SSH (uses `driver.*` RPCs)
-hmux --node mac-local create --harness agy --message "Run macOS build checks" --wait
+cantori --node mac-local create --harness agy --message "Run macOS build checks" --wait
 ```
 
 For multi-target `wait` (combining sessions, Codex threads, and inboxes) and canonical exit codes, see [inbox-wait.md](inbox-wait.md). For `config set --driver-*` and `gc`, see [ops-and-config.md](ops-and-config.md).
@@ -78,8 +78,8 @@ For multi-target `wait` (combining sessions, Codex threads, and inboxes) and can
 ### Reading the latest turn
 
 ```bash
-hmux read --session claude:SESSION_ID --last --format text
-hmux read --thread THREAD_ID --last --format quiet
+cantori read --session claude:SESSION_ID --last --format text
+cantori read --thread THREAD_ID --last --format quiet
 ```
 
 | Target | `read --limit N` | `--limit 0` | `--last` |
@@ -132,7 +132,7 @@ Add or override profiles in `~/.config/hmux/config.json`:
 2. **Replay isolation**. Only matching session metadata passes during recovery. Replayed output cannot duplicate events or wake `wait` or `watch`.
 3. **Permission decisions**. The CLI, saved session, profile and driver supply policy in that order, defaulting to deny. Recovery blocks approval.
 4. **[ACP v1 recovery](acp-v1.md)**. Prefer `session/resume` and use `session/load` for load-only adapters. If neither is available, mark the session `singleTurnOnly` and probe again before follow-up.
-5. **Minimal client surface & graceful interrupt**: Advertises zero client `fs`/`terminal` capabilities (unexpected callbacks get JSON-RPC `-32601`). `hmux interrupt` sends `session/cancel` first with a short grace window before tearing down the process tree.
+5. **Minimal client surface & graceful interrupt**: Advertises zero client `fs`/`terminal` capabilities (unexpected callbacks get JSON-RPC `-32601`). `cantori interrupt` sends `session/cancel` first with a short grace window before tearing down the process tree.
 
 ### ACP stop reasons
 
@@ -140,14 +140,15 @@ Inspect `stopReason`, `truncated` and `completionWarning` on the turn or `lastSt
 
 With `--format quiet`, `create/send --wait`, `read` and `watch` reserve stdout for the answer. Warnings go to stderr as `Warning: ACP stopReason=...` even without an answer. Standalone `wait` follows [event batch rules](inbox-wait.md).
 
-## Read-Only Live Stream: `hmux watch` vs `hmux wait`
+<a id="read-only-live-stream-hmux-watch-vs-hmux-wait"></a>
+## Read-Only Live Stream: `cantori watch` vs `cantori wait`
 
-- **`hmux wait` waits for results (agent-facing)**: acquires an exclusive `CursorStore.lease`, advances consumer cursors, and multiplexes Codex threads, driver sessions, and `inbox` channels.
-- **`hmux watch` watches progress (human/UI-facing)**: strictly **read-only** — zero lease, never mutates cursors or acks, never touches `mail`/`inbox`, and detaches cleanly on `Ctrl+C` without interrupting the running turn.
+- **`cantori wait` waits for results (agent-facing)**: acquires an exclusive `CursorStore.lease`, advances consumer cursors, and multiplexes Codex threads, driver sessions, and `inbox` channels.
+- **`cantori watch` watches progress (human/UI-facing)**: strictly **read-only** — zero lease, never mutates cursors or acks, never touches `mail`/`inbox`, and detaches cleanly on `Ctrl+C` without interrupting the running turn.
 
 ```bash
-hmux watch --session last --format text
-hmux --node mac-local watch --session acp:<SESSION_ID> --format json
+cantori watch --session last --format text
+cantori --node mac-local watch --session acp:<SESSION_ID> --format json
 ```
 
 Codex `watch --format json` emits one record per line. Apply `event.update` by `(turnId, itemId)`. Store the full `initial` text, concatenate each `append` suffix and overwrite the item on `replace`. Empty placeholders preserve prior text. One `done` record closes the stream. Text marks rewrites with `[replace itemId]`.

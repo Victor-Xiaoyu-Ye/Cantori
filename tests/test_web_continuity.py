@@ -7,9 +7,9 @@ import sys
 
 import pytest
 
-from harness_mux import cli
-from harness_mux.web.actions import Workspace
-from harness_mux.web import acp_history, library
+from cantori import cli
+from cantori.web.actions import Workspace
+from cantori.web import acp_history, library
 
 
 @pytest.fixture
@@ -196,7 +196,7 @@ def test_native_profile_upgrade_and_cli_home_overrides(workspace, monkeypatch, t
 
 @pytest.mark.parametrize("name", ["opencode", "gemini-cli"])
 def test_native_cli_only_doctor(workspace, monkeypatch, tmp_path, name):
-    from harness_mux.harnesses import commands
+    from cantori.harnesses import commands
     binary = tmp_path / "custom-cli"
     binary.touch()
     monkeypatch.setenv("HMUX_" + name.upper().replace("-", "_") + "_BINARY", str(binary))

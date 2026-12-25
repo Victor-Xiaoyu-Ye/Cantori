@@ -13,11 +13,11 @@ import time
 
 import pytest
 
-from harness_mux import cli, inbox, presence, rpc, runtime
-from harness_mux.harnesses import base as harness_base
-from harness_mux.inbox import InboxDoorbell, InboxStore, doorbell_prefix, poke_doorbells
-from harness_mux.state import FileLock, atomic_json, key
-from harness_mux.tasks import Tasks
+from cantori import cli, inbox, presence, rpc, runtime
+from cantori.harnesses import base as harness_base
+from cantori.inbox import InboxDoorbell, InboxStore, doorbell_prefix, poke_doorbells
+from cantori.state import FileLock, atomic_json, key
+from cantori.tasks import Tasks
 
 
 def _cli(capsys, args, expected=0):

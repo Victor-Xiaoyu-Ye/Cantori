@@ -1,4 +1,4 @@
-"""Cross-build self-contained hmux runtimes with Python 3.11+ and pip.
+"""Cross-build self-contained Cantori runtimes with Python 3.11+ and pip.
 
     python desktop/runtime.py all --output /path/to/build
     python desktop/runtime.py mac-arm64 --output /path/to/build --offline
@@ -173,13 +173,13 @@ def build(target, output, offline=False):
                 if any(".data/" in n for n in package.namelist()):
                     raise ValueError(f"Wheel needs a full installer: {wheel.name}")
                 package.extractall(site)
-        shutil.copytree(REPO / "src/harness_mux", site / "harness_mux",
+        shutil.copytree(REPO / "src/cantori", site / "cantori",
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store"))
-        shutil.copyfile(REPO / "LICENSE", runtime / "LICENSE-harness-mux.txt")
+        shutil.copyfile(REPO / "LICENSE", runtime / "LICENSE-cantori.txt")
         destination = directory / "runtime"
         previous = scratch / "previous"
         if destination.exists():
-            if destination.is_symlink() or not (destination / "LICENSE-harness-mux.txt").is_file():
+            if destination.is_symlink() or not (destination / "LICENSE-cantori.txt").is_file():
                 raise ValueError(f"Refusing to overwrite an unrelated directory: {destination}")
             destination.rename(previous)
         try:

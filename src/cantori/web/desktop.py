@@ -21,7 +21,7 @@ import webbrowser
 from .. import __version__
 
 
-REPOSITORY = "Victor-Xiaoyu-Ye/harness-mux"
+REPOSITORY = "Victor-Xiaoyu-Ye/Cantori"
 RELEASES = f"https://github.com/{REPOSITORY}/releases"
 API = f"https://api.github.com/repos/{REPOSITORY}/releases?per_page=30"
 INSTALLERS = {
@@ -140,7 +140,7 @@ def download(release, destination, progress):
 
 
 class Desktop:
-    """Wrap the regular workspace without adding update actions to hmux web."""
+    """Wrap the regular workspace without adding update actions to cantori web."""
 
     def __init__(self, workspace):
         self.workspace = workspace

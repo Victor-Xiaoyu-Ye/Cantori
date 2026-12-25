@@ -12,20 +12,20 @@ import time
 
 import pytest
 
-from harness_mux import cli, presence as presence_mod, rpc as rpc_mod
-from harness_mux.config import (
+from cantori import cli, presence as presence_mod, rpc as rpc_mod
+from cantori.config import (
     ConfigUsageError,
     save_config_fields,
     save_node_config,
     validate_ssh_options,
 )
-from harness_mux.inbox import ConsumerBusyError, CursorStore, InboxDoorbell, InboxStore
-from harness_mux.mail import MailStore
-from harness_mux.nodes import NodeRegistry, NodeSpec
-from harness_mux.presence import PresenceStore
-from harness_mux.rpc import DeliveryUnknownError, PROTO_VERSION, SshTransport, build_ssh_argv
-from harness_mux.tasks import Tasks
-from harness_mux.transport import TransportError
+from cantori.inbox import ConsumerBusyError, CursorStore, InboxDoorbell, InboxStore
+from cantori.mail import MailStore
+from cantori.nodes import NodeRegistry, NodeSpec
+from cantori.presence import PresenceStore
+from cantori.rpc import DeliveryUnknownError, PROTO_VERSION, SshTransport, build_ssh_argv
+from cantori.tasks import Tasks
+from cantori.transport import TransportError
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -419,7 +419,7 @@ def test_daemon_free_presence_states_and_gc(tmp_path: Path):
     p_file.write_text(json.dumps(data), encoding="utf-8")
     assert store.list_instances()[0]["status"] == "stale"
 
-    from harness_mux.gc import run_gc
+    from cantori.gc import run_gc
     gc_res = run_gc(state_dir, run_dir, bus_dir=bus_dir, max_age_days=1.0)
     assert gc_res["presenceFilesRemoved"] == 1
     assert store.list_instances() == []
@@ -735,8 +735,8 @@ def test_presence_activity_keeps_listener_pid_sockets_and_owner(tmp_path, monkey
 
 
 async def test_legacy_commit_token_applies_and_rejects_newer_cursor_progress(tmp_path):
-    from harness_mux.inbox import InboxUsageError
-    from harness_mux.state import atomic_json
+    from cantori.inbox import InboxUsageError
+    from cantori.state import atomic_json
 
     store = CursorStore(tmp_path, tmp_path / "run")
     await store.anchor_thread("lead", "thread", baseline_turn_id="t1")

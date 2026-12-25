@@ -6,11 +6,11 @@ import sys
 
 import pytest
 
-from harness_mux import observe, snapshot, ui
-from harness_mux.config import ConfigUsageError
-from harness_mux.nodes import NodeRegistry, NodeSpec
-from harness_mux.snapshot_events import EventStream, diff
-from harness_mux.snapshot_watch import clean
+from cantori import observe, snapshot, ui
+from cantori.config import ConfigUsageError
+from cantori.nodes import NodeRegistry, NodeSpec
+from cantori.snapshot_events import EventStream, diff
+from cantori.snapshot_watch import clean
 
 
 def frame(refresh, state, **patch):

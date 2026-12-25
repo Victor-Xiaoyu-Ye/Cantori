@@ -9,10 +9,10 @@ import time
 
 import pytest
 
-from harness_mux import cli, rpc
-from harness_mux.drivers import DriverRegistry
-from harness_mux.drivers.watch import watch_local_driver_session, watch_remote_driver_session
-from harness_mux.inbox import CursorStore
+from cantori import cli, rpc
+from cantori.drivers import DriverRegistry
+from cantori.drivers.watch import watch_local_driver_session, watch_remote_driver_session
+from cantori.inbox import CursorStore
 
 
 def _write_streaming_claude(path: Path) -> Path:
@@ -173,7 +173,7 @@ def _turn(tid, status, text="", *, phase=None):
 
 
 async def _watch_frames(frames, fmt, **kwargs):
-    from harness_mux.drivers.watch import watch_codex_thread
+    from cantori.drivers.watch import watch_codex_thread
 
     frames = iter(frames)
     out = io.StringIO()
@@ -237,7 +237,7 @@ async def test_codex_watch_quiet_unsuccessful(status, exit_code):
 
 
 async def test_codex_watch_follow_and_own_timeout(monkeypatch):
-    from harness_mux.drivers import watch
+    from cantori.drivers import watch
 
     turns = [_turn(tid, "completed", tid) for tid in "ABCD"]
     clock = iter([0, 0, 0, 0, 0, 0, 0, 10])
@@ -249,7 +249,7 @@ async def test_codex_watch_follow_and_own_timeout(monkeypatch):
 
 
 async def test_codex_watch_deadline_bounds_read_not_transport_errors():
-    from harness_mux.drivers.watch import watch_codex_thread
+    from cantori.drivers.watch import watch_codex_thread
 
     async def blocked():
         await asyncio.Future()
@@ -268,7 +268,7 @@ async def test_codex_watch_deadline_bounds_read_not_transport_errors():
 
 
 def test_codex_list_diagnostics_and_status():
-    from harness_mux.drivers.watch import format_list_text, format_status_text
+    from cantori.drivers.watch import format_list_text, format_status_text
 
     status = {"type": "active", "activeFlags": ["waitingOnApproval", "waitingOnUserInput", "custom\n", "custom"]}
     data = {"node": "A", "sessions": [], "threads": [{"id": "T", "status": status, "modelProvider": "P"}],
@@ -288,7 +288,7 @@ def test_codex_list_diagnostics_and_status():
 
 
 def test_codex_read_last_phases_and_transcript():
-    from harness_mux.drivers.watch import extract_quiet_text, format_read_text
+    from cantori.drivers.watch import extract_quiet_text, format_read_text
 
     current = _turn("B", "inProgress", "half")
     result = {"thread": {"id": "sid", "turns": [_turn("A", "completed", "old"), current]}}
@@ -307,7 +307,7 @@ def test_codex_read_last_phases_and_transcript():
 
 
 def test_driver_read_warning_and_delta_deduplication():
-    from harness_mux.drivers.watch import extract_quiet_text, format_read_text, quiet_warnings
+    from cantori.drivers.watch import extract_quiet_text, format_read_text, quiet_warnings
 
     warning = {"stopReason": "max_tokens", "truncated": True, "completionWarning": "may be incomplete"}
     session = {"harness": "acp", "status": "completed", "lastTurnId": "T", "lastAssistantPreview": "old",
@@ -326,7 +326,7 @@ def test_driver_read_warning_and_delta_deduplication():
 
 
 def test_models_text_optional_metadata():
-    from harness_mux.drivers.watch import format_models_text
+    from cantori.drivers.watch import format_models_text
 
     text = format_models_text({"provider": "provider-a", "models": [
         {"id": "one", "isDefault": True, "serviceTiers": [{"id": "fast", "name": "Fast"}],
@@ -425,7 +425,7 @@ async def test_remote_acp_watch_warns_once_per_turn(capsys):
 
 @pytest.mark.parametrize("status", [{"type": "active"}, "active", "inProgress"])
 def test_quiet_last_hides_stale_turn_on_active_thread(status):
-    from harness_mux.drivers.watch import extract_quiet_text
+    from cantori.drivers.watch import extract_quiet_text
 
     result = {"thread": {"status": status, "turns": [_turn("A", "completed", "stale")]}}
     assert extract_quiet_text(result) == "stale"
@@ -434,7 +434,7 @@ def test_quiet_last_hides_stale_turn_on_active_thread(status):
 
 @pytest.mark.parametrize("status", ["failed", "interrupted", "inProgress", "cancelled", "refusal"])
 def test_quiet_last_requires_successful_session_and_turn(status):
-    from harness_mux.drivers.watch import extract_quiet_text
+    from cantori.drivers.watch import extract_quiet_text
 
     session = {"status": status, "lastTurnId": "T", "harness": "acp"}
     terminal = {"turnId": "T", "kind": "turn_completed", "stopReason": "end_turn", "text": "old"}
@@ -449,7 +449,7 @@ def test_quiet_last_requires_successful_session_and_turn(status):
 
 
 async def test_follow_empty_active_baseline_keeps_all_new_turns(monkeypatch):
-    from harness_mux.drivers import watch
+    from cantori.drivers import watch
 
     clock = iter([0] * 9 + [10])
     monkeypatch.setattr(watch, "time", type("Clock", (), {"monotonic": lambda: next(clock, 10)}))
@@ -461,7 +461,7 @@ async def test_follow_empty_active_baseline_keeps_all_new_turns(monkeypatch):
 
 
 def test_quiet_last_acp_reconstructs_only_the_selected_answer():
-    from harness_mux.drivers.watch import extract_quiet_text
+    from cantori.drivers.watch import extract_quiet_text
 
     session = {"harness": "acp", "lastTurnId": "B", "status": "completed"}
     terminal = {"turnId": "B", "kind": "turn_completed", "stopReason": "end_turn", "text": "final"}

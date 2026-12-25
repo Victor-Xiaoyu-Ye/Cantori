@@ -8,10 +8,10 @@ import time
 
 import pytest
 
-from harness_mux import cli
-from harness_mux.config import ConfigUsageError
-from harness_mux.web import ASSETS, Server
-from harness_mux.web.actions import Workspace, turn_summary
+from cantori import cli
+from cantori.config import ConfigUsageError
+from cantori.web import ASSETS, Server
+from cantori.web.actions import Workspace, turn_summary
 
 
 @pytest.fixture
@@ -145,7 +145,7 @@ def test_meeting_with_detached_cli_and_mail(tmp_path, args):
     assert dispatch({"action": "init"})["drivers"]["claude"]["installed"]
     assert dispatch({"action": "report", "report": "nodes"})
     commands = dispatch({"action": "commands"})
-    assert "hmux create" in commands and "hmux rpc" not in commands
+    assert "cantori create" in commands and "cantori rpc" not in commands
     payload = dict(harness="claude", title="Web", cwd=str(tmp_path))
     for op in ("create", "send"):
         receipt = dispatch(dict(payload, action=op, request="web-" + op, message="讨论 " + op))

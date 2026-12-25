@@ -3,7 +3,7 @@ name: codex-provider-external
 description: Let Claude Code, Gemini/AGY, Pi, DeepSeek/DSH, or another external agent inspect, create, fork, send to, interrupt, and wait on local or remote Codex App Server threads with explicit write attribution. Do NOT use for peer mail/inbox messaging (use `agent-mailbox`) or non-Codex/ACP CLI sessions (use `hmux-sessions`).
 ---
 
-Invoke `hmux --external` from the wheel environment. For tool-sources, resolve skill links and run `python <skill_dir>/../../scripts/run.py --external`.
+Invoke `cantori --external` from the wheel environment. For tool-sources, resolve skill links and run `python <skill_dir>/../../scripts/run.py --external`.
 
 ## Guardrails
 
@@ -16,12 +16,12 @@ Invoke `hmux --external` from the wheel environment. For tool-sources, resolve s
 
 ```bash
 # --service-tier fast|default and --effort persistent
-hmux --external doctor --format text
-hmux --external find --name "Task title"
-hmux --external read --thread THREAD_ID --last --format text
-hmux --external --as Claude send --thread THREAD_ID --message-file /abs/brief.txt --request-id REQ1 --wait
-hmux --external --as Claude create --provider PROVIDER_ID --title "Review retries" --tag api --cwd /abs/repo --message "..." --request-id REQ2 --wait
-hmux --external wait --thread THREAD_ID --timeout 1800  # 0=done/events, 3=failed, 5=timeout, 6=waiting, 130=interrupted
+cantori --external doctor --format text
+cantori --external find --name "Task title"
+cantori --external read --thread THREAD_ID --last --format text
+cantori --external --as Claude send --thread THREAD_ID --message-file /abs/brief.txt --request-id REQ1 --wait
+cantori --external --as Claude create --provider PROVIDER_ID --title "Review retries" --tag api --cwd /abs/repo --message "..." --request-id REQ2 --wait
+cantori --external wait --thread THREAD_ID --timeout 1800  # 0=done/events, 3=failed, 5=timeout, 6=waiting, 130=interrupted
 ```
 
 ## References

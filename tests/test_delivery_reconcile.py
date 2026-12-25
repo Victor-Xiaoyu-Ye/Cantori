@@ -6,12 +6,12 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from harness_mux import codex_queue, delivery, queue_cli
-from harness_mux.cli import status_code
-from harness_mux.runtime import RuntimeFailure
-from harness_mux.state import atomic_json, key, read_json
-from harness_mux.tasks import Tasks, text_input
-from harness_mux.transport import TransportError
+from cantori import codex_queue, delivery, queue_cli
+from cantori.cli import status_code
+from cantori.runtime import RuntimeFailure
+from cantori.state import atomic_json, key, read_json
+from cantori.tasks import Tasks, text_input
+from cantori.transport import TransportError
 
 
 ROW = {"id": "T", "modelProvider": "p"}
@@ -184,7 +184,7 @@ def test_unconfirmed_merged_turn_cannot_complete_a_new_submission_by_id_alone():
 
 
 async def test_external_queue_digest_uses_rendered_input_once(tmp_path, monkeypatch):
-    from harness_mux.attribution import Attribution
+    from cantori.attribution import Attribution
 
     calls = []
     render = delivery.wire_text

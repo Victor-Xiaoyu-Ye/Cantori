@@ -4,11 +4,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from harness_mux import codex_queue as queue
-from harness_mux.config import ConfigUsageError
-from harness_mux.runtime import RuntimeFailure
-from harness_mux.tasks import Tasks
-from harness_mux.transport import TransportError
+from cantori import codex_queue as queue
+from cantori.config import ConfigUsageError
+from cantori.runtime import RuntimeFailure
+from cantori.tasks import Tasks
+from cantori.transport import TransportError
 
 
 PING = {"capabilities": {"codexServiceTierForTurnV1": True}}

@@ -1,4 +1,4 @@
-# Harness Mux GitHub Release Template & Standard
+# Cantori GitHub Release Template & Standard
 
 Every GitHub Release MUST follow this exact title and body structure so the GitHub Releases page remains clean, scannable, and consistently bilingual across English and Simplified Chinese.
 
@@ -16,12 +16,12 @@ Examples:
 
 Rules:
 - Always start with `vX.Y.Z — ` (em-dash with spaces).
-- Never use generic titles like `Harness Mux vX.Y.Z`.
+- Never use generic titles like `Cantori vX.Y.Z`.
 
 ## 2. Release Body
 
 Rules:
-- **Do NOT repeat the version heading** (`## Harness Mux vX.Y.Z`) inside the body; GitHub already displays the title and tag.
+- **Do NOT repeat the version heading** (`## Cantori vX.Y.Z`) inside the body; GitHub already displays the title and tag.
 - **Strict Top-Bottom Bilingual Split**: Put the complete **English** section on top, followed by `---`, followed by the complete **简体中文** section below. **Never mix English and Chinese in the same heading, bullet title, or sentence.**
 - **Omit empty sections**: Only include sections that apply (`Highlights`, `Fixes`, `Improvements`, `Verification` / `新功能`, `修复`, `优化`, `验证`).
 
@@ -59,7 +59,7 @@ Rules:
 
 ## 3. Pre-Release Checklist
 
-1. Bump `version` in `pyproject.toml` and `__version__` in `src/harness_mux/__init__.py`.
+1. Bump `version` in `pyproject.toml` and `__version__` in `src/cantori/__init__.py`.
 2. Update both `CHANGELOG.md` and `CHANGELOG.zh-CN.md` (and keep `docs/` and `docs/zh-CN/` in sync).
 3. Run isolated full tests locally with a real native binary (`HMUX_TEST_BINARY=/path/to/codex pytest -q tests/`).
 4. Push `main` and confirm `.github/workflows/ci.yml` passes across `ubuntu-latest`, `macos-latest`, and `windows-latest`.

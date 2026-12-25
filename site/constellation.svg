@@ -1,0 +1,172 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 580 480" fill="none">
+<!-- Agent icon paths from @lobehub/icons-static-svg 1.107.0
+MIT License
+
+Copyright (c) 2023 LobeHub
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+  <defs>
+    <pattern id="dots" width="8" height="8" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="4" r=".75" fill="#181819"/>
+    </pattern>
+    <radialGradient id="fade">
+      <stop offset=".25" stop-color="white" stop-opacity="0"/>
+      <stop offset=".54" stop-color="white" stop-opacity=".19"/>
+      <stop offset=".84" stop-color="white" stop-opacity=".075"/>
+      <stop offset="1" stop-color="white" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ink" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#181819" stop-opacity=".71"/>
+      <stop offset=".46" stop-color="#181819" stop-opacity=".1"/>
+      <stop offset="1" stop-color="#181819" stop-opacity=".72"/>
+    </linearGradient>
+    <mask id="paper" maskUnits="userSpaceOnUse" x="0" y="0" width="580" height="480">
+      <ellipse cx="290" cy="240" rx="290" ry="240" fill="url(#fade)"/>
+    </mask>
+    <mask id="clear" maskUnits="userSpaceOnUse" x="0" y="0" width="580" height="480">
+      <path fill="white" d="M0 0H580V480H0Z"/>
+      <g fill="black">
+        <circle cx="122.96" cy="157.46" r="39"/>
+        <circle cx="294.49" cy="57.53" r="36"/>
+        <circle cx="443.13" cy="115.61" r="36"/>
+        <circle cx="531.58" cy="235.6" r="35"/>
+        <circle cx="422.25" cy="350.1" r="35"/>
+        <circle cx="247.4" cy="424.42" r="38"/>
+        <circle cx="106.79" cy="339.47" r="34"/>
+      </g>
+    </mask>
+  </defs>
+  <g mask="url(#clear)">
+    <path mask="url(#paper)" fill="url(#dots)" d="M0 0H580V480H0Z"/>
+    <g stroke="#181819">
+      <ellipse cx="290" cy="240" rx="271" ry="200" transform="rotate(-17 290 240)" stroke-dasharray=".1 6" stroke-linecap="round" stroke-opacity=".35"/>
+      <ellipse cx="290" cy="240" rx="248" ry="179" transform="rotate(-15 290 240)" stroke-opacity=".48" stroke-width=".95"/>
+      <ellipse cx="290" cy="240" rx="214" ry="146" transform="rotate(-16 290 240)" stroke-opacity=".48" stroke-width=".95"/>
+      <ellipse cx="290" cy="240" rx="163" ry="109" transform="rotate(-17 290 240)" stroke-opacity=".56" stroke-width=".9"/>
+      <ellipse cx="290" cy="240" rx="188" ry="126" transform="rotate(-17 290 240)" stroke-dasharray="1 4" stroke-opacity=".58" stroke-width=".8"/>
+      <ellipse cx="290" cy="240" rx="121" ry="93" transform="rotate(9 290 240)" stroke-width=".78" stroke="url(#ink)"/>
+      <ellipse cx="290" cy="240" rx="123.85" ry="94" transform="rotate(7.1 290 240)" stroke-width=".78" stroke="url(#ink)"/>
+      <ellipse cx="290" cy="240" rx="126.7" ry="95" transform="rotate(5.2 290 240)" stroke-width=".78" stroke="url(#ink)"/>
+      <ellipse cx="290" cy="240" rx="129.55" ry="96" transform="rotate(3.3 290 240)" stroke-width=".78" stroke="url(#ink)"/>
+      <ellipse cx="290" cy="240" rx="132.4" ry="97" transform="rotate(1.4 290 240)" stroke-width=".78" stroke="url(#ink)"/>
+      <ellipse cx="290" cy="240" rx="135.25" ry="98" transform="rotate(-0.5 290 240)" stroke-width=".78" stroke="url(#ink)"/>
+      <ellipse cx="290" cy="240" rx="138.1" ry="99" transform="rotate(-2.4 290 240)" stroke-width=".78" stroke="url(#ink)"/>
+      <ellipse cx="290" cy="240" rx="140.95" ry="100" transform="rotate(-4.3 290 240)" stroke-width=".78" stroke="url(#ink)"/>
+      <ellipse cx="290" cy="240" rx="143.8" ry="101" transform="rotate(-6.2 290 240)" stroke-width=".78" stroke="url(#ink)"/>
+      <ellipse cx="290" cy="240" rx="146.65" ry="102" transform="rotate(-8.1 290 240)" stroke-width=".78" stroke="url(#ink)"/>
+      <ellipse cx="290" cy="240" rx="149.5" ry="103" transform="rotate(-10 290 240)" stroke-width=".78" stroke="url(#ink)"/>
+      <ellipse cx="290" cy="240" rx="152.35" ry="104" transform="rotate(-11.9 290 240)" stroke-width=".78" stroke="url(#ink)"/>
+      <ellipse cx="290" cy="240" rx="155.2" ry="105" transform="rotate(-13.8 290 240)" stroke-width=".78" stroke="url(#ink)"/>
+      <ellipse cx="290" cy="240" rx="158.05" ry="106" transform="rotate(-15.7 290 240)" stroke-width=".78" stroke="url(#ink)"/>
+      <ellipse cx="290" cy="240" rx="160.9" ry="107" transform="rotate(-17.6 290 240)" stroke-width=".78" stroke="url(#ink)"/>
+      <path d="M44.93 351.24L50.28 348.52M43.18 348.18L45.88 346.86M41.5 345.08L44.22 343.81M39.9 341.95L42.64 340.73
+               M38.37 338.79L41.13 337.62M36.92 335.6L42.49 333.35M35.55 332.38L38.35 331.31M34.26 329.13L37.08 328.11
+               M33.04 325.86L35.88 324.88M31.9 322.56L34.75 321.63M30.84 319.23L36.58 317.48M29.86 315.88L32.74 315.06
+               M28.96 312.51L31.86 311.73M28.14 309.11L31.05 308.39M27.39 305.7L30.32 305.02M26.73 302.26L32.6 301.01
+               M26.15 298.81L29.09 298.23M25.65 295.33L28.6 294.81M25.23 291.84L28.19 291.37M24.88 288.34L27.86 287.92
+               M24.62 284.82L30.58 284.09M24.45 281.28L27.43 280.97M24.35 277.74L27.34 277.47M24.33 274.18L27.32 273.97
+               M24.39 270.61L27.39 270.45M24.54 267.03L30.53 266.82M24.76 263.44L27.76 263.39M25.07 259.85L28.07 259.85
+               M25.46 256.25L28.46 256.3M25.92 252.65L28.92 252.75M26.47 249.04L32.46 249.35M27.1 245.43L30.09 245.64
+               M27.81 241.82L30.8 242.08M28.6 238.2L31.58 238.52M29.46 234.59L32.44 234.96M30.41 230.98L36.35 231.81
+               M31.44 227.37L34.4 227.84M32.54 223.77L35.5 224.29M33.72 220.17L36.67 220.74M34.99 216.57L37.92 217.2
+               M36.32 212.99L42.17 214.34M37.74 209.41L40.65 210.13M39.23 205.84L42.13 206.62M40.8 202.28L43.69 203.11
+               M42.45 198.74L45.32 199.61M44.17 195.2L49.88 197.05M45.97 191.68L48.8 192.66M47.84 188.17L50.66 189.2
+               M49.78 184.68L52.58 185.76M51.8 181.21L54.58 182.33M53.89 177.76L59.41 180.1M56.05 174.32L58.79 175.54
+               M58.28 170.9L61 172.17M60.58 167.51L63.28 168.82M62.96 164.13L65.63 165.5M65.4 160.78L70.7 163.6" stroke-width=".86" stroke-opacity=".5"/>
+      <path d="M539.2 277.72L536.31 276.89M537.55 281.26L534.68 280.39M535.83 284.8L530.12 282.95M534.03 288.32L531.2 287.34
+               M532.16 291.83L529.34 290.8M530.22 295.32L527.42 294.24M528.2 298.79L525.42 297.67M526.11 302.24L520.59 299.9
+               M523.95 305.68L521.21 304.46M521.72 309.1L519 307.83M519.42 312.49L516.72 311.18M517.04 315.87L514.37 314.5
+               M514.6 319.22L509.3 316.4M512.09 322.54L509.47 321.09M509.51 325.84L506.91 324.34M506.87 329.12L504.29 327.57
+               M504.15 332.37L501.61 330.78M501.38 335.58L496.35 332.32M498.54 338.77L496.05 337.1M495.63 341.94L493.17 340.21
+               M492.67 345.06L490.24 343.3M489.64 348.16L487.24 346.36M486.55 351.23L481.82 347.53M483.4 354.26L481.07 352.37
+               M480.19 357.25L477.89 355.32M476.92 360.21L474.66 358.24M473.6 363.13L471.37 361.13M470.22 366.02L465.83 361.93
+               M466.79 368.87L464.63 366.78M463.3 371.68L461.18 369.55M459.76 374.44L457.67 372.29M456.16 377.17L454.12 374.98
+               M452.52 379.86L448.51 375.4M448.83 382.5L446.86 380.23M445.09 385.1L443.16 382.8M441.3 387.65L439.41 385.32
+               M437.46 390.16L435.62 387.8M433.59 392.63L429.97 387.84M429.66 395.05L427.9 392.62M425.7 397.42L423.98 394.96
+               M421.69 399.74L420.01 397.25M417.64 402.01L416.01 399.5M413.56 404.24L410.38 399.15" stroke-width=".86" stroke-opacity=".5"/>
+      <path d="M108 76h8m-4-4v8M406 41h8m-4-4v8M511 381h8m-4-4v8M362 445h8m-4-4v8M71 417h8m-4-4v8M23 170h8m-4-4v8" stroke-width=".85" stroke-opacity=".5"/>
+    </g>
+    <g fill="#19191a">
+      <circle cx="157.31" cy="103.73" r="3.3"/>
+      <circle cx="419.49" cy="69.77" r="2.6"/>
+      <circle cx="507.5" cy="130.64" r="1.75"/>
+      <circle cx="484.72" cy="325.54" r="3.6"/>
+      <circle cx="344.66" cy="410.56" r="2"/>
+      <circle cx="132.99" cy="398.69" r="2.5"/>
+      <circle cx="46.59" cy="282.64" r="4"/>
+      <circle cx="82.93" cy="247.43" r="2.2"/>
+      <circle cx="221.52" cy="109.23" r="1.95"/>
+      <circle cx="368.29" cy="90.17" r="2.8"/>
+      <circle cx="498.02" cy="190.95" r="3.9"/>
+      <circle cx="483.04" cy="269.58" r="1.9"/>
+      <circle cx="297.57" cy="387.84" r="3.1"/>
+      <circle cx="176.05" cy="381.93" r="2.2"/>
+      <circle cx="182.62" cy="339.82" r="3"/>
+      <circle cx="260.86" cy="134.95" r="2.4"/>
+      <circle cx="448.81" cy="220.95" r="3.6"/>
+      <circle cx="382.51" cy="315.84" r="1.8"/>
+    </g>
+  </g>
+  <g stroke="#171719" stroke-linejoin="round" stroke-linecap="round">
+    <g id="codex" transform="translate(122.96 157.46)">
+      <g transform="scale(1.75) translate(-12 -12)" stroke-width="1.7">
+        <path d="M9 19.65c-3.65.75-6.2-1.7-5.7-5.05C.25 11.8 1.95 6.8 6.1 6.2 7.4 2.4 12.25 1.45 15 4.25c3.9-.85 7.2 2.4 5.95 6.05 2.8 3.2.65 7.65-2.8 8.25-2.15 3.25-6.35 3.5-9.15 1.1Z"/>
+        <path d="M7.1 9.4 9.35 12 7.1 14.6m5.35 0h4.15"/>
+      </g>
+    </g>
+    <g id="claude" transform="translate(294.49 57.53)">
+      <g transform="scale(1.5833) translate(-12 -12)" stroke-width="1.8">
+        <path d="M6.7 1.85 12 12 13.7 2.1M19 4.05 12 12l10.15-1.95M22 14 12 12l8.2 5.25M17.2 20.4 12 12l-1 10.2M6.2 20.5 12 12l-8.2 5.2M1.8 11.85 12 12 3.25 6.1"/>
+      </g>
+    </g>
+    <g id="agy" transform="translate(443.13 115.61)">
+      <g transform="scale(1.625) translate(-12 -12)" stroke-width="1.7">
+        <path d="M1.8 20.9C6.2 15.1 6 2.8 12 2.8s5.8 12.3 10.2 18.1C17.4 18.25 17.05 12 12 12S6.6 18.25 1.8 20.9Z"/>
+      </g>
+    </g>
+    <g id="pi" transform="translate(531.58 235.6)">
+      <g transform="scale(1.4167) translate(-12 -12)" stroke-width="1.6">
+        <path d="M2.5 21.5V2.5h14.25V12H12v4.75H7.25v4.75Z"/>
+        <path d="M7.25 7.25H12V12H7.25ZM16.75 12h4.75v9.5h-4.75Z"/>
+      </g>
+    </g>
+    <g id="gemini-cli" transform="translate(422.25 350.1)">
+      <g transform="scale(1.4583) translate(-12 -12)" stroke-width="1.7">
+        <path d="M6 2.5h12A3.5 3.5 0 0 1 21.5 6v12a3.5 3.5 0 0 1-3.5 3.5H6A3.5 3.5 0 0 1 2.5 18V6A3.5 3.5 0 0 1 6 2.5Z"/>
+        <path d="M8.4 7.8 16 12l-7.6 4.2"/>
+      </g>
+    </g>
+    <g id="dsh" transform="translate(247.4 424.42)">
+      <g transform="scale(1.875) translate(-12 -12)" stroke-width="1.55">
+        <path d="M19.3 10.4C16.65 9.55 15.95 6.1 16.7 3.9c1.1 1.45 2.65 1.1 3.1 3 .8-1.05 1.85-.75 2.85-1.6-.1 2.2-1.05 4.5-3.35 5.1-.55 3.1-1.65 4.6-3.1 5.8l2.5 1.6c-1.55.65-3.5.4-4.5.1C9.6 21.75 2 18.4 1.55 12c-.35-4.75 3.8-7.65 9.05-6.3l2.6-.85-.5 2c2.3 1.15 3.75 4.7 6.6 3.55Z"/>
+        <path d="M2 10.55c5.7-1.25 8 5.8 12.2 7.35M12.75 11.1l.6.6"/>
+      </g>
+    </g>
+    <g id="opencode" transform="translate(106.79 339.47)">
+      <g transform="scale(1.5) translate(-12 -12)" stroke-width="1.7">
+        <path d="M4.65 2.6h14.7v18.8H4.65Z"/>
+        <path d="M8.8 6.75h6.4v10.5H8.8Z"/>
+      </g>
+    </g>
+    <g id="cantori" transform="translate(291 240) scale(1.79) translate(-31 -32)" stroke-width="4.9">
+      <path d="M53.92 13.24A27 27 0 1 0 55.48 48.99 M46.39 17.31A18.9 18.9 0 1 0 48.10 45.13 M40.06 22.74A10.8 10.8 0 1 0 41.44 40.27"/>
+    </g>
+  </g>
+</svg>

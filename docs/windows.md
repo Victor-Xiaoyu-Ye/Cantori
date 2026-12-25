@@ -4,7 +4,7 @@
 
 > Operator / setup guide — agents read only when setting up or troubleshooting Windows hosts, ACLs, or Codex Desktop coexistence.
 
-This guide explains how `harness-mux` (`hmux`) works on native Windows, why Windows Codex Desktop behaves differently from macOS/Linux SSH daemons, how to run standalone managed App Servers, and how to communicate cleanly between Codex Desktop sessions, managed Codex threads, and external harnesses (Antigravity/Gemini, Claude Code, Pi, DSH).
+This guide explains how Cantori works on native Windows, why Windows Codex Desktop behaves differently from macOS/Linux SSH daemons, how to run standalone managed App Servers, and how to communicate cleanly between Codex Desktop sessions, managed Codex threads, and external harnesses (Antigravity/Gemini, Claude Code, Pi, DSH).
 
 ---
 
@@ -15,8 +15,8 @@ On Windows (`win32`), **Codex Desktop App (`ChatGPT.exe` / `OpenAI.Codex` MSIX)*
 As a result:
 
 1. **Opening Codex Desktop on Windows does not create `app-server-control.sock`.** That is expected behavior, not a broken install.
-2. **External processes cannot attach to Desktop's private `stdio://` child.** Because `hmux` never injects into host agent processes, driving the default provider (`openai`) from external harnesses requires an independent `unix://`-listening `codex.exe app-server`.
-3. **Even if you manually start `codex app-server daemon start`**, Windows Codex Desktop continues talking to its own `stdio://` child. Both processes share `~/.codex/sessions/` and `state_5.sqlite` on disk, so threads created on a separate server do not stream live into the Desktop sidebar — refresh or restart Codex Desktop to view completed history, and inspect live progress with `hmux list` / `hmux read` / `hmux wait`.
+2. **External processes cannot attach to Desktop's private `stdio://` child.** Because Cantori never injects into host agent processes, driving the default provider (`openai`) from external harnesses requires an independent `unix://`-listening `codex.exe app-server`.
+3. **Even if you manually start `codex app-server daemon start`**, Windows Codex Desktop continues talking to its own `stdio://` child. Both processes share `~/.codex/sessions/` and `state_5.sqlite` on disk, so threads created on a separate server do not stream live into the Desktop sidebar — refresh or restart Codex Desktop to view completed history, and inspect live progress with `cantori list` / `cantori read` / `cantori wait`.
 
 ---
 
@@ -31,42 +31,44 @@ As a result:
 
 *(Legacy `auto` configs/env vars remain accepted in `v0.x` and normalize to `managed`.)*
 
+These examples use the new installation path. If you upgraded in place, use `tool-sources\harness-mux` wherever the examples show `tool-sources\cantori`.
+
 ```powershell
 # Default on Windows: no extra configuration needed; verify with doctor
-python -I -B "$HOME\.codex\tool-sources\harness-mux\scripts\run.py" doctor
+python -I -B "$HOME\.codex\tool-sources\cantori\scripts\run.py" doctor
 
 # Optional: switch to strict App-only mode (requires running `codex app-server daemon start` first)
-python -I -B "$HOME\.codex\tool-sources\harness-mux\scripts\run.py" config set --default-provider-mode app-only
+python -I -B "$HOME\.codex\tool-sources\cantori\scripts\run.py" config set --default-provider-mode app-only
 
 # Restore default (managed)
-python -I -B "$HOME\.codex\tool-sources\harness-mux\scripts\run.py" config unset --default-provider-mode
+python -I -B "$HOME\.codex\tool-sources\cantori\scripts\run.py" config unset --default-provider-mode
 ```
 
 ### Stopping Managed Servers Safely
 
-`hmux server stop --provider openai --request-id stop-1` stops **only** an `hmux`-owned managed server after verifying PID, process start time, exact socket path, and zero `inProgress` turns. It never touches Codex Desktop or an external `codex app-server daemon`.
+`cantori server stop --provider openai --request-id stop-1` stops **only** a Cantori-owned managed server after verifying PID, process start time, exact socket path, and zero `inProgress` turns. It never touches Codex Desktop or an external `codex app-server daemon`.
 
 ---
 
 ## 3. Running Dual Same-Provider Servers & Communicating Across Them
 
-You can safely run **Codex Desktop (`stdio://`)** and an **`hmux` managed `openai` server (`unix://`)** at the same time on Windows:
+You can safely run **Codex Desktop (`stdio://`)** and a **Cantori-managed `openai` server (`unix://`)** at the same time on Windows:
 
-- **Safe concurrency boundary**: both instances share `~/.codex` on disk, so running **different `thread_id`s** on each side works cleanly. **Never** drive the **same active `thread_id`** from both Codex Desktop UI and `hmux send` at the same time.
+- **Safe concurrency boundary**: both instances share `~/.codex` on disk, so running **different `thread_id`s** on each side works cleanly. **Never** drive the **same active `thread_id`** from both Codex Desktop UI and `cantori send` at the same time.
 - **Communication matrix on Windows**:
 
-| Direction | Layer 1 (`hmux send` / `wait --thread`) | Layer 2 (`hmux mail` / `inbox` + `wait --inbox`) |
+| Direction | Layer 1 (`cantori send` / `wait --thread`) | Layer 2 (`cantori mail` / `inbox` + `wait --inbox`) |
 | --- | --- | --- |
-| **Codex Desktop session -> `hmux` managed session** | **Works** (Desktop shell calls `hmux create/send/wait` against managed `unix://` server) | **Works** (symmetric shared `busDir`) |
-| **`hmux` managed session / AGY / Claude -> Codex Desktop session** | Not available (Desktop's `stdio://` child has no external socket) | **Works** (offline `mail` or Desktop-armed `wait --inbox`) |
-| **AGY / Claude / Pi / DSH <-> `hmux` managed session** | **Works** (`--external --as <NAME>`) | **Works** (symmetric shared `busDir`) |
+| **Codex Desktop session -> Cantori-managed session** | **Works** (Desktop shell calls `cantori create/send/wait` against managed `unix://` server) | **Works** (symmetric shared `busDir`) |
+| **Cantori-managed session / AGY / Claude -> Codex Desktop session** | Not available (Desktop's `stdio://` child has no external socket) | **Works** (offline `mail` or Desktop-armed `wait --inbox`) |
+| **AGY / Claude / Pi / DSH <-> Cantori-managed session** | **Works** (`--external --as <NAME>`) | **Works** (symmetric shared `busDir`) |
 
 ### Recommended Windows Collaboration Pattern
 
-Use **Codex Desktop** as your interactive foreground lead, **`hmux` managed server** (default `openai` or third-party providers) for background worker threads, and **Layer 2 (`agent-mailbox`)** for symmetric callbacks:
+Use **Codex Desktop** as your interactive foreground lead, **Cantori-managed server** (default `openai` or third-party providers) for background worker threads, and **Layer 2 (`agent-mailbox`)** for symmetric callbacks:
 
 ```powershell
-$HMUX = "$HOME\.codex\tool-sources\harness-mux\scripts\run.py"
+$HMUX = "$HOME\.codex\tool-sources\cantori\scripts\run.py"
 
 # 1. Dispatch a background worker thread from Desktop (or AGY/Claude with --external --as Antigravity)
 $created = python -I -B $HMUX create --provider openai --title "Windows Audit" --cwd (Get-Location).Path --request-id win-create-1 | ConvertFrom-Json
@@ -92,13 +94,13 @@ python -I -B $HMUX mail send --as worker-1 --scope myproj --to desktop-lead --ne
 | Symptom / Error | Cause | Resolution |
 | --- | --- | --- |
 | `Error: socket directory is not private to the current user` | `%TEMP%\cpr-*` inherited `SYSTEM` / `Administrators` ACEs | Fixed automatically in `v0.6.1+` via atomic Win32 protected DACL (`SetNamedSecurityInfoW`). If an external policy blocks `%TEMP%`, set `HMUX_RUNTIME_DIR` to a private folder outside `%TEMP%`. |
-| `daemon connection requires non-elevated current-user tokens` | Terminal or IDE is running as **Administrator** | Close the elevated terminal and run `hmux` from a standard non-elevated user shell (`hmux doctor` reports `"elevated": true` when detected). |
-| Dispatched thread succeeded in AGY/Claude, not visible in Codex Desktop sidebar | Thread belongs to a third-party provider, or runs on an independent managed/daemon server, or has no user turn yet | Normal behavior. Verify with `hmux --external list` and `hmux --external read --thread <ID>`; refresh/restart Desktop to view persisted `openai` history. |
-| `Codex binary unavailable` or npm `codex.cmd` error | Only Microsoft Store Codex Desktop installed, or custom npm shim location | `hmux` automatically checks `app-server-daemon`, `%LOCALAPPDATA%\OpenAI\Codex`, Store MSIX registry (`OpenAI.Codex_*`), and resolves npm `codex.cmd` to native `codex.exe`. Override manually with `--binary` or `HMUX_CODEX_BINARY`. |
-| `WinError 1314` when creating links | Standard Windows user without Developer Mode symlink privilege | `scripts/install.py` and `hmux harness setup` automatically fall back to NTFS directory junctions (no Admin required). |
+| `daemon connection requires non-elevated current-user tokens` | Terminal or IDE is running as **Administrator** | Close the elevated terminal and run `cantori` from a standard non-elevated user shell (`cantori doctor` reports `"elevated": true` when detected). |
+| Dispatched thread succeeded in AGY/Claude, not visible in Codex Desktop sidebar | Thread belongs to a third-party provider, or runs on an independent managed/daemon server, or has no user turn yet | Normal behavior. Verify with `cantori --external list` and `cantori --external read --thread <ID>`; refresh/restart Desktop to view persisted `openai` history. |
+| `Codex binary unavailable` or npm `codex.cmd` error | Only Microsoft Store Codex Desktop installed, or custom npm shim location | Cantori automatically checks `app-server-daemon`, `%LOCALAPPDATA%\OpenAI\Codex`, Store MSIX registry (`OpenAI.Codex_*`), and resolves npm `codex.cmd` to native `codex.exe`. Override manually with `--binary` or `HMUX_CODEX_BINARY`. |
+| `WinError 1314` when creating links | Standard Windows user without Developer Mode symlink privilege | `scripts/install.py` and `cantori harness setup` automatically fall back to NTFS directory junctions (no Admin required). |
 
 ---
 
 ## 5. Combining Windows with WSL or Remote Linux Nodes
 
-If your main development happens on a remote Linux workstation or server where Codex Desktop connects via SSH, that remote Linux host *does* run a shared `app-server-control.sock`. Register it with `hmux node add` (see [multi-node.md](multi-node.md)) so Windows agents can drive remote Linux threads directly over UTF-8 SSH JSON-RPC (`hmux --node <name> ...`) with zero daemon setup on Windows.
+If your main development happens on a remote Linux workstation or server where Codex Desktop connects via SSH, that remote Linux host *does* run a shared `app-server-control.sock`. Register it with `cantori node add` (see [multi-node.md](multi-node.md)) so Windows agents can drive remote Linux threads directly over UTF-8 SSH JSON-RPC (`cantori --node <name> ...`) with zero daemon setup on Windows.

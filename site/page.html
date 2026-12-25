@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="$lang">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>$title</title>
+  <meta name="description" content="$description">
+  <link rel="canonical" href="$url">
+  <link rel="alternate" hreflang="zh-CN" href="$site">
+  <link rel="alternate" hreflang="en" href="${site}en/">
+  <link rel="alternate" hreflang="x-default" href="$site">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="$url">
+  <meta property="og:title" content="$title">
+  <meta property="og:description" content="$description">
+  <meta property="og:image" content="${url}room.png">
+  <meta property="og:image:alt" content="$roomalt">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/svg+xml" href="${base}mark.svg">
+  <link rel="stylesheet" href="${base}style.css">
+  <script type="application/ld+json">$schema</script>
+  <script defer src="${base}main.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="./"><img width="32" height="32" src="${base}mark.svg" alt="">Cantori</a>
+    <nav aria-label="$nav">
+      <a href="$repo/blob/main/$docs">$guide</a>
+      <a href="$repo">GitHub <span aria-hidden="true">↗</span></a>
+      <a class="language" href="$other" lang="$otherlang" hreflang="$otherlang">$switch</a>
+    </nav>
+  </header>
+  <main>
+    <section class="hero">
+      <div class="intro">
+        <h1>$first<br>$second</h1>
+        <p>$pitch</p>
+        <details class="download">
+          <summary>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+            $download
+            <svg aria-hidden="true" class="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+          </summary>
+          <div class="packages">
+            <a href="$repo/releases/latest/download/Cantori-mac-arm64.dmg">macOS · Apple Silicon <small>DMG ↓</small></a>
+            <a href="$repo/releases/latest/download/Cantori-mac-x64.dmg">macOS · Intel <small>DMG ↓</small></a>
+            <a href="$repo/releases/latest/download/Cantori-win-x64-setup.exe">Windows · x64 <small>EXE ↓</small></a>
+            <div>$warning <a href="$repo/releases/latest/download/Desktop-SHA256SUMS.txt">$hash</a></div>
+          </div>
+        </details>
+        <div class="meta"><a id="version" href="$repo/releases/latest">$latest</a><span>macOS / Windows</span><a href="$repo/blob/main/LICENSE">$license</a></div>
+      </div>
+      <img class="art" width="580" height="480" alt="$agents" src="${base}constellation.svg">
+    </section>
+    <section class="preview" aria-label="$preview">
+      <div class="switcher" role="group" aria-label="$preview" hidden>
+        <button type="button" aria-controls="room" aria-pressed="true">$room</button>
+        <button type="button" aria-controls="history" aria-pressed="false">$history</button>
+      </div>
+      <div class="screen">
+        <img id="room" width="1400" height="878" src="room.png" alt="$roomalt">
+        <img id="history" width="1400" height="878" src="history.png" alt="$historyalt" loading="lazy" hidden>
+      </div>
+      <p>$hint <a href="$repo/blob/main/$docs">$guide →</a></p>
+    </section>
+  </main>
+  <footer>
+    <a class="brand" href="./"><img width="24" height="24" alt="" src="${base}mark.svg">Cantori</a>
+    <nav aria-label="$footer">
+      <a href="$repo/releases/latest">$notes</a>
+      <a href="$repo">$source</a>
+      <a href="$repo/blob/main/LICENSE">$license_label</a>
+    </nav>
+  </footer>
+</body>
+</html>

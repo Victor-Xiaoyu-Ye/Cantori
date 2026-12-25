@@ -7,8 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from harness_mux.drivers.store import SessionOverlayStore
-from harness_mux.web import gemini_history as gemini
+from cantori.drivers.store import SessionOverlayStore
+from cantori.web import gemini_history as gemini
 
 
 FIRST = "3ac5c108-9807-4708-a36e-0f76b675c231"
@@ -214,8 +214,8 @@ def test_unregistered_slug_must_match_native_destination(profile):
 
 
 def test_gemini_project_confirmation_and_bind_via_api(profile, tmp_path, monkeypatch):
-    from harness_mux import cli
-    from harness_mux.web.actions import Workspace
+    from cantori import cli
+    from cantori.web.actions import Workspace
     home, project = profile
     session(home, project, message("u", "Check this change"), folder=digest(project))
     state = tmp_path / "state"

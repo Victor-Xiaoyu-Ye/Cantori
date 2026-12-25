@@ -6,13 +6,13 @@ from unittest.mock import Mock
 
 import pytest
 
-from harness_mux.config import ConfigUsageError, redact_drivers_config
-from harness_mux.drivers.acp_mcp import (
+from cantori.config import ConfigUsageError, redact_drivers_config
+from cantori.drivers.acp_mcp import (
     AcpRedactor, McpServers, format_permission, mcp_spec, permission_decision, permission_info,
     redact_profile, validate_mcp_profiles,
 )
-from harness_mux.drivers.acp_v1 import AcpTurn, FEATURES, handle_rpc
-from harness_mux.runtime import RuntimeFailure
+from cantori.drivers.acp_v1 import AcpTurn, FEATURES, handle_rpc
+from cantori.runtime import RuntimeFailure
 
 SECRET = "SENTINEL_SSH_ENV_49"
 ARG = "SENTINEL_ARG_87"
@@ -246,7 +246,7 @@ def test_stream_redaction_at_every_cut_and_interleaved_flush():
 
 @pytest.fixture
 def echo_adapter(tmp_path):
-    from harness_mux.drivers import DriverRegistry
+    from cantori.drivers import DriverRegistry
 
     script = tmp_path / "echo.py"
     script.write_text(r'''
@@ -430,7 +430,7 @@ async def test_abnormal_eof_masks_buffered_credential_prefix(echo_adapter):
 
 
 async def test_legacy_command_private_only_even_after_reconcile(tmp_path):
-    from harness_mux.drivers import DriverRegistry
+    from cantori.drivers import DriverRegistry
 
     driver = DriverRegistry(tmp_path / "state").get("acp")
     script = tmp_path / "legacy.py"
@@ -514,7 +514,7 @@ async def test_reject_credential_in_native_id_before_publishing(echo_adapter):
 
 
 def test_public_option_redaction_does_not_change_setter_or_failure_wire_values():
-    from harness_mux.drivers.acp_options import OptionFailure
+    from cantori.drivers.acp_options import OptionFailure
 
     option = {"id": ARG, "category": "mode", "type": "select",
               "options": [{"group": SECRET, "options": [{"value": "edit"}, {"value": ARG}]}]}

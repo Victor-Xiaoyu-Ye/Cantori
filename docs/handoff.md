@@ -13,9 +13,9 @@ Save a UTF-8 summary as `brief.json`. Only `goal` is required. The other note fi
 ```
 
 ```bash
-hmux handoff prepare --id H-17 --source codex:t-17 --turn u-2 \
+cantori handoff prepare --id H-17 --source codex:t-17 --turn u-2 \
   --root ./project --file reports/proof.txt --summary-file brief.json > H.json
-hmux --node lab-b mail send --as alice --scope review --to bob --new \
+cantori --node lab-b mail send --as alice --scope review --to bob --new \
   --subject "Review H-17" --body-file H.json --notify-inbox review --request-id H-17
 ```
 
@@ -28,7 +28,7 @@ Reuse the saved bytes, scope, sender, recipients, subject and request ID on retr
 Extract the original mail body to `H.json`. Choose an existing trusted root even on a shared bus.
 
 ```bash
-hmux handoff verify --input H.json --root ./mirror
+cantori handoff verify --input H.json --root ./mirror
 ```
 
 | File status | Meaning |

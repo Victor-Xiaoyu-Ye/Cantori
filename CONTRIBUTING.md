@@ -1,24 +1,30 @@
 # Contributing to Cantori
 
-Report Cantori issues in [this fork](https://github.com/Victor-Xiaoyu-Ye/harness-mux) and engine changes in [Harness Mux](https://github.com/xukp20/harness-mux). Keep changes focused on these project invariants.
+[Report an issue](https://github.com/Victor-Xiaoyu-Ye/Cantori/issues) · [Open a pull request](https://github.com/Victor-Xiaoyu-Ye/Cantori/pulls) · [简体中文](CONTRIBUTING.zh-CN.md)
 
-1. **Zero persistent broker daemons**: preserve the single-machine zero-daemon experience and zero host-server injection boundary.
-2. Keep single-node defaults usable. Preserve state paths and the cross-version install lock. Exercise upgrade guards in isolated installs.
-3. **Cross-platform hygiene**: keep code working across Linux, macOS, and Windows (Python 3.11+, UTF-8 JSON I/O, no POSIX-only assumptions on Windows paths).
-4. **Security first**: never bypass SSH host key verification, never interpolate user payloads into shell strings, and never log or transmit API credentials.
+Start with a task a person wants to complete. Describe what you expected, what happened and the shortest way to reproduce it. Include the platform, Cantori version and agent CLI version. Use sample projects and conversations. Remove tokens, local URLs, personal paths and private messages before sharing logs or screenshots.
 
-## Local Development & Testing
+## Run a local checkout
 
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
+Use Python 3.11 or later in a virtual environment. From the repository root, run the following commands.
+
+```sh
 python -m pip install -e ".[test]"
-hmux --help
 python -m pytest -q tests/
+cantori web
 ```
 
-Use `HMUX_TEST_BINARY=/path/to/codex python -m pytest -q tests/` to include isolated native Codex and byte-proxy coverage.
+Open the **Demo** meeting for a first check without calling a model. Use test fixtures or a disposable project for changes that send messages or modify files. See the [desktop build guide](https://github.com/Victor-Xiaoyu-Ye/Cantori/blob/main/desktop/README.md) for native installers.
 
-- Verify both entry points outside the checkout. A clean wheel provides the `cantori` launcher and the compatible `hmux` command.
-- For installer or documentation changes, check `tests/test_install.py` and keep private paths and credentials out of tracked files.
-- Keep `skills/*/SKILL.md` concise. Put detailed setup and reference material in `docs/`.
+## Before opening a pull request
+
+- Explain the user-visible change and how you tested it. For UI changes, include a screenshot and check English and Simplified Chinese.
+- Keep the first step simple. Put advanced options where people need them.
+- When touching history, verify that previewing a thread makes no model call and continuing it uses the original session and project. Protect existing meetings and settings across upgrades.
+- Update both language versions of affected documentation. Include a regression test for bug fixes.
+
+## License and credits
+
+Cantori is source-available. From 1.4.1, new Cantori work and changes the project has the right to license may be viewed, modified and redistributed for noncommercial use only. See [LICENSE](LICENSE). Upstream code and earlier MIT releases retain their original licenses.
+
+Thanks to xukp20 and the contributors to [Harness Mux](https://github.com/xukp20/harness-mux).

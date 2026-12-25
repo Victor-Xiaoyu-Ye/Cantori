@@ -5,10 +5,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from harness_mux import runtime
-from harness_mux.drivers import agy, claude
-from harness_mux.drivers.codex import CodexDriver
-from harness_mux.drivers.store import SessionOverlayStore
+from cantori import runtime
+from cantori.drivers import agy, claude
+from cantori.drivers.codex import CodexDriver
+from cantori.drivers.store import SessionOverlayStore
 
 
 def executable(path):

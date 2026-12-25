@@ -5,8 +5,8 @@ import threading
 
 import pytest
 
-from harness_mux import observe, rpc, snapshot
-from harness_mux.nodes import NodeRegistry, NodeSpec
+from cantori import observe, rpc, snapshot
+from cantori.nodes import NodeRegistry, NodeSpec
 
 
 async def test_pending_before_io_and_fast_before_slow():

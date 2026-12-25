@@ -13,9 +13,9 @@
 ```
 
 ```bash
-hmux handoff prepare --id H-17 --source codex:t-17 --turn u-2 \
+cantori handoff prepare --id H-17 --source codex:t-17 --turn u-2 \
   --root ./project --file reports/proof.txt --summary-file brief.json > H.json
-hmux --node lab-b mail send --as alice --scope review --to bob --new \
+cantori --node lab-b mail send --as alice --scope review --to bob --new \
   --subject "核对 H-17" --body-file H.json --notify-inbox review --request-id H-17
 ```
 
@@ -28,7 +28,7 @@ hmux --node lab-b mail send --as alice --scope review --to bob --new \
 把邮件原始正文提取为 `H.json`。即使双方共享总线，也要指定已存在的可信根目录。
 
 ```bash
-hmux handoff verify --input H.json --root ./mirror
+cantori handoff verify --input H.json --root ./mirror
 ```
 
 | 文件状态 | 含义 |

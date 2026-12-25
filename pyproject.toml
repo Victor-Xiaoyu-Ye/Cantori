@@ -3,9 +3,10 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "harness-mux"
-version = "1.4.0"
-description = "Cantori, a local workspace for continuing coding agent conversations together, powered by hmux"
+name = "cantori"
+version = "1.4.1"
+description = "Cantori, a local workspace for continuing coding agent conversations together"
+license = {file = "LICENSE"}
 requires-python = ">=3.11"
 dependencies = ["websockets>=14,<17", "wsproto>=1.2,<2", "psutil>=6,<8", "PyYAML>=6,<7", "zstandard>=0.22,<1; python_version < '3.14'"]
 
@@ -13,29 +14,29 @@ dependencies = ["websockets>=14,<17", "wsproto>=1.2,<2", "psutil>=6,<8", "PyYAML
 test = ["pytest>=8", "pytest-asyncio>=0.24"]
 
 [project.scripts]
-cantori = "harness_mux.cli:cantori"
-hmux = "harness_mux.cli:main"
+cantori = "cantori.cli:cantori"
+hmux = "cantori.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
-include = ["harness_mux", "harness_mux.*"]
+include = ["cantori", "cantori.*"]
 
 [tool.setuptools.package-data]
-"harness_mux.web" = ["*.html", "*.css", "*.js", "*.svg"]
+"cantori.web" = ["*.html", "*.css", "*.js", "*.svg"]
 
 [tool.setuptools.data-files]
-"share/harness-mux" = ["README.md", "README.zh-CN.md", "CHANGELOG.md", "CHANGELOG.zh-CN.md", "CONTRIBUTING.md", "CONTRIBUTING.zh-CN.md", "LICENSE"]
-"share/harness-mux/skills/agent-mailbox" = ["skills/agent-mailbox/SKILL.md"]
-"share/harness-mux/skills/hmux-sessions" = ["skills/hmux-sessions/SKILL.md"]
-"share/harness-mux/skills/codex-provider-external" = ["skills/codex-provider-external/SKILL.md"]
-"share/harness-mux/skills/codex-provider-tasks" = ["skills/codex-provider-tasks/SKILL.md"]
-"share/harness-mux/scripts" = ["scripts/run.py", "scripts/install.py", "scripts/upgrade.py"]
-"share/harness-mux/docs" = ["docs/acp-v1.md", "docs/architecture.md", "docs/codex-queue.md", "docs/codex-threads.md", "docs/drivers.md", "docs/handoff.md", "docs/history-search.md", "docs/inbox-wait.md", "docs/mail.md", "docs/messaging.md", "docs/multi-node.md", "docs/ops-and-config.md", "docs/session-organization.md", "docs/snapshot-ui.md", "docs/tunnel.md", "docs/usage.md", "docs/windows.md"]
-"share/harness-mux/docs/harnesses" = ["docs/harnesses/README.md", "docs/harnesses/claude.md", "docs/harnesses/codex.md", "docs/harnesses/dsh.md", "docs/harnesses/gemini.md", "docs/harnesses/pi.md"]
-"share/harness-mux/docs/zh-CN" = ["docs/zh-CN/acp-v1.md", "docs/zh-CN/architecture.md", "docs/zh-CN/codex-queue.md", "docs/zh-CN/codex-threads.md", "docs/zh-CN/drivers.md", "docs/zh-CN/handoff.md", "docs/zh-CN/history-search.md", "docs/zh-CN/inbox-wait.md", "docs/zh-CN/mail.md", "docs/zh-CN/messaging.md", "docs/zh-CN/multi-node.md", "docs/zh-CN/ops-and-config.md", "docs/zh-CN/session-organization.md", "docs/zh-CN/snapshot-ui.md", "docs/zh-CN/tunnel.md", "docs/zh-CN/usage.md", "docs/zh-CN/windows.md"]
-"share/harness-mux/docs/zh-CN/harnesses" = ["docs/zh-CN/harnesses/README.md", "docs/zh-CN/harnesses/claude.md", "docs/zh-CN/harnesses/codex.md", "docs/zh-CN/harnesses/dsh.md", "docs/zh-CN/harnesses/gemini.md", "docs/zh-CN/harnesses/pi.md"]
-"share/harness-mux/assets/diagrams/en" = ["assets/diagrams/en/multi-node-topology.png", "assets/diagrams/en/multi-provider-isolation.png", "assets/diagrams/en/overview-architecture.png", "assets/diagrams/en/supported-harnesses.png", "assets/diagrams/en/wakeup-and-messaging.png", "assets/diagrams/en/web-history.png", "assets/diagrams/en/web-room.png"]
-"share/harness-mux/assets/diagrams/zh-CN" = ["assets/diagrams/zh-CN/multi-node-topology.png", "assets/diagrams/zh-CN/multi-provider-isolation.png", "assets/diagrams/zh-CN/overview-architecture.png", "assets/diagrams/zh-CN/supported-harnesses.png", "assets/diagrams/zh-CN/wakeup-and-messaging.png", "assets/diagrams/zh-CN/web-history.png", "assets/diagrams/zh-CN/web-room.png"]
+"share/cantori" = ["README.md", "README.zh-CN.md", "CHANGELOG.md", "CHANGELOG.zh-CN.md", "CONTRIBUTING.md", "CONTRIBUTING.zh-CN.md", "LICENSE"]
+"share/cantori/skills/agent-mailbox" = ["skills/agent-mailbox/SKILL.md"]
+"share/cantori/skills/hmux-sessions" = ["skills/hmux-sessions/SKILL.md"]
+"share/cantori/skills/codex-provider-external" = ["skills/codex-provider-external/SKILL.md"]
+"share/cantori/skills/codex-provider-tasks" = ["skills/codex-provider-tasks/SKILL.md"]
+"share/cantori/scripts" = ["scripts/run.py", "scripts/install.py", "scripts/upgrade.py"]
+"share/cantori/docs" = ["docs/acp-v1.md", "docs/architecture.md", "docs/codex-queue.md", "docs/codex-threads.md", "docs/drivers.md", "docs/handoff.md", "docs/history-search.md", "docs/inbox-wait.md", "docs/mail.md", "docs/messaging.md", "docs/multi-node.md", "docs/ops-and-config.md", "docs/session-organization.md", "docs/snapshot-ui.md", "docs/tunnel.md", "docs/usage.md", "docs/windows.md"]
+"share/cantori/docs/harnesses" = ["docs/harnesses/README.md", "docs/harnesses/claude.md", "docs/harnesses/codex.md", "docs/harnesses/dsh.md", "docs/harnesses/gemini.md", "docs/harnesses/pi.md"]
+"share/cantori/docs/zh-CN" = ["docs/zh-CN/acp-v1.md", "docs/zh-CN/architecture.md", "docs/zh-CN/codex-queue.md", "docs/zh-CN/codex-threads.md", "docs/zh-CN/drivers.md", "docs/zh-CN/handoff.md", "docs/zh-CN/history-search.md", "docs/zh-CN/inbox-wait.md", "docs/zh-CN/mail.md", "docs/zh-CN/messaging.md", "docs/zh-CN/multi-node.md", "docs/zh-CN/ops-and-config.md", "docs/zh-CN/session-organization.md", "docs/zh-CN/snapshot-ui.md", "docs/zh-CN/tunnel.md", "docs/zh-CN/usage.md", "docs/zh-CN/windows.md"]
+"share/cantori/docs/zh-CN/harnesses" = ["docs/zh-CN/harnesses/README.md", "docs/zh-CN/harnesses/claude.md", "docs/zh-CN/harnesses/codex.md", "docs/zh-CN/harnesses/dsh.md", "docs/zh-CN/harnesses/gemini.md", "docs/zh-CN/harnesses/pi.md"]
+"share/cantori/assets/diagrams/en" = ["assets/diagrams/en/multi-node-topology.png", "assets/diagrams/en/multi-provider-isolation.png", "assets/diagrams/en/overview-architecture.png", "assets/diagrams/en/supported-harnesses.png", "assets/diagrams/en/wakeup-and-messaging.png", "assets/diagrams/en/web-history.png", "assets/diagrams/en/web-room.png"]
+"share/cantori/assets/diagrams/zh-CN" = ["assets/diagrams/zh-CN/multi-node-topology.png", "assets/diagrams/zh-CN/multi-provider-isolation.png", "assets/diagrams/zh-CN/overview-architecture.png", "assets/diagrams/zh-CN/supported-harnesses.png", "assets/diagrams/zh-CN/wakeup-and-messaging.png", "assets/diagrams/zh-CN/web-history.png", "assets/diagrams/zh-CN/web-room.png"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

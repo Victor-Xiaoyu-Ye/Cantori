@@ -1,7 +1,7 @@
 blank_issues_enabled: true
 contact_links:
-  - name: Harness Mux documentation
-    url: https://github.com/xukp20/harness-mux/tree/main/docs
+  - name: Cantori documentation
+    url: https://github.com/Victor-Xiaoyu-Ye/Cantori/tree/main/docs
     about: Find setup, messaging, and troubleshooting guides.
   - name: Codex Delegation
     url: https://github.com/xukp20/codex-delegation/issues

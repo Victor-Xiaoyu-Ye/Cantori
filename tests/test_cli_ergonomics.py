@@ -9,8 +9,8 @@ import time
 
 import pytest
 
-from harness_mux import __version__, cli, config, rpc
-from harness_mux.drivers import DriverRegistry
+from cantori import __version__, cli, config, rpc
+from cantori.drivers import DriverRegistry
 
 
 def _write_mock_claude_fast(path: Path) -> Path:
@@ -50,13 +50,13 @@ def test_version_flag(capsys):
         cli.parser().parse_args(["-V"])
     assert exc.value.code == 0
     captured = capsys.readouterr()
-    assert f"harness-mux {__version__}" in captured.out
+    assert f"Cantori {__version__}" in captured.out
 
     with pytest.raises(SystemExit) as exc2:
         cli.parser().parse_args(["--version"])
     assert exc2.value.code == 0
     captured2 = capsys.readouterr()
-    assert f"harness-mux {__version__}" in captured2.out
+    assert f"Cantori {__version__}" in captured2.out
 
 
 def test_list_limit_session_last_prefix_and_formats(tmp_path: Path, monkeypatch, capsys):

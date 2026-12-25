@@ -13,7 +13,8 @@ import sysconfig
 from typing import Callable
 
 
-INSTALL_NAME = "harness-mux"
+INSTALL_NAME = "cantori"
+PREVIOUS_INSTALL_NAME = "harness-mux"
 ALL_SKILLS = ("agent-mailbox", "hmux-sessions", "codex-provider-external", "codex-provider-tasks")
 CODEX_SKILLS = ("agent-mailbox", "hmux-sessions", "codex-provider-tasks")
 EXTERNAL_SKILLS = ("agent-mailbox", "hmux-sessions", "codex-provider-external")
@@ -191,7 +192,7 @@ def create_skill_link(link: Path, target: Path) -> None:
 
 LEGACY_INSTALL_HINT = (
     "Back up the codex-provider-runtime tree and its skill links, move them aside manually, "
-    "then install harness-mux and switch to hmux."
+    "then install Cantori and switch to cantori."
 )
 
 
@@ -208,9 +209,24 @@ def legacy_install_conflicts(home: Path) -> list[str]:
     return conflicts
 
 
+def install_root(home: Path) -> Path:
+    """Keep the physical location of an existing installation and its skill links."""
+    parent = home / "tool-sources"
+    current = parent / INSTALL_NAME
+    previous = parent / PREVIOUS_INSTALL_NAME
+    if os.path.lexists(current) or is_link(parent) or is_link(previous):
+        return current
+    # A different tool may own the old name. Never adopt it on name alone.
+    if ((previous / "BUILD_META.json").is_file()
+            or (previous / "src/harness_mux/__init__.py").is_file()
+            or (previous / "src/cantori/__init__.py").is_file()):
+        return previous
+    return current
+
+
 def skill_source(home: Path) -> Path:
     roots = (
-        home / "tool-sources" / INSTALL_NAME,
+        install_root(home),
         Path(__file__).resolve().parents[3],
         Path(sysconfig.get_path("data")) / "share" / INSTALL_NAME,
     )
@@ -223,7 +239,7 @@ def skill_source(home: Path) -> Path:
 def owned_skill_targets(home: Path, name: str, source: Path) -> set[Path]:
     return {
         (source / name).resolve(),
-        (home / "tool-sources" / INSTALL_NAME / "skills" / name).resolve(),
+        (install_root(home) / "skills" / name).resolve(),
     }
 
 

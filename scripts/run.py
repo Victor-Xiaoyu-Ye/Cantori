@@ -6,8 +6,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "runtime-deps")]
 
-# Fast-path local `hmux upgrade` (even with leading global options like `--config-file` or
-# `--node local`) before importing `harness_mux.cli`, which imports C extensions (`psutil`)
+# Fast-path local `cantori upgrade` (even with leading global options like `--config-file` or
+# `--node local`) before importing `cantori.cli`, which imports C extensions (`psutil`)
 # from `runtime-deps` and would lock the directory against rename on Windows.
 def _extract_local_upgrade_argv(argv: list[str]) -> tuple[list[str], dict[str, object]] | None:
     value_flags = {
@@ -55,8 +55,8 @@ def _extract_local_upgrade_argv(argv: list[str]) -> tuple[list[str], dict[str, o
         if tok == "upgrade":
             if node_val is not None and node_val.strip() not in ("", "local"):
                 return None
-            from harness_mux.config import ConfigUsageError
-            from harness_mux.state import env_get
+            from cantori.config import ConfigUsageError
+            from cantori.state import env_get
 
             try:
                 default_node = env_get("HMUX_NODE")
@@ -78,11 +78,11 @@ if __name__ == "__main__":
     _fast = _extract_local_upgrade_argv(sys.argv[1:])
     if _fast is not None:
         _sub_argv, _fast_opts = _fast
-        from harness_mux.upgrade import main as upgrade_main
+        from cantori.upgrade import main as upgrade_main
 
         raise SystemExit(upgrade_main(_sub_argv, **_fast_opts))
 
-from harness_mux.cli import main
+from cantori.cli import main
 
 
 if __name__ == "__main__":

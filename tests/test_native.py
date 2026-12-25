@@ -19,10 +19,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'experiments'))
 from mock_responses import MockResponses
-from harness_mux import __version__
-from harness_mux.tasks import SOURCE_KINDS
-from harness_mux.transport import Rpc
-from harness_mux.runtime import private_socket_directory
+from cantori import __version__
+from cantori.tasks import SOURCE_KINDS
+from cantori.transport import Rpc
+from cantori.runtime import private_socket_directory
 
 
 BINARY = os.environ.get("HMUX_TEST_BINARY")
@@ -54,7 +54,7 @@ class NativeFixture:
             HTTP_PROXY='http://127.0.0.1:1', HTTPS_PROXY='http://127.0.0.1:1',
             ALL_PROXY='http://127.0.0.1:1', NO_PROXY='127.0.0.1,localhost',
         )
-        self.argv = [sys.executable, '-m', 'harness_mux.cli', '--home', str(self.home),
+        self.argv = [sys.executable, '-m', 'cantori.cli', '--home', str(self.home),
                      '--binary', BINARY, '--app-socket', str(self.sock)]
         self.home.joinpath('config.toml').write_text(f'''model="gpt-6.1-sol"
 model_provider="fixture-a"
@@ -313,7 +313,7 @@ def test_native_multi_wait_with_consumer_anchor_and_inbox(native):
 
 def _traced_client():
     """Trace only public query keys and operation identity, never prompts or credentials."""
-    from harness_mux import cli, rpc
+    from cantori import cli, rpc
 
     def record(**row):
         with Path('rpc.jsonl').open('a') as output:

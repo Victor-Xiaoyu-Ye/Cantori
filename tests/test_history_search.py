@@ -5,11 +5,11 @@ import json
 
 import pytest
 
-from harness_mux import history_search as search
-from harness_mux.config import ConfigUsageError
-from harness_mux.drivers.store import SessionOverlayStore
-from harness_mux.nodes import NodeRegistry, NodeSpec
-from harness_mux.transport import RpcError
+from cantori import history_search as search
+from cantori.config import ConfigUsageError
+from cantori.drivers.store import SessionOverlayStore
+from cantori.nodes import NodeRegistry, NodeSpec
+from cantori.transport import RpcError
 
 
 class Native:

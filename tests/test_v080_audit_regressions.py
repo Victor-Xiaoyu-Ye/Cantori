@@ -12,16 +12,16 @@ import time
 
 import pytest
 
-from harness_mux import cli, config, gc, nodes, rpc, state, tunnel
-from harness_mux import tunnel_autostart as ta
-from harness_mux.drivers import (
+from cantori import cli, config, gc, nodes, rpc, state, tunnel
+from cantori import tunnel_autostart as ta
+from cantori.drivers import (
     DriverRegistry,
     SessionOverlayStore,
     UnsupportedCapabilityError,
 )
-from harness_mux.drivers import runner as drv_runner
-from harness_mux.drivers import wait as drv_wait
-from harness_mux.inbox import CursorStore
+from cantori.drivers import runner as drv_runner
+from cantori.drivers import wait as drv_wait
+from cantori.inbox import CursorStore
 
 
 def test_blocker1_tunnel_up_fails_closed_when_loopback_unverified_and_supports_win_fallback(tmp_path: Path, monkeypatch):
@@ -911,9 +911,9 @@ def test_round2_b6_autostart_runtime_isolation_argv_match_cleanup_pending_and_cr
             self.info = {"pid": pid, "create_time": 100.0 + pid, "cmdline": cmdline}
 
     fake_procs = [
-        _FakeProc(101, ["python", "-m", "harness_mux.cli", "--state-dir", str(state_dir), "_tunnel-service", "--name", "audit-other"]),
-        _FakeProc(102, ["python", "-m", "harness_mux.cli", "--state-dir", str(other_state_dir), "_tunnel-service", "--name", "audit"]),
-        _FakeProc(103, ["python", "-m", "harness_mux.cli", "--state-dir", str(state_dir), "_tunnel-service", "--name", "audit"]),
+        _FakeProc(101, ["python", "-m", "cantori.cli", "--state-dir", str(state_dir), "_tunnel-service", "--name", "audit-other"]),
+        _FakeProc(102, ["python", "-m", "cantori.cli", "--state-dir", str(other_state_dir), "_tunnel-service", "--name", "audit"]),
+        _FakeProc(103, ["python", "-m", "cantori.cli", "--state-dir", str(state_dir), "_tunnel-service", "--name", "audit"]),
     ]
     monkeypatch.setattr(ta.psutil, "process_iter", lambda *a, **kw: iter(fake_procs))
     matched = ta._find_matching_service_pids(state_dir, "audit")
@@ -2156,7 +2156,7 @@ def test_round5_final_5_fixes(tmp_path: Path, monkeypatch):
         },
     }
     proc = subprocess.run(
-        [sys.executable, "-m", "harness_mux.cli", "rpc"],
+        [sys.executable, "-m", "cantori.cli", "rpc"],
         input=(json.dumps(req_env) + "\n").encode("utf-8"),
         capture_output=True,
         timeout=20,
@@ -2704,7 +2704,7 @@ def test_round7_final_2_fixes(tmp_path: Path, monkeypatch):
 
 
 def test_round8_final_3_cases(tmp_path: Path, monkeypatch):
-    from harness_mux.drivers.pi import PiDriver
+    from cantori.drivers.pi import PiDriver
 
     monkeypatch.setattr(tunnel, "_process_matches_tunnel", lambda *a, **kw: False)
     monkeypatch.setattr(tunnel, "_pid_still_running", lambda _p: True)
@@ -2920,7 +2920,7 @@ def test_round8_final_3_cases(tmp_path: Path, monkeypatch):
 
 
 def test_round9_final_2_cases(tmp_path: Path, monkeypatch):
-    from harness_mux.drivers.pi import PiDriver
+    from cantori.drivers.pi import PiDriver
 
     monkeypatch.setattr(tunnel, "_process_matches_tunnel", lambda *a, **kw: False)
     monkeypatch.setattr(tunnel, "_pid_still_running", lambda _p: True)

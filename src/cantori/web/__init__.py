@@ -59,7 +59,7 @@ class Handler(BaseHTTPRequestHandler):
                 or self.headers.get("Origin") != "http://" + self.server.host
                 or self.headers.get_content_type() != "application/json"
                 or not auth.isascii() or not secrets.compare_digest(auth, "Bearer " + self.server.token)):
-            return self.respond(403, {"error": "Open the private URL printed by hmux web."})
+            return self.respond(403, {"error": "Open the private URL printed by cantori web."})
         length = self.headers.get("Content-Length", "")
         if (not length.isascii() or not length.isdecimal() or len(length) > 8
                 or not 0 < int(length) <= MAX_BODY or "Transfer-Encoding" in self.headers):

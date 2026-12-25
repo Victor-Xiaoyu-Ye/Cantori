@@ -8,9 +8,9 @@ from types import SimpleNamespace
 import pytest
 from yaml import compose
 
-from harness_mux import cli, presence
-from harness_mux.harnesses import base as harness_base, dsh
-from harness_mux.harnesses.setup import BACKUP_DIR
+from cantori import cli, presence
+from cantori.harnesses import base as harness_base, dsh
+from cantori.harnesses.setup import BACKUP_DIR
 
 
 def _dir_link(link: Path, target: Path) -> None:
@@ -170,7 +170,7 @@ def test_dsh_doctor_preserves_dynamic_config_at_the_effective_layer(homes, capsy
 
 def seed_codex_sources(home):
     for name in harness_base.ALL_SKILLS:
-        path = home / "tool-sources/harness-mux/skills" / name / "SKILL.md"
+        path = home / "tool-sources/cantori/skills" / name / "SKILL.md"
         path.parent.mkdir(parents=True)
         path.write_text("fixture")
 
@@ -263,7 +263,7 @@ def test_codex_setup_refuses_missing_or_external_source(homes, tmp_path, capsys,
         outside = tmp_path / "outside"
         seed_codex_sources(outside)
         (home / "tool-sources").mkdir(parents=True)
-        _dir_link(home / "tool-sources/harness-mux", outside / "tool-sources/harness-mux")
+        _dir_link(home / "tool-sources/cantori", outside / "tool-sources/cantori")
     preview = call(capsys, "harness", "setup", "codex")
     assert not preview["changes"] and "scripts/install.py --target codex" in preview["installHint"]
     error = call(capsys, "harness", "setup", "codex", "--apply", "--yes", code=2)

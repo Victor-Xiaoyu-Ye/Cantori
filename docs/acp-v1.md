@@ -5,10 +5,10 @@ Use the ACP driver for adapters that support protocol version 1. Each turn start
 ## Start or continue a session
 
 ```sh
-hmux create --harness acp --agent local --model large --acp-mode edit \
+cantori create --harness acp --agent local --model large --acp-mode edit \
   --effort high --acp-speed false --message "Summarize the changes" --wait
-hmux send --session acp:ID --message "Which tests cover them?" --wait
-hmux status --session acp:ID --format json
+cantori send --session acp:ID --message "Which tests cover them?" --wait
+cantori status --session acp:ID --format json
 ```
 
 Use the agent's actual option values. A create without a message runs only a bounded handshake. It saves preferences as pending until the first send. A response without `--wait` confirms acceptance. Check the turn receipt for configuration or prompt failures.

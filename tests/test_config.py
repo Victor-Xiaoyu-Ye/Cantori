@@ -8,9 +8,9 @@ import stat
 
 import pytest
 
-from harness_mux import cli
-from harness_mux.config import ConfigError, ConfigUsageError, load_user_config, resolve_state_dir
-from harness_mux.runtime import Runtime
+from cantori import cli
+from cantori.config import ConfigError, ConfigUsageError, load_user_config, resolve_state_dir
+from cantori.runtime import Runtime
 
 
 def _run_cli(argv: list[str], capsys) -> tuple[int, str, str]:
@@ -36,7 +36,7 @@ def test_config_lifecycle_and_zero_agent_home_pollution(tmp_path: Path, monkeypa
     assert shown["configExists"] is False
     assert shown["configuredStateDir"] is None
     base = tmp_path / "isolated-state"
-    assert shown["effectiveStateDir"] == str(base / "harness-mux")
+    assert shown["effectiveStateDir"] == str(base / "cantori")
     assert shown["stateSource"] == "default"
     assert not cfg_file.exists()
     assert not fake_codex_home.exists()
@@ -282,7 +282,7 @@ def test_unset_empty_primary_masks_remaining_legacy_config(neutral_home, capsys)
 
     code, out, err = _run_cli(["config", "show"], capsys)
     assert code == 0, err
-    assert json.loads(out)["effectiveStateDir"] == str(home / "state/harness-mux")
+    assert json.loads(out)["effectiveStateDir"] == str(home / "state/cantori")
     assert "legacyFallback" not in json.loads(out)
 
 
@@ -318,7 +318,7 @@ def test_explicit_missing_config_environment_never_falls_back(neutral_home, caps
 def test_default_state_probe_uses_neutral_or_legacy_and_refuses_split(neutral_home, capsys):
     home = neutral_home
     legacy = home / ".codex/provider-runtime"
-    primary = home / "state/harness-mux"
+    primary = home / "state/cantori"
     result = resolve_state_dir()
     assert result["effectiveStateDir"] == result["effectiveBusDir"] == primary
     assert not primary.exists() and not legacy.parent.exists()
@@ -353,7 +353,7 @@ def test_neutral_state_without_platform_override(neutral_home, monkeypatch):
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.delenv("LOCALAPPDATA" if os.name == "nt" else "XDG_STATE_HOME", raising=False)
     parent = home / "AppData/Local" if os.name == "nt" else home / ".local/share"
-    assert resolve_state_dir()["effectiveStateDir"] == parent / "harness-mux"
+    assert resolve_state_dir()["effectiveStateDir"] == parent / "cantori"
     assert not parent.exists() and not (home / ".codex").exists()
 
 
@@ -389,7 +389,7 @@ def test_new_environment_wins_over_legacy_and_cli_wins_over_both(neutral_home, m
     "CODEX_BINARY", "CONFIG_FILE", "SCOPE", "FORCE_PROXY", "TEST_BINARY",
 ])
 def test_legacy_environment_aliases(monkeypatch, suffix, capsys):
-    from harness_mux.state import env_get
+    from cantori.state import env_get
 
     primary = "HMUX_" + suffix
     legacy = "CPR_" + suffix
@@ -477,7 +477,7 @@ def test_invalid_dotted_changes_are_atomic(tmp_path, capsys, args):
     {"attribution": {"messagePrefix": "{sender!r}"}},
 ])
 def test_invalid_settings_never_silently_default(tmp_path, invalid):
-    from harness_mux.config import save_config_fields
+    from cantori.config import save_config_fields
 
     path = tmp_path / "config.json"
     path.write_text(json.dumps(invalid))
@@ -486,3 +486,16 @@ def test_invalid_settings_never_silently_default(tmp_path, invalid):
     with pytest.raises(ConfigUsageError):
         save_config_fields(config_path=path, node_id="node")
     assert json.loads(path.read_text()) == invalid
+
+
+def test_cantori_uses_previous_data_in_place_and_rejects_split(neutral_home):
+    previous = neutral_home / "state/harness-mux"
+    current = neutral_home / "state/cantori"
+    (previous / "web").mkdir(parents=True)
+    assert resolve_state_dir()["effectiveStateDir"] == previous
+    assert not current.exists()
+    (current / "web").mkdir(parents=True)
+    from cantori.config import ConfigError
+    with pytest.raises(ConfigError, match="Multiple default"):
+        resolve_state_dir()
+    assert resolve_state_dir(state_dir=current)["effectiveStateDir"] == current

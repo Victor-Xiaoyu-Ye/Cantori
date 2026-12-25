@@ -7,9 +7,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from harness_mux import handoff as h
-from harness_mux.config import ConfigUsageError
-from harness_mux.mail import MailStore
+from cantori import handoff as h
+from cantori.config import ConfigUsageError
+from cantori.mail import MailStore
 
 SOURCE = {"node": "worker-a", "harness": "codex", "sessionId": "t-17", "turnId": "u-2"}
 SUMMARY = {"goal": "核对文件", "done": ["写入"], "git": {"commit": "base"}}

@@ -208,7 +208,7 @@ class Rpc:
                 )
             self._reader = asyncio.create_task(self._read(), name="native-rpc-reader")
             initialized = await self.request("initialize", {
-                "clientInfo": {"name": "harness_mux", "title": "Harness Mux", "version": __version__},
+                "clientInfo": {"name": "cantori", "title": "Cantori", "version": __version__},
                 "capabilities": {"experimentalApi": True},
             })
             user_agent = initialized.get("userAgent")

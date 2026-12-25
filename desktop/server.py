@@ -34,9 +34,9 @@ def configure_environment():
 
 def main():
     configure_environment()
-    from harness_mux.cli import parser
-    from harness_mux.web import Server
-    from harness_mux.web.desktop import Desktop
+    from cantori.cli import parser
+    from cantori.web import Server
+    from cantori.web.desktop import Desktop
 
     with Server(parser().parse_args(["--node=local", "web", "--no-open"])) as server:
         server.workspace = Desktop(server.workspace)

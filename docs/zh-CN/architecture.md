@@ -2,29 +2,25 @@
 
 [English](../architecture.md) | **简体中文**
 
-`harness-mux`（`hmux`）由「多 provider 隔离的 Codex 任务运行时（第 1 层）」与「文件型通用协作总线（第 2 层）」组成。总线目录默认复用 `stateDir`；独立配置 `busDir` 后，沙盒化 Agent 仅需对该单个目录拥有写权限即可完成消息收发。
-
-<p align="center">
-  <img src="../../assets/diagrams/zh-CN/multi-provider-isolation.png" alt="突破 Codex 单 Provider 绑定：官方订阅前台与第三方后台隔离互通" width="100%" />
-</p>
+Cantori 由「多 provider 隔离的 Codex 任务运行时（第 1 层）」与「文件型通用协作总线（第 2 层）」组成。总线目录默认复用 `stateDir`；独立配置 `busDir` 后，沙盒化 Agent 仅需对该单个目录拥有写权限即可完成消息收发。
 
 ```text
 +-----------------------------------------------------------------------+
-|  第 2 层：通用本地 Agent 协作总线（零 Codex 依赖）                      |
-|  Codex、Claude Code、Gemini/AGY、DSH、Pi 与 Shell 脚本                 |
-|  - 对等身份：--as / --sender / HMUX_AGENT                              |
-|  - 离线邮件：hmux mail（按 scope 单表 JSONL + 按读者 ack 回执）         |
-|  - 实时唤醒：hmux inbox + hmux wait --inbox（门铃数据报 + 轮询兜底）    |
-|  - 总线维护：hmux gc --bus-only                                        |
+|  第 2 层：通用本地 Agent 协作总线（零 Codex 依赖）                    |
+|  Codex、Claude Code、Gemini/AGY、DSH、Pi 与 Shell 脚本                |
+|  - 对等身份：--as / --sender / HMUX_AGENT                             |
+|  - 离线邮件：cantori mail（按 scope 单表 JSONL + 按读者 ack 回执）    |
+|  - 实时唤醒：cantori inbox + cantori wait --inbox（门铃与轮询）       |
+|  - 总线维护：cantori gc --bus-only                                    |
 +-----------------------------------+-----------------------------------+
                                     | 共用门铃、游标与身份标识
 +-----------------------------------v-----------------------------------+
-|  第 1 层：多 Provider 隔离的 Codex 任务运行时                          |
+|  第 1 层：多 Provider 隔离的 Codex 任务运行时                         |
 |  - 默认 Codex App 路由（优先复用控制 socket，支持 managed / app-only）|
-|  - 每个额外 provider ID 最多托管一个独立本地 App Server                 |
-|  - 线程生命周期：list/find/create/fork/resume/send/read/interrupt      |
-|  - 多路复用等待：跨 provider 的 N 条线程 + 语义标记 + inbox             |
-|  - 外部写入护栏：--external 写入强制要求显式身份归属                    |
+|  - 每个额外 provider ID 最多托管一个独立本地 App Server               |
+|  - 线程生命周期：list/find/create/fork/resume/send/read/interrupt     |
+|  - 多路复用等待：跨 provider 的 N 条线程 + 语义标记 + inbox           |
+|  - 外部写入护栏：--external 写入强制要求显式身份归属                  |
 +-----------------------------------------------------------------------+
 ```
 
@@ -41,7 +37,7 @@
 
 ## 存储与备份目录布局
 
-全新安装默认使用 [中立状态目录](usage.md#持久化配置)；如果仅旧目录存在历史数据则原位复用；若两个默认目录同时有数据则显式报错要求通过 `hmux config set --state-dir <DIR>` 或 `install.py --state-dir <DIR>` 指定。
+全新安装默认使用 [中立状态目录](usage.md#持久化配置)；如果仅旧目录存在历史数据则原位复用；若两个默认目录同时有数据则显式报错要求通过 `cantori config set --state-dir <DIR>` 或 `install.py --state-dir <DIR>` 指定。
 
 ```text
 <state_dir>/                       # 节点本地生效的 stateDir
@@ -52,7 +48,7 @@
 ├── initial/                       # 首回合前的线程初始模型/推理强度配置（第 1 层，节点本地）
 ├── receipts/                      # 第 1 层任务变更回执
 ├── commits/                       # 含 Codex 线程的 peek 提交令牌
-└── watches/                       # --reply-to 监听日志（可用 `hmux gc` 清理）
+└── watches/                       # --reply-to 监听日志（可用 `cantori gc` 清理）
 
 <bus_dir>/                         # 默认等同 stateDir；可在 CephFS/NFSv4 跨机共享
 ├── receipts/                      # Inbox 推送回执
@@ -90,4 +86,4 @@
 4. **未知反向请求不自动批准**：未识别的 Codex 服务端反向请求保持未响应，并如实上报为 `waitingForInput`。
 5. **外部写入显式归属**：`--external` 变更必须附带 `--as` 或 `--sender`。默认保留正文原样，由执行节点渲染[可选前缀](session-organization.md)。
 6. **先刷盘再推进游标**：多目标 `wait` 先将 JSON 事件刷新至 stdout 再推进消费者游标，避免输出管道中断导致丢事件。
-7. **零守护进程多节点边界**：可选跨机传输完全复用既有 OpenSSH 配置，经由 UTF-8 `stdin`/`stdout` JSON-RPC 封包（`hmux rpc`）完成，配合两阶段 `peek` + `commit`、epoch 租约、`delivery_unknown`（退出码 `7`）与每主机独立的 `$CODEX_HOME` 隔离。详见 [多节点协作指南](multi-node.md)。
+7. **零守护进程多节点边界**：可选跨机传输完全复用既有 OpenSSH 配置，经由 UTF-8 `stdin`/`stdout` JSON-RPC 封包（`cantori rpc`）完成，配合两阶段 `peek` + `commit`、epoch 租约、`delivery_unknown`（退出码 `7`）与每主机独立的 `$CODEX_HOME` 隔离。详见 [多节点协作指南](multi-node.md)。

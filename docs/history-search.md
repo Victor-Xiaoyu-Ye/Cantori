@@ -7,9 +7,9 @@ Use `search` for discovery. It leaves `find` and unique name resolution unchange
 Filter by [creation origin and tags](session-organization.md) before the per-node limit. Repeat `--tag` to require every tag. A fork starts with its own origin and tags.
 
 ```bash
-hmux --node all search "disconnect" --harness all --scope title --limit 20 --origin external --tag api
-hmux --node lab-a search "disconnect" --scope text --provider review
-hmux --node lab-a search "disconnect" --occurrences T
+cantori --node all search "disconnect" --harness all --scope title --limit 20 --origin external --tag api
+cantori --node lab-a search "disconnect" --scope text --provider review
+cantori --node lab-a search "disconnect" --occurrences T
 ```
 
 ## Read the coverage
@@ -22,7 +22,7 @@ The default scope is `title` and the default harness is Codex. Body searches req
 | `loadedTitle`, `initialTitle` | Metadata for loaded and newly created threads, including empty threads. Archive queries skip these supplements. |
 | `nativeText` | Experimental Codex text search. Provider filtering happens after each page. A snippet alone gives no turn ID. |
 | `occurrences` | Matches within one selected thread. Use `--occurrences T` (or `--scope text --thread T`) on a single node without provider or archive filters. |
-| `retainedTitles`, `retainedEvents` | Local session titles or visible user and assistant events retained by hmux. A session contributes its first retained match. |
+| `retainedTitles`, `retainedEvents` | Local session titles or visible user and assistant events retained by Cantori. A session contributes its first retained match. |
 
 For occurrences, `turnCursor` anchors the matching turn. `snippetMatchRange` uses [Codex UTF-16 offsets](https://github.com/openai/codex/blob/rust-v0.177.3/codex-rs/app-server-protocol/src/protocol/v2/thread.rs) within the displayed snippet, with an inclusive start and exclusive end. For example, in `😀OK` the range for `OK` is 2–4. `textUnsupported` or `locationUnknown` indicates missing native methods. A failed endpoint has a separate warning.
 
@@ -33,7 +33,7 @@ For other harnesses, adjacent assistant chunks can match across event pages. Gap
 Inspect `partial`, `warnings`, `coverageByNode` and `nextCursorByNode`, even on empty results. Limits apply per node. Each source has a budget of 32 pages or requests and 4 MiB of serialized data per call. The default deadline is 10 seconds. `--limit` accepts 1–100, and `--timeout` accepts positive seconds through 120. Cross-node ordering by update time is approximate.
 
 ```bash
-hmux --node lab-a search "disconnect" --harness all --scope title --limit 20 --origin external --tag api --cursor TOKEN
+cantori --node lab-a search "disconnect" --harness all --scope title --limit 20 --origin external --tag api --cursor TOKEN
 ```
 
 Use the token for one node with the same term, filters and limit. A changed session order can invalidate a retained-event position. Restart the search if coverage is incomplete and there is no usable continuation. A successful empty search exits zero. If every source fails, the command returns a nonzero status.
@@ -41,7 +41,7 @@ Use the token for one node with the same term, filters and limit. A changed sess
 ## Fork through a specific finished turn
 
 ```bash
-hmux --node lab-a fork --thread T --last-turn U --request-id F --title "Continue from U"
+cantori --node lab-a fork --thread T --last-turn U --request-id F --title "Continue from U"
 ```
 
 Supply the **exact** native turn ID. The child includes U and omits later turns. Both threads must be on the same node. Optional `--provider` selects the destination provider. The source must be persistent and idle. The target must confirm both the boundary field and deferred goal continuation. Omitting `--last-turn` preserves the existing fork behavior.

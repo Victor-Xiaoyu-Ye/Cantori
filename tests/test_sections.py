@@ -5,10 +5,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from harness_mux import sections
-from harness_mux.config import ConfigUsageError
-from harness_mux.runtime import RuntimeFailure
-from harness_mux.transport import TransportError
+from cantori import sections
+from cantori.config import ConfigUsageError
+from cantori.runtime import RuntimeFailure
+from cantori.transport import TransportError
 
 
 SID = "01984de2-8f74-7c91-a3b2-5c5e937cf319"

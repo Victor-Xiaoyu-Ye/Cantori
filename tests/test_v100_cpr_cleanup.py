@@ -9,9 +9,9 @@ import tomllib
 
 import pytest
 
-from harness_mux import cli, presence, rpc, runtime, state, transport
-from harness_mux.config import ConfigUsageError
-from harness_mux.nodes import NodeRegistry, NodeSpec
+from cantori import cli, presence, rpc, runtime, state, transport
+from cantori.config import ConfigUsageError
+from cantori.nodes import NodeRegistry, NodeSpec
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,7 +33,7 @@ def isolated_env(tmp_path, monkeypatch):
 def test_only_workspace_and_hmux_are_packaged():
     metadata = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert metadata["project"]["scripts"] == {
-        "cantori": "harness_mux.cli:cantori", "hmux": "harness_mux.cli:main",
+        "cantori": "cantori.cli:cantori", "hmux": "cantori.cli:main",
     }
     assert not (ROOT / "src/codex_provider_runtime").exists()
 
@@ -146,7 +146,7 @@ def test_install_lock_excludes_both_generations(tmp_path):
 @pytest.fixture(scope="module")
 def install_source(tmp_path_factory):
     # The checkout itself may still have the retired directory name.
-    source = tmp_path_factory.mktemp("source") / "harness-mux"
+    source = tmp_path_factory.mktemp("source") / "cantori"
     installer.copy_source(ROOT, source)
     return source
 
@@ -159,7 +159,7 @@ def install_source(tmp_path_factory):
 ])
 def test_install_refuses_before_any_target_writes(install_source, tmp_path, file, content, monkeypatch, capsys):
     first, second = tmp_path / "new home", tmp_path / "old"
-    dest = second / "tool-sources/harness-mux"
+    dest = second / "tool-sources/cantori"
     dest.mkdir(parents=True)
     (dest / file).write_text(content, encoding="utf-8")
     args = ["--source", str(install_source), "--codex-home", str(first), "--claude-home", str(second)]
@@ -179,7 +179,7 @@ def test_install_refuses_before_any_target_writes(install_source, tmp_path, file
 
 def test_activation_rechecks_locked_destinations(install_source, tmp_path, monkeypatch):
     home = tmp_path / "codex"
-    dest = home / "tool-sources/harness-mux"
+    dest = home / "tool-sources/cantori"
     dest.mkdir(parents=True)
     stamp = dest / "BUILD_META.json"
     stamp.write_text('{"version":"1.0.0"}')
@@ -197,7 +197,7 @@ def test_activation_rechecks_locked_destinations(install_source, tmp_path, monke
 
 def test_new_and_empty_destinations_need_no_confirmation(install_source, tmp_path):
     home = tmp_path / "codex"
-    (home / "tool-sources/harness-mux").mkdir(parents=True)
+    (home / "tool-sources/cantori").mkdir(parents=True)
     cmd = [sys.executable, "-I", "-B", str(install_source / "scripts/install.py"), "--skip-deps",
            "--codex-home", str(home), "--claude-home", str(tmp_path / "claude")]
     result = subprocess.run(cmd, text=True, capture_output=True)
@@ -207,7 +207,7 @@ def test_new_and_empty_destinations_need_no_confirmation(install_source, tmp_pat
 
 def test_unreadable_installation_is_not_fresh(install_source, tmp_path, monkeypatch):
     home = tmp_path / "codex"
-    dest = home / "tool-sources/harness-mux"
+    dest = home / "tool-sources/cantori"
     dest.mkdir(parents=True)
     (dest / "existing").touch()
     original = Path.iterdir
@@ -226,7 +226,7 @@ def test_unreadable_installation_is_not_fresh(install_source, tmp_path, monkeypa
 def test_no_retired_python_imports():
     import ast
 
-    assert not (ROOT / "src/harness_mux/compat.py").exists()
+    assert not (ROOT / "src/cantori/compat.py").exists()
     for directory in ("src", "scripts", "tests", "experiments"):
         for path in (ROOT / directory).rglob("*.py"):
             for node in ast.walk(ast.parse(path.read_bytes(), filename=str(path))):
@@ -238,7 +238,7 @@ def test_no_retired_python_imports():
                     continue
                 for name in modules:
                     assert name.lstrip(".").split(".")[0] not in {"codex_provider_runtime", "compat"}, path
-                    assert not name.startswith("harness_mux.compat"), path
+                    assert not name.startswith("cantori.compat"), path
 
 
 @pytest.mark.parametrize("suffix", ["CONFIG_FILE", "STATE_DIR", "BUS_DIR", "NODE", "AGENT", "RUNTIME_DIR"])
@@ -263,7 +263,7 @@ def test_install_from_checkout_named_like_legacy_runtime(install_source, tmp_pat
                              "--target", "codex", "--codex-home", str(home), "--skip-deps"],
                             text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
-    assert (home / "tool-sources/harness-mux/src/harness_mux/cli.py").is_file()
+    assert (home / "tool-sources/cantori/src/cantori/cli.py").is_file()
     legacy = tmp_path / "tool-sources" / source.name
     legacy.parent.mkdir()
     source.rename(legacy)

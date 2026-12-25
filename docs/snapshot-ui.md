@@ -5,12 +5,12 @@
 Use [`--origin` and repeatable `--tag`](session-organization.md) to filter on each node before its limit. All tags must match.
 
 ```sh
-hmux snapshot --state active --format text
-hmux --node all snapshot --harness all --limit 30 --format jsonl
-hmux ui
-hmux ui --state all --origin external --tag audit
-hmux --node lab-a ui --session codex:t-123
-hmux --node all snapshot --events --format jsonl
+cantori snapshot --state active --format text
+cantori --node all snapshot --harness all --limit 30 --format jsonl
+cantori ui
+cantori ui --state all --origin external --tag audit
+cantori --node lab-a ui --session codex:t-123
+cantori --node all snapshot --events --format jsonl
 ```
 
 ## Choosing a view

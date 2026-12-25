@@ -11,8 +11,8 @@ from unittest.mock import patch
 
 from websockets.legacy.server import unix_serve
 
-from harness_mux import __version__
-from harness_mux.transport import Rpc, RpcError, TransportError
+from cantori import __version__
+from cantori.transport import Rpc, RpcError, TransportError
 
 
 BINARY = Path(os.environ.get("HMUX_TEST_BINARY") or

@@ -438,9 +438,9 @@ def build_hmux_subprocess_argv(
 ) -> list[str]:
     """Build a reliable argv to launch an internal hmux helper subprocess across all install layouts.
 
-    - Source checkout & portable installs (`scripts/install.py`): `<root>/src/harness_mux` + `<root>/scripts/run.py`
+    - Source checkout & portable installs (`scripts/install.py`): `<root>/src/cantori` + `<root>/scripts/run.py`
       (adds both `src/` and `runtime-deps/` to `sys.path`).
-    - Wheel / editable / site-packages installs: `python -B -m harness_mux.cli`.
+    - Wheel / editable / site-packages installs: `python -B -m cantori.cli`.
     """
     py = python_executable or sys.executable
     pkg_dir = Path(__file__).resolve().parent
@@ -449,7 +449,7 @@ def build_hmux_subprocess_argv(
     if src_parent.name == "src" and run_py.is_file():
         argv = [py, "-I", "-B", str(run_py)]
     else:
-        argv = [py, "-B", "-m", "harness_mux.cli"]
+        argv = [py, "-B", "-m", "cantori.cli"]
 
     if home_dir is not None:
         argv.extend(["--home", str(home_dir)])

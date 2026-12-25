@@ -307,7 +307,7 @@ private final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelega
     func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
                  defaultText: String?, initiatedByFrame frame: WKFrameInfo,
                  completionHandler: @escaping (String?) -> Void) {
-        guard prompt == "hmux:choose-directory", trusted(frame) else { return completionHandler(nil) }
+        guard prompt == "cantori:choose-directory", trusted(frame) else { return completionHandler(nil) }
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
@@ -400,7 +400,7 @@ private final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelega
         if ready && !closing && local(page.url) { page.evaluateJavaScript(script, completionHandler: nil) }
     }
 
-    @objc private func checkUpdates() { invoke("window.hmuxCheckUpdates?.()") }
+    @objc private func checkUpdates() { invoke("window.cantoriCheckUpdates?.()") }
     @objc private func newMeeting() {
         invoke("document.dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyN', altKey: true}))")
     }

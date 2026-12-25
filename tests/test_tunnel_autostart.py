@@ -9,8 +9,8 @@ import plistlib
 
 import pytest
 
-from harness_mux import cli, tunnel
-from harness_mux import tunnel_autostart as ta
+from cantori import cli, tunnel
+from cantori import tunnel_autostart as ta
 
 
 def test_autostart_name_validation_rejects_traversal_and_injection():

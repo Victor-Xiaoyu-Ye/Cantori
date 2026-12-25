@@ -107,7 +107,7 @@ def main():
     output = args.output.resolve()
     work.mkdir(parents=True, exist_ok=True)
     output.mkdir(parents=True, exist_ok=True)
-    if f'__version__ = "{VERSION}"' not in (ROOT / "src/harness_mux/__init__.py").read_text(encoding="utf-8"):
+    if f'__version__ = "{VERSION}"' not in (ROOT / "src/cantori/__init__.py").read_text(encoding="utf-8"):
         parser.error("Package and CLI versions differ")
     artifacts = []
     with tempfile.TemporaryDirectory(dir=work) as stage:

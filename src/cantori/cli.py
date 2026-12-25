@@ -128,10 +128,10 @@ class UsageFailure(RuntimeFailure):
 
 def parser(*, branded=False):
     p = argparse.ArgumentParser(
-        description="Cantori · local and multi-node agent collaboration powered by hmux",
+        description="Cantori · local and multi-node agent collaboration for coding agents",
         epilog="Run cantori without arguments to open the local workspace." if branded else None,
     )
-    product = "Cantori" if branded else "harness-mux"
+    product = "Cantori"
     p.add_argument("-V", "--version", action="version", version=f"{product} {__version__}")
     p.add_argument("--home")
     p.add_argument("--config-file", help="Override user config file (or set HMUX_CONFIG_FILE)")
@@ -415,7 +415,7 @@ def parser(*, branded=False):
     nadd = node_p.add_parser("add")
     nadd.add_argument("name", help="Logical node name (e.g. cpu05, win-pc)")
     nadd.add_argument("--ssh", required=True, help="SSH host alias or user@host from ~/.ssh/config")
-    nadd.add_argument("--remote-command", help="Command to invoke Harness Mux on remote host (e.g. 'python3 /abs/run.py')")
+    nadd.add_argument("--remote-command", help="Command to invoke Cantori on remote host (e.g. 'python3 /abs/run.py')")
     nadd.add_argument("--remote-os", choices=["auto", "posix", "windows"], default="auto")
     nadd.add_argument("--bus", help="Shared Layer 2 bus name (only when sharing CephFS/NFSv4 busDir)")
     nadd.add_argument("--codex-home", help="Optional remote CODEX_HOME override (must be node-local)")
@@ -606,7 +606,7 @@ def parser(*, branded=False):
     commands.add_parser("_watch", help=argparse.SUPPRESS).add_argument("path", type=Path)
     upg = commands.add_parser(
         "upgrade",
-        help="Explicitly check or upgrade harness-mux (SHA-256 verified; supports --from-file and --node push)",
+        help="Explicitly check or upgrade Cantori (SHA-256 verified; supports --from-file and --node push)",
     )
     add_upgrade_arguments(upg)
     twatch = commands.add_parser("_tunnel-watch", help=argparse.SUPPRESS)
@@ -1491,7 +1491,7 @@ async def _dispatch_remote_command(args, registry: NodeRegistry, spec, *, actor:
         caps = ping.get("capabilities")
         if not isinstance(caps, dict) or caps.get(capability) is not True:
             hint = " Omit --last/--limit only to explicitly read all history." if command == "read" and capability != "driverReadTurn" else ""
-            ver_msg = "Upgrade the remote harness-mux node to v1.2.0+." if capability == "driverReadTurn" else "Upgrade both harness-mux clients to v0.9.2+."
+            ver_msg = "Upgrade the remote Cantori node to v1.2.0+." if capability == "driverReadTurn" else "Upgrade both Cantori clients to v0.9.2+."
             raise RemoteRpcError(
                 f"Remote node '{spec.name}' lacks {capability} for {command}. "
                 f"{ver_msg}{hint}",
@@ -1533,7 +1533,7 @@ async def _dispatch_remote_command(args, registry: NodeRegistry, spec, *, actor:
                                  exit_code=2, error_type="UnsupportedRemoteCapability", node=spec.name)
         if service_tier is not None and not (caps or {}).get("codexServiceTier"):
             raise RemoteRpcError(
-                f"Remote node '{spec.name}' does not support --service-tier. Upgrade remote harness-mux to v0.9.1+.",
+                f"Remote node '{spec.name}' does not support --service-tier. Upgrade remote Cantori to v0.9.1+.",
                 exit_code=2, error_type="UnsupportedRemoteCapability", node=spec.name,
             )
     if command in {"create", "fork", "send", "read", "status", "interrupt", "list"} and (
@@ -1618,7 +1618,7 @@ async def _dispatch_remote_command(args, registry: NodeRegistry, spec, *, actor:
                 for key in sorted(features):
                     if not isinstance(caps, dict) or caps.get(key) is not True:
                         raise RemoteRpcError(
-                            f"Remote node '{spec.name}' lacks {key}. Upgrade harness-mux to v0.10.0+.",
+                            f"Remote node '{spec.name}' lacks {key}. Upgrade Cantori to v0.10.0+.",
                             exit_code=2, error_type="UnsupportedRemoteCapability", node=spec.name,
                         )
         rpc_op, drv_args = strict_request(rpc_op, drv_args, required)
@@ -1639,7 +1639,7 @@ async def _dispatch_remote_command(args, registry: NodeRegistry, spec, *, actor:
         except RemoteRpcError as err:
             if "Unsupported RPC op: driver." in str(err):
                 raise RemoteRpcError(
-                    f"Remote node '{spec.name}' does not support '{rpc_op}' (upgrade remote harness-mux to v0.8.0+)",
+                    f"Remote node '{spec.name}' does not support '{rpc_op}' (upgrade remote Cantori to v0.8.0+)",
                     exit_code=2,
                     error_type="UnsupportedRemoteCapability",
                     node=spec.name,

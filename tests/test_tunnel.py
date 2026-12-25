@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from harness_mux import cli, config, nodes, rpc, tunnel
+from cantori import cli, config, nodes, rpc, tunnel
 
 
 # ---------------------------------------------------------------------------

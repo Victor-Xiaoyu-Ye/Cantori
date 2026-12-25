@@ -5,8 +5,8 @@ import stat
 
 import pytest
 
-from harness_mux import organization as org
-from harness_mux.config import ConfigUsageError
+from cantori import organization as org
+from cantori.config import ConfigUsageError
 
 
 TID = "01984de2-8f74-7c91-a3b2-5c5e937cf319"

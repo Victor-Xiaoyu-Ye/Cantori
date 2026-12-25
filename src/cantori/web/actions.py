@@ -72,7 +72,7 @@ def command_help():
             if not key.startswith("_") and key != "rpc":
                 visit(child, f"{name} {key}")
 
-    visit(parser(), "hmux")
+    visit(parser(branded=True), "cantori")
     return output
 
 
@@ -112,7 +112,7 @@ class Workspace:
                 info = json.loads(process.stderr or process.stdout)
             except ValueError:
                 info = {}
-            reason = info.get("error") or info.get("status") or f"hmux exited with {process.returncode}"
+            reason = info.get("error") or info.get("status") or f"Cantori exited with {process.returncode}"
             raise RuntimeError(str(reason)[:1500])
         return process.stdout.decode() if text else json.loads(process.stdout)
 

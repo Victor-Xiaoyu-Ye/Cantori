@@ -14,11 +14,11 @@ from unittest.mock import patch
 
 import pytest
 
-from harness_mux import cli, inbox as inbox_mod
-from harness_mux.inbox import ConsumerBusyError, InboxDoorbell, InboxStore, doorbell_prefix, match_markers, poke_doorbells
-from harness_mux.runtime import RuntimeFailure
-from harness_mux.tasks import Tasks
-from harness_mux.transport import RpcError, TransportError
+from cantori import cli, inbox as inbox_mod
+from cantori.inbox import ConsumerBusyError, InboxDoorbell, InboxStore, doorbell_prefix, match_markers, poke_doorbells
+from cantori.runtime import RuntimeFailure
+from cantori.tasks import Tasks
+from cantori.transport import RpcError, TransportError
 
 
 class FakeRpc:
@@ -559,7 +559,7 @@ async def test_infinite_inbox_wait_surfaces_watcher_exception_and_disarms(tmp_pa
 
 
 async def test_acp_warning_wakes_multiplexed_marker_wait(tmp_path):
-    from harness_mux.drivers import SessionOverlayStore
+    from cantori.drivers import SessionOverlayStore
 
     rt = FakeRuntime(tmp_path, {})
     tasks = Tasks(rt)

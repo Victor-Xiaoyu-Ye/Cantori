@@ -12,8 +12,8 @@ import time
 
 import pytest
 
-from harness_mux import cli, inbox, runtime, socket_acl, state
-from harness_mux.harnesses import base as harness_base
+from cantori import cli, inbox, runtime, socket_acl, state
+from cantori.harnesses import base as harness_base
 
 
 def _isolated_env(monkeypatch, tmp_path: Path):

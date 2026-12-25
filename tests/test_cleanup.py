@@ -12,12 +12,12 @@ from uuid import UUID
 
 import pytest
 
-from harness_mux import cleanup, cli, observe, organization, rpc, sections
-from harness_mux.cli import status_code
-from harness_mux.config import ConfigUsageError
-from harness_mux.rpc import _recovery_fields
-from harness_mux.state import read_json
-from harness_mux.transport import RpcError, TransportError
+from cantori import cleanup, cli, observe, organization, rpc, sections
+from cantori.cli import status_code
+from cantori.config import ConfigUsageError
+from cantori.rpc import _recovery_fields
+from cantori.state import read_json
+from cantori.transport import RpcError, TransportError
 
 
 def uid(n):

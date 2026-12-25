@@ -13,9 +13,9 @@ import tempfile
 import uuid
 
 from .base import (
-    INSTALL_NAME,
     LEGACY_INSTALL_HINT,
     create_skill_link,
+    install_root,
     is_link,
     legacy_install_conflicts,
     read_metadata,
@@ -36,7 +36,7 @@ def _setup_plan(adapter, home: Path, bus: Path, with_async: bool) -> dict:
     if conflicts:
         return {"changes": [], "conflicts": conflicts, "installHint": LEGACY_INSTALL_HINT}
     if adapter.name == "codex":
-        installed = home / "tool-sources" / INSTALL_NAME
+        installed = install_root(home)
         source = installed / "skills"
         required = [(source / name / "SKILL.md") for name in adapter.skills]
         try:

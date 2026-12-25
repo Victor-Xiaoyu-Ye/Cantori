@@ -2,31 +2,27 @@
 
 [English](../messaging.md) | **简体中文**
 
-`harness-mux` 的第 2 层是一套对等、基于本地/共享文件系统的通用协作总线，供 Codex、Claude Code、Gemini/AGY、Pi、DSH 与 Shell 脚本平等使用，**完全不依赖 Codex 二进制**，所有写入严格收敛在 `busDir` 内。
+Cantori 的第 2 层是一套对等、基于本地/共享文件系统的通用协作总线，供 Codex、Claude Code、Gemini/AGY、Pi、DSH 与 Shell 脚本平等使用，**完全不依赖 Codex 二进制**，所有写入严格收敛在 `busDir` 内。
 
 | 原语 | 投递模型 | 是否打断接收方 | 详细参考 |
 | --- | --- | --- | --- |
-| **`hmux mail`** | 纯拉取、按 scope 持久化邮箱 | 永不打断（零干扰） | [mail.md](mail.md) |
-| **`hmux inbox` + `wait --inbox`** | 接收方主动挂载的持久门铃通道 | 仅在接收方挂载 `wait` 时唤醒 | [inbox-wait.md](inbox-wait.md) |
+| **`cantori mail`** | 纯拉取、按 scope 持久化邮箱 | 永不打断（零干扰） | [mail.md](mail.md) |
+| **`cantori inbox` + `wait --inbox`** | 接收方主动挂载的持久门铃通道 | 仅在接收方挂载 `wait` 时唤醒 | [inbox-wait.md](inbox-wait.md) |
 
-> 实时唤醒完全由接收方自己挂载的后台 `hmux wait --inbox` 进程完成，`hmux` 绝不向 Claude、Gemini/AGY、Pi 或 DSH 内部服务注入消息。
-
-<p align="center">
-  <img src="../../assets/diagrams/zh-CN/wakeup-and-messaging.png" alt="底层通信流程：实时门铃唤醒与零打扰离线邮箱" width="100%" />
-</p>
+> 实时唤醒完全由接收方自己挂载的后台 `cantori wait --inbox` 进程完成，Cantori 绝不向 Claude、Gemini/AGY、Pi 或 DSH 内部服务注入消息。
 
 ## Antigravity 会话通知
 
 请 App 自己把以下两条命令分别作为**原生异步后台任务**启动，开启完成通知，随后结束前台回复。每条只执行一次。选择专用通道和固定消费者。
 
 ```bash
-hmux wait --inbox PROJECT --consumer REVIEWER --timeout 0
+cantori wait --inbox PROJECT --consumer REVIEWER --timeout 0
 sleep 1800 && echo REVIEW_TICK
 ```
 
 - 记下两个原生任务 ID。唤醒后按任务 ID 核对所有完成通知，按事件 ID 处理整批来信，或执行一次定时检查。两者可能合并到同一次唤醒。每个已完成的任务只续挂一次，保留仍在运行的任务，然后结束回复。若命令立即返回，就当场处理。停用时取消自己的任务并停止续挂。状态不明先查 App。
 - 发送用 `inbox push` 或 `mail send --notify-inbox PROJECT`，重试复用同一请求 ID。普通邮件只入邮箱，未监听时事件积压到下次读取。同一事件避免再发 `send`。如果游标已前进而任务被取消，代理可能错过结果。重要交接使用持久邮件，处理后再确认。
-- 若只需要**无消息满 30 分钟**再检查，单独运行 `hmux wait --inbox PROJECT --consumer REVIEWER --timeout 1800`。退出码 5 表示超时，收到消息后续挂会重新计时。独立计时器不受来信影响，续挂会产生处理延迟。原生唤醒依赖 App 持续可用。没有挂任务的空闲会话需要显式开启新轮。CLI 的等待结果返回终端，不能据此保证 App 自动唤醒。
+- 若只需要**无消息满 30 分钟**再检查，单独运行 `cantori wait --inbox PROJECT --consumer REVIEWER --timeout 1800`。退出码 5 表示超时，收到消息后续挂会重新计时。独立计时器不受来信影响，续挂会产生处理延迟。原生唤醒依赖 App 持续可用。没有挂任务的空闲会话需要显式开启新轮。CLI 的等待结果返回终端，不能据此保证 App 自动唤醒。
 
 ## 内置 4 个核心 Skill 分工
 
@@ -41,7 +37,8 @@ sleep 1800 && echo REVIEW_TICK
 
 详见 [mail.md](mail.md#身份scope-与单表存储) 与 [ops-and-config.md](ops-and-config.md#持久化配置与目录解析)。
 
-## 离线拉取式邮件（`hmux mail`）
+<a id="离线拉取式邮件hmux-mail"></a>
+## 离线拉取式邮件（`cantori mail`）
 
 完整 `mail send|check|list|read|ack`、单表存储、`--broadcast`、`--notify-inbox` 与 64 KiB 护栏见 [mail.md](mail.md)。
 
@@ -51,14 +48,16 @@ sleep 1800 && echo REVIEW_TICK
 ### 查收、列表、阅读与确认
 详见 [mail.md](mail.md#查收列表阅读与确认)。
 
-## 实时唤醒通道（`hmux inbox` + `wait --inbox`）
+<a id="实时唤醒通道hmux-inbox--wait---inbox"></a>
+## 实时唤醒通道（`cantori inbox` + `wait --inbox`）
 
 完整 `inbox push|list|ack`、单/多目标 `wait`、`--consumer` 租约、`--wake-on-marker`、`--doorbell` 与标准退出码表见 [inbox-wait.md](inbox-wait.md)。
 
 ## Pi 与 DSH 专项说明
 
-宿主专属安装与配置（`pi-async@0.5.4`、DSH `--add-dir` / `DEEPSEEK_API_KEY`、`hmux harness doctor/setup`）见 [harnesses/README.md](harnesses/README.md)（[Pi 指南](harnesses/pi.md) · [DSH 指南](harnesses/dsh.md)）。
+宿主专属安装与配置（`pi-async@0.5.4`、DSH `--add-dir` / `DEEPSEEK_API_KEY`、`cantori harness doctor/setup`）见 [harnesses/README.md](harnesses/README.md)（[Pi 指南](harnesses/pi.md) · [DSH 指南](harnesses/dsh.md)）。
 
-## 状态清理（`hmux gc`）
+<a id="状态清理hmux-gc"></a>
+## 状态清理（`cantori gc`）
 
-`busDir` 配置（[usage.md#持久化配置](usage.md#持久化配置)）、`hmux gc --bus-only` 与版本回滚注意见 [ops-and-config.md](ops-and-config.md)。
+`busDir` 配置（[usage.md#持久化配置](usage.md#持久化配置)）、`cantori gc --bus-only` 与版本回滚注意见 [ops-and-config.md](ops-and-config.md)。

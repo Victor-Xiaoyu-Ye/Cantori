@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from harness_mux import cli
-from harness_mux.web import antigravity, history
-from harness_mux.web.actions import Workspace
+from cantori import cli
+from cantori.web import antigravity, history
+from cantori.web.actions import Workspace
 
 
 ID = "01943fdc-4273-7895-8735-f68f8cc8f841"

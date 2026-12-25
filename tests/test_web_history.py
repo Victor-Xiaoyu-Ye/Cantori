@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from harness_mux.web import history
+from cantori.web import history
 
 
 A = "00000000-0000-4000-8000-000000000001"

@@ -267,7 +267,7 @@ internal sealed class MainWindow : Form
                 if (closing) return;
                 if (e.Kind == CoreWebView2ScriptDialogKind.Prompt)
                 {
-                    if (e.Message != "hmux:choose-directory") return;
+                    if (e.Message != "cantori:choose-directory") return;
                     string folder = ChooseDirectory(this, e.DefaultText);
                     if (folder == null) return; // Dismissed prompt returns null.
                     e.ResultText = folder;

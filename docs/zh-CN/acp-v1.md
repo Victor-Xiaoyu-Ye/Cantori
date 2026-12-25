@@ -5,10 +5,10 @@ ACP 驱动适用于支持协议版本 1 的适配器。每轮都会启动新的�
 ## 新建和继续会话
 
 ```sh
-hmux create --harness acp --agent local --model large --acp-mode edit \
+cantori create --harness acp --agent local --model large --acp-mode edit \
   --effort high --acp-speed false --message "概括本次改动" --wait
-hmux send --session acp:ID --message "哪些测试覆盖了它们？" --wait
-hmux status --session acp:ID --format json
+cantori send --session acp:ID --message "哪些测试覆盖了它们？" --wait
+cantori status --session acp:ID --format json
 ```
 
 请使用目标适配器实际提供的选项值。无消息创建只做有超时限制的握手，偏好留待首次发送时应用。不加 `--wait` 仅确认已受理，配置或提示词发送是否失败需查看该轮回执。

@@ -11,6 +11,7 @@ import {applyTheme, themePicker} from './theme.js'
 const newTitle = t('新会议','New meeting')
 const addTitle = t('邀请 Agent','Invite agent')
 const settingsTitle = t('本机环境','Local environment')
+const toolsTitle = t('更多工具','More tools')
 const importTitle = t('接入历史','Import history')
 const everyone = t('所有成员','Everyone')
 const modeLabel = {parallel:t('并行讨论','Parallel'), round:t('圆桌讨论','Roundtable')}
@@ -238,13 +239,14 @@ function sidebar() {
     btn('new', newTitle, () => openRoom(), icon('plus'), newTitle, el('kbd','⌥ N')),
     nav('search', title, () => meetingSearch(records(), openRoom), el('kbd', '⌘ K')),
     nav('import',importTitle,()=>browse()),
-    nav('history', t('本机会话','Sessions'), () => modify(sessions)),
-    nav('inbox', t('协作消息','Messages'), bus),
     el('.recents',discoveredRows(),el('.caption',t('最近会议','Recent meetings')),records().filter(r=>!r.origin).map(row),
       ...Array.from(groups,([path,items])=>el('.group',
         el('.caption.line',{title:path},icon('folder',14),el('span.cut',shortPath(path)),el('span',String(items.length))),items))),
-    nav('terminal', t('命令参考','CLI reference'), commands),
-    nav('book', t('快速上手','Quick start'), guide),
+    nav('tools', toolsTitle, () => modal(toolsTitle,
+      nav('book', t('快速上手','Quick start'), guide),
+      nav('history', t('本机会话','Sessions'), () => modify(sessions)),
+      nav('inbox', t('协作消息','Messages'), bus),
+      nav('terminal', t('命令参考','CLI reference'), commands))),
     el('.foot', updateButton(env), btn('nav', settingsTitle, settings, icon('monitor'), el('.grow', settingsTitle,
       el('small', (Object.entries(env.drivers).filter(([key,d])=>key!=='acp' && d.installed).length +
         env.profiles.filter(p=>p.installed && !env.drivers[p.name]?.installed).length) + t(' 个可用 Agent',' agents detected'))),
@@ -419,7 +421,7 @@ function directoryPicker(field) {
   if (!env.desktop) return null
   const choose = t('选择文件夹…','Choose folder…')
   return btn('soft',choose,()=>{
-    const path = window.prompt('hmux:choose-directory',field.value || env.cwd)
+    const path = window.prompt('cantori:choose-directory',field.value || env.cwd)
     if (path) field.value=path
   },icon('folder',16),choose)
 }
@@ -753,7 +755,7 @@ async function runRound(text, summary, members) {
 async function start() {
   env = await api('init')
   applyTheme(env.theme)
-  if (env.desktop) window.hmuxCheckUpdates = ()=>checkUpdates(env)
+  if (env.desktop) window.cantoriCheckUpdates = ()=>checkUpdates(env)
   const current = sessionStorage.current ?? env.lastRoom
   historyRows = await api('history')
   const restore = records().some(r=>r.id===current) ? current : ''

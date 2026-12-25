@@ -9,10 +9,10 @@ import uuid
 
 import pytest
 
-from harness_mux import agy_app as app, cli
-from harness_mux.drivers.runner import inspect_session_liveness, reconcile_session_liveness
-from harness_mux.drivers.store import SessionOverlayStore
-from harness_mux.mail import MailStore
+from cantori import agy_app as app, cli
+from cantori.drivers.runner import inspect_session_liveness, reconcile_session_liveness
+from cantori.drivers.store import SessionOverlayStore
+from cantori.mail import MailStore
 
 
 @pytest.fixture
@@ -134,7 +134,7 @@ def test_dual_sidecar_routing_notify_and_adopt(env_home, capsys, monkeypatch):
     )
     app.atomic_json(
         env_home / ".gemini/config/sidecars/hmux-dev/sidecar.json",
-        {"command": sys.executable, "args": ["-m", "harness_mux.cli", "agy-app", "serve", "--sidecar", "hmux-dev"]},
+        {"command": sys.executable, "args": ["-m", "cantori.cli", "agy-app", "serve", "--sidecar", "hmux-dev"]},
     )
 
     def make_fake_api(root: Path, pid: str, new_cid: str, owned_cids: list[str]):
@@ -174,7 +174,7 @@ elif cmd == "send-message":
             PYTHONPATH=str(Path(app.__file__).resolve().parents[1]),
         )
         return subprocess.Popen(
-            [sys.executable, "-m", "harness_mux.cli", "agy-app", "serve", "--sidecar", sid],
+            [sys.executable, "-m", "cantori.cli", "agy-app", "serve", "--sidecar", sid],
             cwd=root,
             env=env,
         )
@@ -509,7 +509,7 @@ def test_dead_runner_reconciles_app_completed_and_delivered_states(env_home, cap
 
 def test_digest_only_reports_changes_blockers_and_blocking_mail(env_home, capsys):
     import asyncio
-    from harness_mux.drivers.runner import _pid_create_time
+    from cantori.drivers.runner import _pid_create_time
 
     state_dir = env_home / "state"
     store = SessionOverlayStore(state_dir)
@@ -561,7 +561,7 @@ def test_digest_only_reports_changes_blockers_and_blocking_mail(env_home, capsys
 
 def test_audit_regressions_detach_digest_cursor_stale_trunc_and_cli_guards(env_home, capsys, monkeypatch):
     import asyncio
-    from harness_mux.inbox import CursorStore
+    from cantori.inbox import CursorStore
 
     # 1) Third-party hmux-* sidecar must not be listed or detached by hmux
     other_pid = str(uuid.uuid4())
@@ -647,7 +647,7 @@ def test_audit_regressions_detach_digest_cursor_stale_trunc_and_cli_guards(env_h
 
 
 def test_cross_node_rpc_new_capabilities_end_to_end(env_home, monkeypatch, capsys):
-    from harness_mux import rpc
+    from cantori import rpc
 
     caps = rpc.ping_capabilities()
     for cap in ("agyAppProject", "agyAppNotify", "driverReadTurn", "driverWaitTurn", "requestRecover", "sessionDigest"):
@@ -728,7 +728,7 @@ def test_cross_node_rpc_new_capabilities_end_to_end(env_home, monkeypatch, capsy
 
     # 1) Remote create --harness agy --backend app --app-project dev
     captured_create: dict = {}
-    from harness_mux.drivers.agy import AgyDriver
+    from cantori.drivers.agy import AgyDriver
 
     async def fake_agy_create(self, **kwargs):
         captured_create.update(kwargs)
@@ -812,7 +812,7 @@ def test_cross_node_rpc_new_capabilities_end_to_end(env_home, monkeypatch, capsy
 
 
 def test_cross_node_capability_negotiation_rejects_old_peer(env_home, monkeypatch, capsys):
-    from harness_mux import rpc
+    from cantori import rpc
 
     local_state = env_home / "local-state-old"
     cfg_path = env_home / "old-peer-config.json"

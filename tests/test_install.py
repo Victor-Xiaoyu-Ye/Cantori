@@ -18,7 +18,7 @@ SPEC = importlib.util.spec_from_file_location('hmux_install', ROOT / 'scripts/in
 installer = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(installer)
 
-from harness_mux import config
+from cantori import config
 
 
 def test_config_and_installer_serialize_updates_with_node_add(tmp_path, monkeypatch):
@@ -64,11 +64,11 @@ def test_config_and_installer_serialize_updates_with_node_add(tmp_path, monkeypa
 def test_install_public_modules(tmp_path):
     installer.copy_source(ROOT, tmp_path)
     modules = {path.relative_to(tmp_path) for path in (tmp_path / 'src').rglob('*.py')}
-    assert modules == {path.relative_to(ROOT) for path in (ROOT / 'src/harness_mux').rglob('*.py')}
-    assert {Path('src/harness_mux') / name for name in (
+    assert modules == {path.relative_to(ROOT) for path in (ROOT / 'src/cantori').rglob('*.py')}
+    assert {Path('src/cantori') / name for name in (
         'attribution.py', 'organization.py', 'sections.py', 'cleanup.py',
     )} <= modules
-    assert Path('src/harness_mux/compat.py') not in modules
+    assert Path('src/cantori/compat.py') not in modules
     assert not (tmp_path / 'src/codex_provider_runtime').exists()
 
 
@@ -88,7 +88,7 @@ class InstallTests(unittest.TestCase):
             else:
                 path.write_text('fixture\n', encoding='utf-8')
         (self.source / 'pyproject.toml').write_text('[project]\nname="fixture"\nversion="1.0.0"\ndependencies=["websockets>=14,<17", "wsproto>=1.2,<2", "psutil>=6,<8"]\n')
-        package = self.source / 'src/harness_mux'
+        package = self.source / 'src/cantori'
         package.mkdir(parents=True)
         (package / '__init__.py').write_text('')
         (package / 'cli.py').write_text('import json\ndef main():\n print(json.dumps({"fixture": True}))\n return 0\n')
@@ -99,7 +99,7 @@ class InstallTests(unittest.TestCase):
             path = self.source / 'skills' / name
             path.mkdir(parents=True)
             (path / 'SKILL.md').write_text('fixture skill')
-        for relative in ['.git/private', '.venv/private', 'experiments/private', 'tests/private', 'docs/private.md', 'src/harness_mux/__pycache__/cached.pyc']:
+        for relative in ['.git/private', '.venv/private', 'experiments/private', 'tests/private', 'docs/private.md', 'src/cantori/__pycache__/cached.pyc']:
             path = self.source / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text('must not ship')
@@ -120,7 +120,7 @@ class InstallTests(unittest.TestCase):
             destination = self.destination(home)
             self.assertTrue(destination.is_dir())
             self.assertFalse(destination.is_symlink())
-            self.assertEqual(destination.name, 'harness-mux')
+            self.assertEqual(destination.name, 'cantori')
             self.assertEqual(sorted(p.name for p in (destination / 'skills').iterdir()), sorted(installer.ALL_SKILLS))
             self.assertFalse((destination / 'src/codex_provider_runtime').exists())
             docs = [
@@ -130,7 +130,7 @@ class InstallTests(unittest.TestCase):
             ]
             self.assertEqual(sorted(p.name for p in (destination / 'docs').iterdir()), docs + ['zh-CN'])
             self.assertEqual(sorted(p.name for p in (destination / 'docs/zh-CN').iterdir()), docs)
-            for excluded in ['.git', '.venv', 'experiments', 'tests', 'src/harness_mux/__pycache__']:
+            for excluded in ['.git', '.venv', 'experiments', 'tests', 'src/cantori/__pycache__']:
                 self.assertFalse((destination / excluded).exists())
             self.assertEqual((home / 'config.toml').read_text(), 'fixture = "preserve"\n')
         self.assertEqual(sorted(p.name for p in (self.codex / 'skills').iterdir()), sorted(installer.CODEX_SKILLS))
@@ -143,7 +143,7 @@ class InstallTests(unittest.TestCase):
                     self.assertFalse(os.path.isabs(os.readlink(link)))
 
     def test_installed_launcher_survives_source_removal_and_vendors_path(self):
-        (self.source / 'src/harness_mux/cli.py').write_text('import json\nimport fixture_dependency\ndef main():\n print(json.dumps({"dependency": fixture_dependency.VALUE}))\n return 0\n')
+        (self.source / 'src/cantori/cli.py').write_text('import json\nimport fixture_dependency\ndef main():\n print(json.dumps({"dependency": fixture_dependency.VALUE}))\n return 0\n')
         def dependencies(stage, python):
             deps = stage / 'runtime-deps'
             deps.mkdir()
@@ -170,6 +170,35 @@ class InstallTests(unittest.TestCase):
         if old_link:
             self.assertEqual(os.readlink(self.codex / 'skills/codex-provider-tasks'), old_link)
 
+    def test_pre_rename_install_shares_lock_and_keeps_paths_and_backups(self):
+        parent = self.codex / 'tool-sources'
+        prior = parent / 'harness-mux'
+        prior.mkdir(parents=True)
+        (prior / 'BUILD_META.json').write_text('{"version":"1.3.2"}', encoding='utf-8')
+        lock = parent / '.codex-provider-runtime-install.lock'
+        lock.write_text('123', encoding='ascii')
+        with self.assertRaisesRegex(installer.InstallError, 'Installer lock exists'):
+            self.install(target='codex')
+        self.assertEqual(lock.read_text(encoding='ascii'), '123')
+        self.assertFalse(self.destination(self.codex).exists())
+        lock.unlink()
+
+        row, = self.install(target='codex')['installed']
+        self.assertEqual(Path(row['path']), prior)
+        self.assertEqual(Path(row['backup']).parent, parent)
+        self.assertEqual(json.loads((Path(row['backup']) / 'BUILD_META.json').read_text())['version'], '1.3.2')
+        self.assertTrue((prior / 'scripts/run.py').is_file())
+        self.assertTrue((prior / 'src/cantori/__init__.py').is_file())
+        self.assertFalse(lock.exists())
+
+    def test_do_not_adopt_unrelated_old_directory(self):
+        prior = self.codex / 'tool-sources' / 'harness-mux'
+        prior.mkdir(parents=True)
+        (prior / 'unrelated').write_text('keep')
+        row, = self.install(target='codex', accept_breaking=True)['installed']
+        self.assertEqual(Path(row['path']), self.destination(self.codex))
+        self.assertEqual((prior / 'unrelated').read_text(), 'keep')
+
     def test_failed_dependencies_leave_both_existing_trees_intact(self):
         self.install()
         with patch.object(installer, 'install_dependencies', side_effect=installer.InstallError('fixture pip failure')):
@@ -177,7 +206,7 @@ class InstallTests(unittest.TestCase):
                 installer.install(self.source, self.codex, self.claude)
         for home in [self.codex, self.claude]:
             self.assertEqual((self.destination(home) / 'README.md').read_text(), 'fixture\n')
-            self.assertFalse(list((home / 'tool-sources').glob('.hmux-stage-*')))
+            self.assertFalse(list((home / 'tool-sources').glob('.cantori-stage-*')))
             self.assertFalse(list((home / 'tool-sources').glob('*.lock')))
 
     def test_failed_link_activation_rolls_back_both_trees(self):
@@ -196,7 +225,7 @@ class InstallTests(unittest.TestCase):
         fired = False
         def fail_switch(source, target):
             nonlocal fired
-            if not fired and Path(source).name.startswith('.hmux-stage-') and Path(target) == self.destination(self.codex):
+            if not fired and Path(source).name.startswith('.cantori-stage-') and Path(target) == self.destination(self.codex):
                 fired = True
                 raise OSError('fixture switch failure')
             return replace(source, target)
@@ -210,7 +239,7 @@ class InstallTests(unittest.TestCase):
         private = self.root / 'private'
         private.mkdir()
         (private / 'secret.py').write_text('private fixture')
-        package = self.source / 'src/harness_mux'
+        package = self.source / 'src/cantori'
         package.rename(self.source / 'old-package')
         package.symlink_to(private, target_is_directory=True)
         with self.assertRaisesRegex(installer.InstallError, 'symlinks'):
@@ -382,8 +411,8 @@ class InstallTests(unittest.TestCase):
         self.assertFalse(cfg_file.exists())
 
     def test_windows_untrusted_mount_point_winerror_448_junction_upgrade_and_status(self):
-        from harness_mux.harnesses import base as hbase
-        from harness_mux.harnesses.registry import ADAPTERS
+        from cantori.harnesses import base as hbase
+        from cantori.harnesses.registry import ADAPTERS
 
         # First perform a normal install so destination & skill links exist.
         self.install(target='codex')

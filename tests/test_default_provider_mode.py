@@ -9,8 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from harness_mux import cli, config, runtime, tasks
-from harness_mux.transport import TransportError
+from cantori import cli, config, runtime, tasks
+from cantori.transport import TransportError
 
 
 def _iso(monkeypatch, tmp_path: Path):

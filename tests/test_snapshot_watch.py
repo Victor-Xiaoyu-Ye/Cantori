@@ -5,10 +5,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from harness_mux import observe, snapshot, snapshot_watch as watch
-from harness_mux.config import ConfigUsageError
-from harness_mux.drivers.store import SessionOverlayStore
-from harness_mux.inbox import CursorStore
+from cantori import observe, snapshot, snapshot_watch as watch
+from cantori.config import ConfigUsageError
+from cantori.drivers.store import SessionOverlayStore
+from cantori.inbox import CursorStore
 
 
 @pytest.fixture
@@ -156,7 +156,7 @@ def test_approval_has_connection_thread_and_request_identity():
 
 
 async def test_two_observers_concurrent_with_real_wait(tmp_path):
-    from harness_mux.tasks import Tasks
+    from cantori.tasks import Tasks
 
     store = SessionOverlayStore(tmp_path)
     store.create_session("pi", session_id="s")

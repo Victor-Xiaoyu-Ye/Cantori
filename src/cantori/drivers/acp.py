@@ -222,7 +222,7 @@ def _probe_acp_initialize(
                                 "id": msg.get("id"),
                                 "error": {
                                     "code": -32601,
-                                    "message": f"Method '{msg.get('method')}' is not enabled by harness-mux ACP client",
+                                    "message": f"Method '{msg.get('method')}' is not enabled by Cantori ACP client",
                                 },
                             },
                             ensure_ascii=True,
@@ -577,7 +577,7 @@ def run_acp_worker(
                     "id": req_id,
                     "error": {
                         "code": -32601,
-                        "message": f"Method '{method}' is not enabled by harness-mux ACP client",
+                        "message": f"Method '{method}' is not enabled by Cantori ACP client",
                     },
                 })
 

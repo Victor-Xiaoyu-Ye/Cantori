@@ -3,10 +3,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from harness_mux import fork_boundary as fork
-from harness_mux.config import ConfigUsageError
-from harness_mux.runtime import RuntimeFailure
-from harness_mux.tasks import Tasks
+from cantori import fork_boundary as fork
+from cantori.config import ConfigUsageError
+from cantori.runtime import RuntimeFailure
+from cantori.tasks import Tasks
 
 
 class Native:
@@ -214,8 +214,8 @@ async def test_checkpoint_before_first_child_read(pair, fault):
 async def test_last_turn_checkpoint_survives_child_disconnect(tmp_path):
     from contextlib import asynccontextmanager
 
-    from harness_mux.organization import scan_codex_index
-    from harness_mux.state import key, read_json
+    from cantori.organization import scan_codex_index
+    from cantori.state import key, read_json
 
     parent = Native("01984de2-8f74-7c91-a3b2-5c5e937cf319", ["u3", "u2"])
     child = Native("01984de2-8f74-7c91-a3b2-5c5e937cf320", ["u2"])

@@ -7,10 +7,10 @@ from unittest.mock import Mock
 
 import pytest
 
-from harness_mux import cli
-from harness_mux.drivers.store import SessionOverlayStore
-from harness_mux.web.actions import Workspace
-from harness_mux.web.adoption import adopt
+from cantori import cli
+from cantori.drivers.store import SessionOverlayStore
+from cantori.web.actions import Workspace
+from cantori.web.adoption import adopt
 
 
 NATIVE_ID = "0194b57c-7cbb-7220-a0b6-edeaa09729a6"

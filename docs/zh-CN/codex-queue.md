@@ -7,9 +7,9 @@
 ## 发送与核对
 
 ```sh
-hmux --node lab-a send --thread T --mode queue --request-id R --message-file -
-hmux --node lab-a queue list --thread T --limit 20
-hmux --node lab-a queue check --thread T --request-id R
+cantori --node lab-a send --thread T --mode queue --request-id R --message-file -
+cantori --node lab-a queue list --thread T --limit 20
+cantori --node lab-a queue check --thread T --request-id R
 ```
 
 指定单节点和完整线程 ID。可加 `--provider` 核实归属。外部写入须传全局 `--external --as NAME` 或 `--external --sender NAME`。正文默认原样投递，`send` 与 `queue update` 均支持指定[外部消息前缀](session-organization.md)。
@@ -30,23 +30,23 @@ hmux --node lab-a queue check --thread T --request-id R
 ## 管理队列
 
 ```sh
-hmux queue list --thread T
-hmux queue update --thread T --id Q --message-file - --request-id E --if-revision REV
-hmux queue delete --thread T --id Q --request-id D --if-revision REV
-hmux queue reorder --thread T --id Q2 --id Q1 --request-id O --if-revision REV
+cantori queue list --thread T
+cantori queue update --thread T --id Q --message-file - --request-id E --if-revision REV
+cantori queue delete --thread T --id Q --request-id D --if-revision REV
+cantori queue reorder --thread T --id Q2 --id Q1 --request-id O --if-revision REV
 ```
 
 以上是独立示例。每次改动前都从完整列表获取最新 **REV**。有限列表还有后续页时，或用 `--cursor` 续页时，不提供 revision。原样传递游标。序号只在当前页有效，预览最多显示 120 个字符并省略元数据。编辑使用队列项 ID。重排须列出所有当前 ID，每个恰好一次。
 
 revision 对有序的队列项 ID、客户端 ID 和输入摘要计算哈希。写前重读全页并检查版本，写后重新核对。每次扫描最多 50 页，每页最多 100 项。检查与写入之间仍可能有原生客户端抢先修改。若 `verified` 为假，请核查返回的实际顺序并重新列出队列。`deleted` 为假表示项目已消失或变化。管理写入丢包时，先检查队列和该次编辑回执再决定后续操作。
 
-每种远端操作都要求节点独立声明对应能力。旧 hmux 节点会被拒绝。仅当可信旧版原生连接明确返回 `thread/queue/add` 方法不存在、确认未分派时，才允许调用原有 CLI。队列关闭、权限错误、畸形回包和超时均不能回退。旧 CLI 的正文在 argv 中可见，受命令行长度限制，无法进行原生关联。
+每种远端操作都要求节点独立声明对应能力。旧 Cantori 节点会被拒绝。仅当可信旧版原生连接明确返回 `thread/queue/add` 方法不存在、确认未分派时，才允许调用原有 CLI。队列关闭、权限错误、畸形回包和超时均不能回退。旧 CLI 的正文在 argv 中可见，受命令行长度限制，无法进行原生关联。
 
 ## 单轮档位
 
 ```sh
-hmux send --thread T --mode start --service-tier-for-turn fast --message "检查差异"
-hmux send --thread T --mode start --service-tier-for-turn default --message "使用标准速度"
+cantori send --thread T --mode start --service-tier-for-turn fast --message "检查差异"
+cantori send --thread T --mode start --service-tier-for-turn default --message "使用标准速度"
 ```
 
 仅支持空闲 Codex 线程显式 start。省略时继承持久档位，非空白自定义档位原样传递。不能与 `--service-tier`、followup、steer 或 queue 搭配。当前连接的握手须能无歧义地识别 Codex 正式版，最低版本为 0.177.0。结果记录 `requestedServiceTierForTurn`，不保证实际速度。并发启动可能并入已有回合，结果未确认时请核对投递。

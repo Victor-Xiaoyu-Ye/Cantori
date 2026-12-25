@@ -4,6 +4,12 @@
 
 Release history for Cantori and the upstream [Harness Mux](https://github.com/xukp20/harness-mux) engine.
 
+## [1.4.1] - 2026-12-25
+
+- Continue a past chat or start a meeting from the sidebar. Sessions, messages, CLI help, and the guide are grouped under More tools.
+- Install the Python package and launch the workspace with `cantori`. Existing `hmux` commands and desktop updates remain supported.
+- Download from the [Cantori website](https://victor-xiaoyu-ye.github.io/Cantori/en/). New contributions are [noncommercial only](LICENSE). Earlier MIT grants remain in effect.
+
 ## [1.4.0] - 2026-12-25
 
 - The desktop and browser apps are now Cantori, with a three-arc C mark, monochrome agent outlines and neutral system-aware themes.

@@ -4,7 +4,7 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
-from harness_mux import __version__, cli, web
+from cantori import __version__, cli, web
 
 
 def test_launcher_and_cli_share_the_same_web_action(monkeypatch, capsys):

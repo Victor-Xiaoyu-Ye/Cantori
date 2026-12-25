@@ -1,4 +1,4 @@
-"""Persistent user-level configuration for Harness Mux state/bus resolution and multi-node registry."""
+"""Persistent user-level configuration for Cantori state/bus resolution and multi-node registry."""
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -94,9 +94,10 @@ def _default_state_dir(codex_home: Path, *, inspect_legacy: bool = True) -> Path
         base = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
     else:
         base = Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local" / "share"))
-    primary_path = (base / "harness-mux").expanduser().absolute()
+    primary_path = (base / "cantori").expanduser().absolute()
     if not inspect_legacy:
         return primary_path
+    previous = (base / "harness-mux").expanduser().absolute()
     primary = primary_path.resolve()
     legacy = codex_home / HOME_STATE_NAME
 
@@ -106,14 +107,18 @@ def _default_state_dir(codex_home: Path, *, inspect_legacy: bool = True) -> Path
         except FileNotFoundError:
             return False
 
-    if has_data(legacy):
-        if primary != legacy.resolve() and has_data(primary):
-            raise ConfigError(
-                f"Both default state directories contain data: {legacy} and {primary}. "
-                "Choose one with --state-dir or hmux config set --state-dir."
-            )
-        return legacy
-    return primary
+    # Preserve the path used for runtime socket identities, including symlinks.
+    populated = {}
+    for candidate in (legacy, previous, primary):
+        if has_data(candidate):
+            populated.setdefault(candidate.resolve(), candidate)
+    if len(populated) > 1:
+        paths = ", ".join(str(p) for p in populated.values())
+        raise ConfigError(
+            f"Multiple default state directories contain data: {paths}. "
+            "Choose one with --state-dir or cantori config set --state-dir (hmux config set also works)."
+        )
+    return next(iter(populated.values()), primary)
 
 
 def validate_state_dir(raw: str | Path, *, source_name: str = "--state-dir") -> Path:
@@ -584,25 +589,25 @@ def _load_config_file(path: Path, *, normalize_nodes: bool) -> tuple[dict, bool]
     except FileNotFoundError:
         return {}, False
     except (ValueError, OSError) as error:
-        raise ConfigError(f"Invalid Harness Mux config file {path}: {error}") from error
+        raise ConfigError(f"Invalid Cantori config file {path}: {error}") from error
     if not isinstance(data, dict):
-        raise ConfigError(f"Invalid Harness Mux config file {path}: expected a JSON object")
+        raise ConfigError(f"Invalid Cantori config file {path}: expected a JSON object")
     _resolve_settings(data)
     for dir_key in ("stateDir", "busDir", "socketDir"):
         if dir_key in data and data[dir_key] is not None:
             if not isinstance(data[dir_key], str) or not data[dir_key].strip():
-                raise ConfigError(f"Invalid Harness Mux config file {path}: {dir_key} must be a non-empty string")
+                raise ConfigError(f"Invalid Cantori config file {path}: {dir_key} must be a non-empty string")
     if data.get("doorbellMode") is not None and data["doorbellMode"] not in DOORBELL_MODES:
-        raise ConfigError(f"Invalid Harness Mux config file {path}: doorbellMode must be auto, dgram, or poll")
+        raise ConfigError(f"Invalid Cantori config file {path}: doorbellMode must be auto, dgram, or poll")
     if "nodeId" in data and data["nodeId"] is not None:
         if not isinstance(data["nodeId"], str) or not data["nodeId"].strip():
-            raise ConfigError(f"Invalid Harness Mux config file {path}: nodeId must be a non-empty string")
+            raise ConfigError(f"Invalid Cantori config file {path}: nodeId must be a non-empty string")
     if "bus" in data and data["bus"] is not None:
         if not isinstance(data["bus"], str) or not data["bus"].strip():
-            raise ConfigError(f"Invalid Harness Mux config file {path}: bus must be a non-empty string")
+            raise ConfigError(f"Invalid Cantori config file {path}: bus must be a non-empty string")
     if "nodes" in data and data["nodes"] is not None:
         if not isinstance(data["nodes"], dict):
-            raise ConfigError(f"Invalid Harness Mux config file {path}: nodes must be a JSON object")
+            raise ConfigError(f"Invalid Cantori config file {path}: nodes must be a JSON object")
         # Migration errors are actionable usage errors, even for persisted nodes.
         from .nodes import get_remote_command
 
@@ -616,24 +621,24 @@ def _load_config_file(path: Path, *, normalize_nodes: bool) -> tuple[dict, bool]
                 for name, spec in data["nodes"].items()
             }
         except ConfigUsageError as error:
-            raise ConfigError(f"Invalid Harness Mux config file {path}: {error}") from error
+            raise ConfigError(f"Invalid Cantori config file {path}: {error}") from error
         if normalize_nodes:
             data["nodes"] = nodes
     if "allowTunnelRegistration" in data and data["allowTunnelRegistration"] is not None:
         if not isinstance(data["allowTunnelRegistration"], bool):
-            raise ConfigError(f"Invalid Harness Mux config file {path}: allowTunnelRegistration must be a boolean")
+            raise ConfigError(f"Invalid Cantori config file {path}: allowTunnelRegistration must be a boolean")
     if "tunnelAuthorizedSlots" in data and data["tunnelAuthorizedSlots"] is not None:
         try:
             slots = validate_tunnel_authorized_slots(data["tunnelAuthorizedSlots"], source_name=f"config file {path}")
         except ConfigUsageError as error:
-            raise ConfigError(f"Invalid Harness Mux config file {path}: {error}") from error
+            raise ConfigError(f"Invalid Cantori config file {path}: {error}") from error
         if normalize_nodes:
             data["tunnelAuthorizedSlots"] = slots
     if "drivers" in data and data["drivers"] is not None:
         try:
             drivers = validate_drivers_config(data["drivers"], source_name=f"config file {path}")
         except ConfigUsageError as error:
-            raise ConfigError(f"Invalid Harness Mux config file {path}: {error}") from error
+            raise ConfigError(f"Invalid Cantori config file {path}: {error}") from error
         if normalize_nodes:
             data["drivers"] = drivers
     return data, True
@@ -1013,7 +1018,7 @@ def resolve_state_dir(
             try:
                 effective_default_provider_mode = validate_default_provider_mode(configured_default_provider_mode)
             except ConfigUsageError as error:
-                raise ConfigError(f"Invalid Harness Mux config file {cfg_source or cfg_path}: {error}") from error
+                raise ConfigError(f"Invalid Cantori config file {cfg_source or cfg_path}: {error}") from error
 
     return {
         "codexHome": codex_home,

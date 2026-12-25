@@ -2,20 +2,16 @@
 
 **English** | [简体中文](zh-CN/architecture.md)
 
-`harness-mux` (`hmux`) has a provider-isolated Codex task runtime and a file-backed collaboration bus. The bus defaults to `stateDir`. A separate `busDir` lets messaging run in a sandbox that can write only to that directory.
-
-<p align="center">
-  <img src="../assets/diagrams/en/multi-provider-isolation.png" alt="Breaking Codex Single-Provider Lock-In: Official App + Isolated Third-Party" width="100%" />
-</p>
+Cantori has a provider-isolated Codex task runtime and a file-backed collaboration bus. The bus defaults to `stateDir`. A separate `busDir` lets messaging run in a sandbox that can write only to that directory.
 
 ```text
 +-----------------------------------------------------------------------+
 |  Layer 2: Universal Local Agent Collaboration Bus (Zero Codex Dep)    |
-|  Codex, Claude Code, Gemini/AGY, DSH, Pi, and shell scripts             |
-|  - Identity: --as / --sender / HMUX_AGENT                              |
-|  - Offline Mail: hmux mail (scoped single-table JSONL + per-reader ack)|
-|  - Online wake: hmux inbox + hmux wait --inbox (doorbell and polling)  |
-|  - Bus maintenance: hmux gc --bus-only                                |
+|  Codex, Claude Code, Gemini/AGY, DSH, Pi, and shell scripts           |
+|  - Identity: --as / --sender / HMUX_AGENT                             |
+|  - Offline mail: cantori mail (scoped JSONL + per-reader ack)         |
+|  - Online wake: cantori inbox + cantori wait --inbox (signal + poll)  |
+|  - Bus maintenance: cantori gc --bus-only                             |
 +-----------------------------------+-----------------------------------+
                                     | shares doorbell, cursor, & identity
 +-----------------------------------v-----------------------------------+
@@ -30,7 +26,7 @@
 
 ## Collaboration Matrix
 
-Supported external harnesses are Claude Code, Gemini/AGY, DSH, and Pi. See the [harness guides](https://github.com/xukp20/harness-mux/blob/main/docs/harnesses/README.md) for setup and diagnostics.
+Supported external harnesses are Claude Code, Gemini/AGY, DSH, and Pi. See the [harness guides](https://github.com/Victor-Xiaoyu-Ye/Cantori/blob/main/docs/harnesses/README.md) for setup and diagnostics.
 
 | Direction | Online Wake (Receiver-Armed) | Offline Pull-Only | Native Thread Control |
 | --- | --- | --- | --- |
@@ -41,7 +37,7 @@ Supported external harnesses are Claude Code, Gemini/AGY, DSH, and Pi. See the [
 
 ## Storage & Backup Layout
 
-A fresh installation uses a [neutral state directory](usage.md#persistent-configuration). Existing state stays in place when only the legacy directory contains data. Select a directory explicitly when both defaults contain data. `hmux config set --state-dir <DIR>` and `install.py --state-dir <DIR>` persist an explicit choice.
+A fresh installation uses a [neutral state directory](usage.md#persistent-configuration). Existing state stays in place when only the legacy directory contains data. Select a directory explicitly when both defaults contain data. `cantori config set --state-dir <DIR>` and `install.py --state-dir <DIR>` persist an explicit choice.
 
 ```text
 <state_dir>/                       # Node-local effective stateDir
@@ -52,7 +48,7 @@ A fresh installation uses a [neutral state directory](usage.md#persistent-config
 ├── initial/                       # Unstarted thread settings before turn 1 (Layer 1, node-local)
 ├── receipts/                      # Task mutation receipts
 ├── commits/                       # Peek tokens for waits that include Codex threads
-└── watches/                       # --reply-to watcher logs (prune with `hmux gc`)
+└── watches/                       # --reply-to watcher logs (prune with `cantori gc`)
 
 <bus_dir>/                         # Defaults to stateDir; can be shared on CephFS/NFSv4
 ├── receipts/                      # Inbox push receipts
@@ -84,10 +80,10 @@ A fresh installation uses a [neutral state directory](usage.md#persistent-config
 
 ## Safety Boundaries
 
-1. **External agent messaging**. Online wakeups use receiver-armed `wait --inbox`. Offline mail is pull-only. Harness Mux never injects messages into external harness servers.
-2. **Default Codex App preservation**: in both `managed` (default) and `app-only` modes, `hmux` always reuses a reachable external Codex App control socket and never stops, restarts, or replaces it; when a managed server and external App coexist, existing threads route by actual loaded ownership. See [Windows Platform Guide](windows.md) for Windows Desktop coexistence.
+1. **External agent messaging**. Online wakeups use receiver-armed `wait --inbox`. Offline mail is pull-only. Cantori never injects messages into external harness servers.
+2. **Default Codex App preservation**: in both `managed` (default) and `app-only` modes, Cantori always reuses a reachable external Codex App control socket and never stops, restarts, or replaces it; when a managed server and external App coexist, existing threads route by actual loaded ownership. See [Windows Platform Guide](windows.md) for Windows Desktop coexistence.
 3. **No silent provider switching**: existing Codex threads always route to the provider recorded in their metadata; conflicting `--provider` flags fail before delivery.
 4. **No auto-approval of unknown reverse requests**: unknown Codex server-to-client requests remain unanswered and surface as `waitingForInput`.
 5. **Explicit external attribution**: `--external` mutations require explicit `--as` or `--sender` attribution and preserve the original body by default. The execution node renders any [optional prefix](session-organization.md).
 6. **Flush-before-commit cursors**: multi-target `wait` flushes stdout before committing consumer cursor advancement, preventing event loss if stdout is broken.
-7. **Zero-daemon multi-node boundaries**: optional multi-machine transport runs exclusively over existing OpenSSH configuration via UTF-8 `stdin`/`stdout` JSON-RPC envelopes (`hmux rpc`) with two-phase `peek` + `commit` remote waits, epoch-aware leases, `delivery_unknown` (exit `7`) on uncertain SSH transport loss, and strict isolation of `$CODEX_HOME` per host. See [docs/multi-node.md](multi-node.md).
+7. **Zero-daemon multi-node boundaries**: optional multi-machine transport runs exclusively over existing OpenSSH configuration via UTF-8 `stdin`/`stdout` JSON-RPC envelopes (`cantori rpc`) with two-phase `peek` + `commit` remote waits, epoch-aware leases, `delivery_unknown` (exit `7`) on uncertain SSH transport loss, and strict isolation of `$CODEX_HOME` per host. See [docs/multi-node.md](multi-node.md).

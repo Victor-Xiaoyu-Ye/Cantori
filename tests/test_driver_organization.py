@@ -6,10 +6,10 @@ from unittest.mock import Mock
 
 import pytest
 
-from harness_mux.attribution import Attribution
-from harness_mux.config import ConfigUsageError
-from harness_mux.drivers import DriverRegistry, SessionOverlayStore, UnsupportedCapabilityError, resolve_driver_route
-from harness_mux.drivers import detached
+from cantori.attribution import Attribution
+from cantori.config import ConfigUsageError
+from cantori.drivers import DriverRegistry, SessionOverlayStore, UnsupportedCapabilityError, resolve_driver_route
+from cantori.drivers import detached
 
 
 def test_public_session_isolates_private_fields_and_adapter_arguments():
@@ -145,7 +145,7 @@ async def test_deferred_title_and_fork_isolation(tmp_path, harness, monkeypatch)
 
 @pytest.mark.parametrize("harness", ["claude", "acp"])
 async def test_legacy_external_send_rejected_before_liveness(tmp_path, monkeypatch, harness):
-    from harness_mux.drivers import acp
+    from cantori.drivers import acp
 
     registry = DriverRegistry(tmp_path)
     store = registry.store

@@ -7,11 +7,11 @@ import uuid
 
 import pytest
 
-from harness_mux import agy_app, cli
-from harness_mux.drivers.agy import AgyDriver
-from harness_mux.drivers.store import SessionOverlayStore
-from harness_mux.web import antigravity
-from harness_mux.web.actions import Workspace
+from cantori import agy_app, cli
+from cantori.drivers.agy import AgyDriver
+from cantori.drivers.store import SessionOverlayStore
+from cantori.web import antigravity
+from cantori.web.actions import Workspace
 
 
 @pytest.fixture

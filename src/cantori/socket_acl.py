@@ -97,7 +97,7 @@ def _is_reparse_point(path: Path) -> bool:
 
 def _windows_remediation(path: Path) -> str:
     return (
-        f"Remove '{path}' so harness-mux can recreate it cleanly, or set "
+        f"Remove '{path}' so Cantori can recreate it cleanly, or set "
         f"HMUX_RUNTIME_DIR to a user-private folder outside %TEMP%."
     )
 

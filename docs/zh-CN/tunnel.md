@@ -1,10 +1,11 @@
-# 按需 SSH 反向隧道指南（`hmux tunnel`）
+<a id="按需-ssh-反向隧道指南hmux-tunnel"></a>
+# 按需 SSH 反向隧道指南（`cantori tunnel`）
 
 [English](../tunnel.md) | **简体中文**
 
 > 运维与安装指南 —— Agent 仅在搭建或排查按需反向 SSH 隧道时按需阅读。
 
-`hmux tunnel` 提供**按需拉起、仅绑定回环地址（loopback-only）的 OpenSSH `-R` 反向隧道管理**，让位于 NAT 后的 Windows、macOS 或 Linux 工作站经由跳板机（bridge）安全接入跨节点协作，全程不部署常驻公网中继守护进程，也不安装系统自启动服务。
+`cantori tunnel` 提供**按需拉起、仅绑定回环地址（loopback-only）的 OpenSSH `-R` 反向隧道管理**，让位于 NAT 后的 Windows、macOS 或 Linux 工作站经由跳板机（bridge）安全接入跨节点协作，全程不部署常驻公网中继守护进程，也不安装系统自启动服务。
 
 ## 设计原则与安全模型
 
@@ -16,7 +17,7 @@
 3. **两条方向严格隔离的 SSH 密钥**：
    - **方向 1（`local -> bridge`）**：用于建立 `-R` 隧道的常规公钥，允许端口转发（可选 `permitlisten="127.0.0.1:<PORT>"`）。
    - **方向 2（`bridge/peer -> local`）**：对端回连本机时使用，自动附带 `restrict,pty,from="127.0.0.1,::1,::ffff:127.0.0.1"`。
-4. **独立临时注册表**：`--register-as <name>` 仅写入桥接端 `<stateDir>/tunnels/registered-nodes.json`（只读合并进 `NodeRegistry`，绝不改写 `config.json` 或覆盖手工节点），需桥接端显式开启 `hmux config set --allow-tunnel-registration true`，且磁盘只存注册令牌的 SHA-256 哈希。
+4. **独立临时注册表**：`--register-as <name>` 仅写入桥接端 `<stateDir>/tunnels/registered-nodes.json`（只读合并进 `NodeRegistry`，绝不改写 `config.json` 或覆盖手工节点），需桥接端显式开启 `cantori config set --allow-tunnel-registration true`，且磁盘只存注册令牌的 SHA-256 哈希。
 
 ## 快速上手
 
@@ -24,48 +25,48 @@
 
 ```bash
 # 先执行只读预览，生成确定性 planHash
-hmux tunnel setup <bridge> --name win-laptop --remote-port 22345 --dry-run --format text
+cantori tunnel setup <bridge> --name win-laptop --remote-port 22345 --dry-run --format text
 
 # 交互终端确认（[y/N]）
-hmux tunnel setup <bridge> --name win-laptop --remote-port 22345
+cantori tunnel setup <bridge> --name win-laptop --remote-port 22345
 
 # 非交互 / Agent 辅助执行（必须显式传入已核对的 planHash）
-hmux tunnel setup <bridge> --name win-laptop --remote-port 22345 \
+cantori tunnel setup <bridge> --name win-laptop --remote-port 22345 \
   --yes --accept-plan-hash <PLAN_HASH>
 
 # 仅打印可复制的 SSH 配置片段，不改动 ~/.ssh/config
-hmux tunnel setup <bridge> --name win-laptop --remote-port 22345 --print-ssh-config --dry-run
+cantori tunnel setup <bridge> --name win-laptop --remote-port 22345 --print-ssh-config --dry-run
 ```
 
-> **Windows 管理员账户说明**：Windows OpenSSH Server 对属于 `BUILTIN\Administrators` 组的账户默认读取 `C:\ProgramData\ssh\administrators_authorized_keys`。若在非提权终端执行，`hmux tunnel setup` 会返回退出码 `4`（`incomplete`），并输出基于语言无关 SID（`*S-1-5-18` 与 `*S-1-5-32-544`）的管理员 PowerShell 配置片段。
+> **Windows 管理员账户说明**：Windows OpenSSH Server 对属于 `BUILTIN\Administrators` 组的账户默认读取 `C:\ProgramData\ssh\administrators_authorized_keys`。若在非提权终端执行，`cantori tunnel setup` 会返回退出码 `4`（`incomplete`），并输出基于语言无关 SID（`*S-1-5-18` 与 `*S-1-5-32-544`）的管理员 PowerShell 配置片段。
 
 ### 2. 在桥接端按需开启临时隧道注册（可选）
 
 在桥接机（v0.8.0+）执行：
 
 ```bash
-hmux config set --allow-tunnel-registration true
+cantori config set --allow-tunnel-registration true
 ```
 
 ### 3. 拉起、查看与关闭隧道
 
 ```bash
 # 拉起反向隧道并自动在桥接端登记临时节点
-hmux tunnel up win-laptop --register-as win-laptop --remote-os windows
+cantori tunnel up win-laptop --register-as win-laptop --remote-os windows
 
 # 附带轻量指数退避重连守护进程
-hmux tunnel up win-laptop --reconnect
+cantori tunnel up win-laptop --reconnect
 
 # 查看单条状态或列出所有隧道
-hmux tunnel status win-laptop
-hmux tunnel list --format text
+cantori tunnel status win-laptop
+cantori tunnel list --format text
 
 # 关闭隧道并注销桥接端临时节点
-hmux tunnel down win-laptop
-hmux tunnel down --all
+cantori tunnel down win-laptop
+cantori tunnel down --all
 ```
 
-若执行 `tunnel down` 时桥接端暂时不可达，`hmux` 会立即终止本地隧道进程并记录 `deregister_pending` 墓碑（退出码 `1`），待网络恢复后可再次清理。对于注册阶段丢响应的记录，`hmux` 会按每个绑定独立保留在 `pending-register/<name>.json` 中；即使同名隧道已切换到其他桥接机/端口或桥接端后续关闭了新注册，仍可直接执行 `hmux tunnel down <name>` 或 `hmux tunnel down --all` 凭恢复凭证干净注销远端残留。
+若执行 `tunnel down` 时桥接端暂时不可达，Cantori 会立即终止本地隧道进程并记录 `deregister_pending` 墓碑（退出码 `1`），待网络恢复后可再次清理。对于注册阶段丢响应的记录，Cantori 会按每个绑定独立保留在 `pending-register/<name>.json` 中；即使同名隧道已切换到其他桥接机/端口或桥接端后续关闭了新注册，仍可直接执行 `cantori tunnel down <name>` 或 `cantori tunnel down --all` 凭恢复凭证干净注销远端残留。
 
 核对 `desired`、SSH 进程 `running`、守护进程 `supervisorRunning` 和 `lastError`。`tunnel status` 和 `tunnel list` 只检查状态，不会重启隧道。列表退出 `0`，请逐项核对。
 
@@ -76,31 +77,32 @@ hmux tunnel down --all
 | `stale` / `stopped` | 两个进程均不在。前者仍期望运行，后者已正常停止或没有记录。 |
 | `deregister_pending` / `cleanup_pending` | 注销或清理待完成，单条查询退出 `1`。恢复连通后检查遗留记录。 |
 
-### 4. 可选：开机/登录长期自动重连（`hmux tunnel autostart`）
+<a id="4-可选开机登录长期自动重连hmux-tunnel-autostart"></a>
+### 4. 可选：开机/登录长期自动重连（`cantori tunnel autostart`）
 
-`hmux tunnel` 默认保持纯按需模式（零开机自启服务）。如果你希望 macOS、Windows 或 Linux 工作站在登录后自动拉起回环反向隧道，并在合盖休眠唤醒、Wi-Fi 切换或桥接重启后自动重连（无需 root / 管理员权限），可显式启用 `hmux tunnel autostart`：
+`cantori tunnel` 默认保持纯按需模式（零开机自启服务）。如果你希望 macOS、Windows 或 Linux 工作站在登录后自动拉起回环反向隧道，并在合盖休眠唤醒、Wi-Fi 切换或桥接重启后自动重连（无需 root / 管理员权限），可显式启用 `cantori tunnel autostart`：
 
 - **macOS**：用户级 `launchd` LaunchAgent（`~/Library/LaunchAgents/io.harness-mux.tunnel.<name>.plist`）
 - **Windows**：用户级注册表自启项（`HKCU\Software\Microsoft\Windows\CurrentVersion\Run\HarnessMuxTunnel-<name>`，无需管理员权限、`pythonw.exe` 零弹窗）
 - **Linux**：用户级 `systemd --user` 服务（`~/.config/systemd/user/hmux-tunnel-<name>.service`）
 
-> **跨 `stateDir` 冲突保护**：`hmux tunnel autostart install` 与 `uninstall` 会在当前用户范围内核验服务归属，避免两个不同 `--state-dir` 目录静默覆盖或误卸载彼此的操作系统自启服务。
+> **跨 `stateDir` 冲突保护**：`cantori tunnel autostart install` 与 `uninstall` 会在当前用户范围内核验服务归属，避免两个不同 `--state-dir` 目录静默覆盖或误卸载彼此的操作系统自启服务。
 
 ```bash
 # 先使用相同规格参数执行只读预览，检查生成的 plist / .reg / systemd 单元及 planHash
-hmux tunnel autostart install win-laptop --register-as win-laptop --remote-os windows \
+cantori tunnel autostart install win-laptop --register-as win-laptop --remote-os windows \
   --dry-run --format text
 
 # 使用对应的 planHash 显式确认安装并立即启动
-hmux tunnel autostart install win-laptop --register-as win-laptop --remote-os windows \
+cantori tunnel autostart install win-laptop --register-as win-laptop --remote-os windows \
   --yes --accept-plan-hash <PLAN_HASH>
 
 # 查看自启服务与底层隧道实时状态
-hmux tunnel autostart list --format text
-hmux tunnel autostart status win-laptop
+cantori tunnel autostart list --format text
+cantori tunnel autostart status win-laptop
 
 # 一键彻底卸载：停服务、删系统配置、关隧道并注销桥接临时节点（零残留）
-hmux tunnel autostart uninstall win-laptop
+cantori tunnel autostart uninstall win-laptop
 ```
 
 ## 常用覆盖与排查参数

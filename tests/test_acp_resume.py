@@ -5,10 +5,10 @@ import json
 
 import pytest
 
-from harness_mux.config import ConfigUsageError
-from harness_mux.drivers.acp_v1 import AcpCancelled, AcpTurn, initialize_params, parse_initialize, preflight_send
-from harness_mux.drivers.base import UnsupportedCapabilityError
-from harness_mux.runtime import RuntimeFailure
+from cantori.config import ConfigUsageError
+from cantori.drivers.acp_v1 import AcpCancelled, AcpTurn, initialize_params, parse_initialize, preflight_send
+from cantori.drivers.base import UnsupportedCapabilityError
+from cantori.runtime import RuntimeFailure
 
 
 def hello(resume=True, load=False):

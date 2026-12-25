@@ -1,34 +1,34 @@
 ---
 name: hmux-sessions
-description: Launch, follow up, wait on, or read-only `watch` non-Codex CLI and ACP coding-agent sessions (Claude Code, Pi, Gemini/AGY, DeepSeek/DSH, Cursor, OpenCode, Copilot, Qwen, Droid) locally or on remote SSH nodes, or list across all harnesses. Do NOT use for Codex App Server threads (use the installed `codex-provider-*` skill) or peer mail/inbox messaging (use `agent-mailbox`).
+description: Launch, follow up, wait on, or read-only `watch` non-Codex CLI and ACP coding-agent sessions (Claude Code, Pi, Gemini CLI, Antigravity, DeepSeek/DSH, Cursor, OpenCode, Copilot, Qwen, Droid) locally or on remote SSH nodes, or list across all harnesses. Do NOT use for Codex App Server threads (use the installed `codex-provider-*` skill) or peer mail/inbox messaging (use `agent-mailbox`).
 ---
 
-Invoke `hmux` from the wheel environment. For tool-sources, resolve skill links and run `python <skill_dir>/../../scripts/run.py`.
+Invoke `cantori` from the wheel environment. For tool-sources, resolve skill links and run `python <skill_dir>/../../scripts/run.py`.
 
 ## Guardrails
 
-- For `agy`, check `hmux agy-app doctor` and choose `--backend app` or `--backend cli` at creation (optionally `--app-project <NAME|UUID>` after `hmux agy-app attach --project <NAME> --apply`). Follow up by session ID. Use [App setup](../../docs/harnesses/gemini.md#5-native-antigravity-app-conversations) for multi-project sidecars, `agy-app notify`/`adopt`, model fallback, and uncertain delivery. Never switch backend on failure. Check `hmux recover --request-id <REQ>` on exit 7 or uncertain delivery before retrying. App background wakes can follow the foreground reply without a new hmux turn; check `appObservation` in status and `hmux agy-app read --conversation UUID` for the latest reply. Wait for a current Stop before sending.
+- For `agy`, check `cantori agy-app doctor` and choose `--backend app` or `--backend cli` at creation (optionally `--app-project <NAME|UUID>` after `cantori agy-app attach --project <NAME> --apply`). Follow up by session ID. Use [App setup](../../docs/harnesses/gemini.md#5-native-antigravity-app-conversations) for multi-project sidecars, `agy-app notify`/`adopt`, model fallback, and uncertain delivery. Never switch backend on failure. Check `cantori recover --request-id <REQ>` on exit 7 or uncertain delivery before retrying. App background wakes can follow the foreground reply without a new Cantori turn; check `appObservation` in status and `cantori agy-app read --conversation UUID` for the latest reply. Wait for a current Stop before sending.
 
 - For new sessions, prefer a 10–20 character `--title` and a [`--tag`](../../docs/session-organization.md). External messages have no prefix by default.
-- Pass `--harness <claude|pi|agy|dsh|acp>` on `create`; for `--harness acp`, also pass `--agent <profile>` unless `drivers.acp.defaultAgent` is configured.
-- Plain `hmux create --harness ...` works without attribution; if global `--external` is passed, writes require explicit `--as <NAME>` or `--sender` (reads require neither).
+- Pass `--harness <claude|pi|agy|dsh|opencode|gemini-cli|acp>` on `create`; for `--harness acp`, also pass `--agent <profile>` unless `drivers.acp.defaultAgent` is configured.
+- Plain `cantori create --harness ...` works without attribution; if global `--external` is passed, writes require explicit `--as <NAME>` or `--sender` (reads require neither).
 - Non-Codex drivers do **not** support Codex `--reply-to`; pass `--request-id` for idempotent retries and inspect `status`/`read` before re-sending.
-- `hmux watch` is strictly read-only (zero wait lease, never advances cursors, `Ctrl+C` never interrupts the turn); use `hmux wait` when waiting for completion.
+- `cantori watch` is strictly read-only (zero wait lease, never advances cursors, `Ctrl+C` never interrupts the turn); use `cantori wait` when waiting for completion.
 - Claude/Pi `fork` without a message requests a potentially billable first turn. Check ACP `completionWarning` for truncation even on exit 0.
 
 ## Commands
 
 ```bash
-hmux create --harness claude --ephemeral --wait --format quiet --message "Summarize risks"
-hmux create --harness acp --agent cursor --cwd /abs/repo --message "Audit diff" --wait
-git diff | hmux send --session last --message-file - --message "Check edge cases" --wait
-hmux list --harness all --limit 10 --format text
-hmux wait --session <ID> --turn <TURN> --timeout 1800   # exact turn wait (or --request-id <REQ> / --from-now)
-hmux read --request-id <REQ> --format quiet             # exact turn output without needing --session
-hmux recover --request-id <REQ> --format text           # read-only 4-state reconciliation (local or --node)
-hmux digest --consumer <NAME> --format text             # read-only delta progress & blockers (local or --node)
-hmux watch --session last --format text
-hmux --node mac-local create --harness pi --title "macOS tests" --tag mac --message "Run macOS tests" --wait
+cantori create --harness claude --ephemeral --wait --format quiet --message "Summarize risks"
+cantori create --harness acp --agent cursor --cwd /abs/repo --message "Audit diff" --wait
+git diff | cantori send --session last --message-file - --message "Check edge cases" --wait
+cantori list --harness all --limit 10 --format text
+cantori wait --session <ID> --turn <TURN> --timeout 1800   # exact turn wait (or --request-id <REQ> / --from-now)
+cantori read --request-id <REQ> --format quiet             # exact turn output without needing --session
+cantori recover --request-id <REQ> --format text           # read-only 4-state reconciliation (local or --node)
+cantori digest --consumer <NAME> --format text             # read-only delta progress & blockers (local or --node)
+cantori watch --session last --format text
+cantori --node mac-local create --harness pi --title "macOS tests" --tag mac --message "Run macOS tests" --wait
 ```
 
 ## References

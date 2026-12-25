@@ -1,5 +1,5 @@
 name: Feature Request
-description: Propose an improvement to Harness Mux
+description: Propose an improvement to Cantori
 labels: ["enhancement"]
 body:
   - type: textarea
@@ -24,4 +24,4 @@ body:
     id: proposal
     attributes:
       label: Proposed design
-      description: Name the hmux command or integration you would change, if known.
+      description: Name the cantori command or integration you would change, if known.

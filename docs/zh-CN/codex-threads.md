@@ -4,29 +4,29 @@
 
 本手册覆盖本地或远端 Codex App Server 线程的检查、创建、分叉、发送、回传与中断操作（跨官方与第三方 Provider）。
 
-全局选项须放在子命令之前（`hmux [--home PATH] [--state-dir PATH] [--node NAME] [--binary PATH] [--app-socket PATH] [--external] [--as NAME | --sender NAME] COMMAND`）。Provider ID 与认证凭据全部来自原生 Codex 配置/环境变量，切勿把密钥写入参数或消息正文。
+全局选项须放在子命令之前（`cantori [--home PATH] [--state-dir PATH] [--node NAME] [--binary PATH] [--app-socket PATH] [--external] [--as NAME | --sender NAME] COMMAND`）。Provider ID 与认证凭据全部来自原生 Codex 配置/环境变量，切勿把密钥写入参数或消息正文。
 
 ## 检查与连接
 
 ```bash
-hmux doctor --format text
-hmux server status --provider PROVIDER_ID
-hmux list --name "标题片段" --limit 10 --format text
-hmux find --name "精确或唯一标题" --provider PROVIDER_ID
-hmux list --archived
-hmux models --format text
-hmux --node B models --provider PROVIDER_ID --format text
-hmux status --thread THREAD_ID --format text
-hmux read --thread THREAD_ID --limit 3 --format text
-hmux read --thread THREAD_ID --last --format quiet
+cantori doctor --format text
+cantori server status --provider PROVIDER_ID
+cantori list --name "标题片段" --limit 10 --format text
+cantori find --name "精确或唯一标题" --provider PROVIDER_ID
+cantori list --archived
+cantori models --format text
+cantori --node B models --provider PROVIDER_ID --format text
+cantori status --thread THREAD_ID --format text
+cantori read --thread THREAD_ID --limit 3 --format text
+cantori read --thread THREAD_ID --last --format quiet
 ```
 
 - `list`、`find`、`read` 与 `wait` 均不触发推理。按标题查找时优先精确匹配，其次唯一不区分大小写子串；存在歧义时返回候选列表且不投递。写入操作优先传解析出的线程 ID（或 `--thread last` / 唯一短前缀）。
 - 已有线程始终按其元数据记录的 `modelProvider`（以及当前加载该线程的具体 App/托管实例）路由；传入冲突 `--provider` 会在投递前快速失败。
 - 每个第三方本地 Provider 最多维护一个托管服务：
   ```bash
-  hmux server ensure --provider PROVIDER_ID --request-id ENSURE_REQ
-  hmux server stop --provider PROVIDER_ID --request-id STOP_REQ
+  cantori server ensure --provider PROVIDER_ID --request-id ENSURE_REQ
+  cantori server stop --provider PROVIDER_ID --request-id STOP_REQ
   ```
 - `server stop` 严格校验 PID、创建时间、精确 `--listen` 参数及无活跃 `inProgress` 回合，**绝不会停止外部 Codex App**。
 
@@ -51,8 +51,8 @@ hmux read --thread THREAD_ID --last --format quiet
 - **`app-only`**：严格只连外部 App 控制 socket，不可达直接失败。
 
 ```bash
-hmux config set --default-provider-mode app-only
-hmux config unset --default-provider-mode
+cantori config set --default-provider-mode app-only
+cantori config unset --default-provider-mode
 ```
 
 Windows 字节代理、Win32 ACL 与 Desktop 共存详见 [windows.md](windows.md)。
@@ -60,11 +60,11 @@ Windows 字节代理、Win32 ACL 与 Desktop 共存详见 [windows.md](windows.m
 ## 创建、分叉与恢复
 
 ```bash
-hmux create --provider PROVIDER_ID --tag audit --title "Review" --cwd /abs/project \
+cantori create --provider PROVIDER_ID --tag audit --title "Review" --cwd /abs/project \
   --model gpt-6.2-sol --effort high --context-window 100000 --auto-compact-token-limit 80000 \
   --request-id CREATE_REQ
-hmux fork --thread SOURCE_THREAD --provider TARGET_PROVIDER_ID --title "Experiment" --request-id FORK_REQ
-hmux resume --session codex:THREAD_ID --service-tier fast --effort persistent --request-id RESUME_REQ
+cantori fork --thread SOURCE_THREAD --provider TARGET_PROVIDER_ID --title "Experiment" --request-id FORK_REQ
+cantori resume --session codex:THREAD_ID --service-tier fast --effort persistent --request-id RESUME_REQ
 ```
 
 - 不带 `--message` 的 `create`/`fork` 只建线程不启动回合；追加 `--message "..." --wait` 立即执行并等待结果。
@@ -79,10 +79,10 @@ hmux resume --session codex:THREAD_ID --service-tier fast --effort persistent --
 ## 发送、中断与单线程 `wait`
 
 ```bash
-hmux send --thread THREAD_ID --message "后续指令" --mode followup --request-id SEND_REQ
-git diff | hmux send --thread THREAD_ID --message-file - --message "检查边界条件" --mode start --wait --format quiet --request-id SEND_REQ_2
-hmux wait --thread THREAD_ID --turn TURN_ID --timeout 3600
-hmux interrupt --thread THREAD_ID --turn TURN_ID --request-id INT_REQ
+cantori send --thread THREAD_ID --message "后续指令" --mode followup --request-id SEND_REQ
+git diff | cantori send --thread THREAD_ID --message-file - --message "检查边界条件" --mode start --wait --format quiet --request-id SEND_REQ_2
+cantori wait --thread THREAD_ID --turn TURN_ID --timeout 3600
+cantori interrupt --thread THREAD_ID --turn TURN_ID --request-id INT_REQ
 ```
 
 `send` / `create` / `fork` / `resume` 支持 `--message`、`--message-file <path|->` 或两者拼接（空行分隔）。Codex 线程显式拒绝 `read --cursor` / `watch --cursor`。
@@ -100,10 +100,10 @@ hmux interrupt --thread THREAD_ID --turn TURN_ID --request-id INT_REQ
 ## 单线程归档、恢复与压缩
 
 ```bash
-hmux --external --sender alice --node B archive --thread THREAD_ID --request-id arch-001
-hmux --node B list --archived --provider P --format text
-hmux --external --sender alice --node B unarchive --session codex:THREAD_ID --request-id restore-001
-hmux --node B list --provider P --format text
+cantori --external --sender alice --node B archive --thread THREAD_ID --request-id arch-001
+cantori --node B list --archived --provider P --format text
+cantori --external --sender alice --node B unarchive --session codex:THREAD_ID --request-id restore-001
+cantori --node B list --provider P --format text
 ```
 
 - `archive` 和 `compact` 从普通目录定位线程，`unarchive` 仅查归档目录。推荐完整线程 ID。`--name` 只接受相应目录内唯一、区分大小写的精确匹配，重名时退出 `2`。目录信息不完整时须提供完整的 `--thread` ID，不能使用名称、唯一 ID 前缀或 `last`。指定 `--provider` 必须匹配。归档和压缩均拒绝活动中或出错的线程，不隐式启动服务或恢复会话。
@@ -112,10 +112,10 @@ hmux --node B list --provider P --format text
 **压缩可能调用模型并产生费用。** 只接受已加载且空闲的线程。冷线程需要自行确认设置并显式 `resume`。执行前记下已有的回合与压缩项 ID。
 
 ```bash
-hmux --node B status --thread THREAD_ID --format text
-hmux --node B read --thread THREAD_ID --last
-hmux --external --sender alice --node B compact --thread THREAD_ID --request-id compact-001
-hmux --node B read --thread THREAD_ID --limit 3
+cantori --node B status --thread THREAD_ID --format text
+cantori --node B read --thread THREAD_ID --last
+cantori --external --sender alice --node B compact --thread THREAD_ID --request-id compact-001
+cantori --node B read --thread THREAD_ID --limit 3
 ```
 
 退出 `0` 和 `accepted: true, completion: "unknown"` 仅确认受理。没有 `--wait` 或可用于跟踪的返回轮 ID。查找新增的 `contextCompaction` 项并核对所属回合终态，必要时扩大读取范围。旧项、恢复空闲或回执重放不能证明完成。若并发操作导致无法归因，保留“未核实”结论。
@@ -123,8 +123,8 @@ hmux --node B read --thread THREAD_ID --limit 3
 ## 回传投递（`--reply-to` 与 `reply`）
 
 ```bash
-hmux send --thread WORK_THREAD --message "任务说明" --reply-to DEST_THREAD --request-id WORK_REQ
-hmux reply --thread DEST_THREAD --source WORK_THREAD --turn SOURCE_TURN --wait --request-id REPLY_REQ
+cantori send --thread WORK_THREAD --message "任务说明" --reply-to DEST_THREAD --request-id WORK_REQ
+cantori reply --thread DEST_THREAD --source WORK_THREAD --turn SOURCE_TURN --wait --request-id REPLY_REQ
 ```
 
 - `--reply-to` 启动一次性守护进程，源回合结束后以 `followup` 将结果投递至目标线程并核验回读。
@@ -134,8 +134,8 @@ hmux reply --thread DEST_THREAD --source WORK_THREAD --turn SOURCE_TURN --wait -
 ## 外部 Agent 调用（`--external`）
 
 ```bash
-hmux --external find --name "任务标题"
-hmux --external --as Claude send --thread THREAD_ID --message-file /abs/brief.txt --wait --request-id EXT_REQ
+cantori --external find --name "任务标题"
+cantori --external --as Claude send --thread THREAD_ID --message-file /abs/brief.txt --wait --request-id EXT_REQ
 ```
 
 - 外部**只读**命令无需身份参数；外部**写入**命令必须显式提供全局 `--as <NAME>` 或 `--sender <NAME>`（仅设 `HMUX_AGENT` 不满足 `--external` 校验）。

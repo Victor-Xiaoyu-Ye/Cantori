@@ -1,4 +1,4 @@
-"""Tests for explicit `hmux upgrade` (SHA-256 verification, safe extraction, offline & remote push)."""
+"""Tests for explicit `cantori upgrade` (SHA-256 verification, safe extraction, offline & remote push)."""
 from __future__ import annotations
 
 import hashlib
@@ -21,20 +21,20 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from harness_mux import upgrade as upg
-from harness_mux.cli import main as cli_main
-from harness_mux.nodes import NodeSpec
+from cantori import upgrade as upg
+from cantori.cli import main as cli_main
+from cantori.nodes import NodeSpec
 
 
 def _make_fake_bundle_source(base_dir: Path, version: str = "9.9.9") -> Path:
-    """Create a minimal installable harness-mux source tree matching scripts/install.py FILES."""
+    """Create a minimal installable cantori source tree matching scripts/install.py FILES."""
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("hmux_inst_test", ROOT / "scripts/install.py")
     inst = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(inst)
 
-    src = base_dir / f"harness-mux-v{version}"
+    src = base_dir / f"cantori-v{version}"
     src.mkdir(parents=True, exist_ok=True)
     for rel in inst.FILES:
         dst = src / rel
@@ -44,12 +44,12 @@ def _make_fake_bundle_source(base_dir: Path, version: str = "9.9.9") -> Path:
         else:
             dst.write_text("fixture\n", encoding="utf-8")
     (src / "pyproject.toml").write_text(
-        f'[project]\nname = "harness-mux"\nversion = "{version}"\n'
+        f'[project]\nname = "cantori"\nversion = "{version}"\n'
         'dependencies = ["websockets>=14,<17", "wsproto>=1.2,<2", "psutil>=6,<8", "PyYAML>=6,<7"]\n',
         encoding="utf-8",
     )
-    shutil.copytree(ROOT / "src/harness_mux", src / "src/harness_mux")
-    (src / "src/harness_mux/__init__.py").write_text(f'__version__ = "{version}"\n', encoding="utf-8")
+    shutil.copytree(ROOT / "src/cantori", src / "src/cantori")
+    (src / "src/cantori/__init__.py").write_text(f'__version__ = "{version}"\n', encoding="utf-8")
     for skill in inst.ALL_SKILLS:
         sdir = src / "skills" / skill
         sdir.mkdir(parents=True, exist_ok=True)
@@ -71,13 +71,13 @@ def _pack_zip(src_dir: Path, out_path: Path) -> str:
     return upg.sha256_file(out_path)
 
 
-def _make_fake_wheel(out_path: Path, version: str = "9.9.9", name: str = "harness-mux") -> str:
+def _make_fake_wheel(out_path: Path, version: str = "9.9.9", name: str = "cantori") -> str:
     with zipfile.ZipFile(out_path, "w") as zf:
         zf.writestr(
-            f"harness_mux-{version}.dist-info/METADATA",
+            f"cantori-{version}.dist-info/METADATA",
             f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n\n",
         )
-        zf.writestr("harness_mux/__init__.py", f'__version__ = "{version}"\n')
+        zf.writestr("cantori/__init__.py", f'__version__ = "{version}"\n')
     return upg.sha256_file(out_path)
 
 
@@ -100,10 +100,10 @@ class TestVersionAndChecksums:
     def test_parse_sha256sums_strict(self):
         h1 = "a" * 64
         h2 = "b" * 64
-        parsed = upg.parse_sha256sums(f"{h1}  harness-mux-v0.8.1-bundle.tar.gz\n{h2} *harness_mux-0.8.1-py3-none-any.whl\n")
+        parsed = upg.parse_sha256sums(f"{h1}  cantori-v0.8.1-bundle.tar.gz\n{h2} *cantori-0.8.1-py3-none-any.whl\n")
         assert parsed == {
-            "harness-mux-v0.8.1-bundle.tar.gz": h1,
-            "harness_mux-0.8.1-py3-none-any.whl": h2,
+            "cantori-v0.8.1-bundle.tar.gz": h1,
+            "cantori-0.8.1-py3-none-any.whl": h2,
         }
         with pytest.raises(upg.UpgradeError, match="Malformed"):
             upg.parse_sha256sums("not-a-valid-line\n")
@@ -126,7 +126,7 @@ class TestSafeExtraction:
 
         bad_sym = tmp_path / "sym.tar.gz"
         with tarfile.open(bad_sym, "w:gz") as tf:
-            info = tarfile.TarInfo("harness-mux-v1.0.0/link")
+            info = tarfile.TarInfo("cantori-v1.0.0/link")
             info.type = tarfile.SYMTYPE
             info.linkname = "/etc/passwd"
             tf.addfile(info)
@@ -142,7 +142,7 @@ class TestSafeExtraction:
 
         sym_zip = tmp_path / "sym.zip"
         with zipfile.ZipFile(sym_zip, "w") as zf:
-            zi = zipfile.ZipInfo("harness-mux-v1.0.0/link")
+            zi = zipfile.ZipInfo("cantori-v1.0.0/link")
             zi.external_attr = (0o120777 << 16)
             zf.writestr(zi, "/etc/passwd")
         with pytest.raises(upg.UpgradeError, match="symlink"):
@@ -150,9 +150,69 @@ class TestSafeExtraction:
 
 
 class TestOfflineAndGitHubUpgrade:
+    @pytest.mark.parametrize("extension", ["tar.gz", "zip"])
+    def test_cantori_release_uses_canonical_repository_and_artifacts(self, monkeypatch, extension):
+        base = "https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/download/v1.5.0"
+        bundle = f"cantori-v1.5.0-bundle.{extension}"
+        wheel = "cantori-1.5.0-py3-none-any.whl"
+        names = [bundle, wheel, "SHA256SUMS.txt", "Desktop-SHA256SUMS.txt", "cantori-1.5.0.tar.gz"]
+        raw = {"tag_name": "v1.5.0", "assets": [
+            {"name": name, "browser_download_url": f"{base}/{name}"} for name in names
+        ]}
+
+        def get(request, *, timeout):
+            assert request.full_url == "https://api.github.com/repos/Victor-Xiaoyu-Ye/Cantori/releases/latest"
+            return io.BytesIO(json.dumps(raw).encode())
+
+        monkeypatch.setattr(upg, "_open_https", get)
+        metadata = upg.fetch_release_metadata()
+        selected = upg._select_release_assets(metadata, need_bundle=True, need_wheel=True)
+        assert selected["bundle"]["name"] == bundle
+        assert selected["wheel"]["name"] == wheel
+        assert selected["checksums"]["name"] == "SHA256SUMS.txt"
+        del metadata["assets"][wheel]
+        metadata["assets"]["cantori-0.9.2-py3-none-any.whl"] = {"name": "wrong-version"}
+        with pytest.raises(upg.UpgradeError, match="cantori-1.5.0"):
+            upg._select_release_assets(metadata, need_bundle=False, need_wheel=True)
+        del metadata["assets"]["SHA256SUMS.txt"]
+        with pytest.raises(upg.UpgradeError, match="SHA256SUMS.txt"):
+            upg._select_release_assets(metadata, need_bundle=True, need_wheel=False)
+
+    def test_previous_wheel_probe_and_new_distribution_precedence(self, tmp_path):
+        env = tmp_path / "venv"
+        venv.EnvBuilder(with_pip=False).create(env)
+        python = env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        site = Path(subprocess.check_output(
+            [python, "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"], text=True,
+        ).strip())
+        for name, version in (("harness-mux", "1.3.2"), ("cantori", "1.5.0")):
+            module = name.replace("-", "_")
+            dist = site / f"{module}-{version}.dist-info"
+            dist.mkdir()
+            (dist / "METADATA").write_text(f"Name: {name}\nVersion: {version}\n", encoding="utf-8")
+            if name == "harness-mux":
+                marker = dist / "direct_url.json"
+                marker.write_text('{"dir_info":{"editable":true}}', encoding="utf-8")
+                assert upg._probe_wheel_python(python) == (False, None)
+                marker.unlink()
+            (site / f"{module}.py").write_text("raise ImportError", encoding="utf-8")
+            assert upg._probe_wheel_python(python) == (True, version)
+
+    @pytest.mark.skipif(os.name == "nt", reason="POSIX launcher scripts")
+    def test_prefer_cantori_shim_unless_hmux_explicit(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        monkeypatch.setenv("PATH", str(tmp_path))
+        monkeypatch.setattr(upg, "_probe_wheel_python", lambda _: (True, "1.4.0"))
+        for name, module in (("hmux", "harness_mux"), ("cantori", "cantori")):
+            script = tmp_path / name
+            script.write_text(f"#!/opt/{name}/python\nfrom {module}.cli import main\n", encoding="utf-8")
+            script.chmod(0o755)
+            assert upg._detect_shim_wheel_python() == (str(script), f"/opt/{name}/python")
+        assert upg._detect_shim_wheel_python(["hmux"]) == (str(tmp_path / "hmux"), "/opt/hmux/python")
+
     def test_offline_bundle_check_dry_run_apply_and_backup(self, tmp_path, monkeypatch):
         src = _make_fake_bundle_source(tmp_path / "build", version="1.0.1")
-        bundle = tmp_path / "harness-mux-v1.0.1-bundle.tar.gz"
+        bundle = tmp_path / "cantori-v1.0.1-bundle.tar.gz"
         digest = _pack_tar_gz(src, bundle)
         (tmp_path / "SHA256SUMS.txt").write_text(f"{digest}  {bundle.name}\n", encoding="utf-8")
 
@@ -165,11 +225,12 @@ class TestOfflineAndGitHubUpgrade:
         }
         # Pre-seed codex & gemini tool-sources so auto-detection picks only those two!
         for k in ("codex", "gemini"):
-            existing = homes[k] / "tool-sources" / "harness-mux"
+            existing = homes[k] / "tool-sources" / "cantori"
             existing.mkdir(parents=True)
             (existing / "MARKER.txt").write_text("old-version\n", encoding="utf-8")
 
         monkeypatch.setattr(upg, "_detect_shim_wheel_python", lambda extra_shim_paths=None: (None, None))
+        monkeypatch.setattr(upg, "_probe_wheel_python", lambda py: (False, None))
 
         # 1. --check
         chk = upg.run_local_upgrade(check_only=True, from_file=bundle, home_overrides=homes)
@@ -183,7 +244,7 @@ class TestOfflineAndGitHubUpgrade:
         assert dry["status"] == "dry_run"
         assert dry["mode"] == "tool-sources"
         assert dry["targets"] == ["codex", "gemini"]
-        assert (homes["codex"] / "tool-sources" / "harness-mux" / "MARKER.txt").is_file()
+        assert (homes["codex"] / "tool-sources" / "cantori" / "MARKER.txt").is_file()
 
         # 3. Apply upgrade
         res = upg.run_local_upgrade(from_file=bundle, skip_deps=True, home_overrides=homes, accept_breaking=True)
@@ -198,12 +259,12 @@ class TestOfflineAndGitHubUpgrade:
             meta = json.loads((Path(item["path"]) / "BUILD_META.json").read_text(encoding="utf-8"))
             assert meta["version"] == "1.0.1"
         # Uninstalled homes were not created!
-        assert not (homes["claude"] / "tool-sources" / "harness-mux").exists()
-        assert not (homes["pi"] / "tool-sources" / "harness-mux").exists()
+        assert not (homes["claude"] / "tool-sources" / "cantori").exists()
+        assert not (homes["pi"] / "tool-sources" / "cantori").exists()
 
     def test_offline_zip_checksum_mismatch_aborts(self, tmp_path, monkeypatch):
         src = _make_fake_bundle_source(tmp_path / "build", version="9.9.9")
-        bundle = tmp_path / "harness-mux-v9.9.9-bundle.zip"
+        bundle = tmp_path / "cantori-v9.9.9-bundle.zip"
         _pack_zip(src, bundle)
         monkeypatch.setattr(upg, "_detect_shim_wheel_python", lambda extra_shim_paths=None: (None, None))
         with pytest.raises(upg.UpgradeError, match="SHA-256 verification failed"):
@@ -217,8 +278,9 @@ class TestOfflineAndGitHubUpgrade:
 
     def test_up_to_date_and_downgrade_guards(self, tmp_path, monkeypatch):
         monkeypatch.setattr(upg, "_detect_shim_wheel_python", lambda extra_shim_paths=None: (None, None))
+        monkeypatch.setattr(upg, "_probe_wheel_python", lambda py: (False, None))
         homes = {k: tmp_path / k for k in ("codex", "claude", "gemini", "pi", "dsh")}
-        ts = homes["codex"] / "tool-sources" / "harness-mux"
+        ts = homes["codex"] / "tool-sources" / "cantori"
         ts.mkdir(parents=True)
         (ts / "BUILD_META.json").write_text(json.dumps({"version": upg.__version__}), encoding="utf-8")
 
@@ -235,18 +297,18 @@ class TestOfflineAndGitHubUpgrade:
 
     def test_github_release_both_mode_verifies_sha256_and_upgrades_both(self, tmp_path, monkeypatch):
         src = _make_fake_bundle_source(tmp_path / "build", version="0.10.9")
-        bundle = tmp_path / "harness-mux-v0.10.9-bundle.tar.gz"
+        bundle = tmp_path / "cantori-v0.10.9-bundle.tar.gz"
         b_sha = _pack_tar_gz(src, bundle)
-        wheel = tmp_path / "harness_mux-0.10.9-py3-none-any.whl"
+        wheel = tmp_path / "cantori-0.10.9-py3-none-any.whl"
         w_sha = _make_fake_wheel(wheel, version="0.10.9")
         sums_bytes = f"{b_sha}  {bundle.name}\n{w_sha}  {wheel.name}\n".encode("utf-8")
 
         fake_release = {
-            "repo": "xukp20/harness-mux",
+            "repo": "Victor-Xiaoyu-Ye/Cantori",
             "tag": "v0.10.9",
             "version": "0.10.9",
             "name": "v0.10.9",
-            "url": "https://github.com/xukp20/harness-mux/releases/tag/v0.10.9",
+            "url": "https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/tag/v0.10.9",
             "publishedAt": "2026-12-09T00:00:00Z",
             "prerelease": False,
             "assets": {
@@ -272,8 +334,8 @@ class TestOfflineAndGitHubUpgrade:
                 return False
 
         homes = {k: tmp_path / k for k in ("codex", "claude", "gemini", "pi", "dsh")}
-        (homes["codex"] / "tool-sources" / "harness-mux").mkdir(parents=True)
-        (homes["claude"] / "tool-sources" / "harness-mux").mkdir(parents=True)
+        (homes["codex"] / "tool-sources" / "cantori").mkdir(parents=True)
+        (homes["claude"] / "tool-sources" / "cantori").mkdir(parents=True)
 
         monkeypatch.setattr(upg, "fetch_release_metadata", lambda **kw: fake_release)
         monkeypatch.setattr(upg, "_open_https", lambda req, timeout=60: _FakeResp(url_map[req.full_url]))
@@ -303,7 +365,7 @@ class TestOfflineAndGitHubUpgrade:
     def test_run_py_fast_path_skips_psutil_import(self, tmp_path):
         """Windows DLL-lock guard: `scripts/run.py upgrade` must not import psutil."""
         src = _make_fake_bundle_source(tmp_path / "build", version="9.9.9")
-        bundle = tmp_path / "harness-mux-v9.9.9-bundle.tar.gz"
+        bundle = tmp_path / "cantori-v9.9.9-bundle.tar.gz"
         _pack_tar_gz(src, bundle)
         code = (
             "import sys, runpy\n"
@@ -326,14 +388,14 @@ class TestRemotePushUpgrade:
         import asyncio
 
         src = _make_fake_bundle_source(tmp_path / "build", version="9.9.9")
-        bundle = tmp_path / "harness-mux-v9.9.9-bundle.tar.gz"
+        bundle = tmp_path / "cantori-v9.9.9-bundle.tar.gz"
         b_sha = _pack_tar_gz(src, bundle)
 
         spec = NodeSpec(name="mac-local", transport="ssh", target="mac-local", remote_os="posix")
         fake_ping = {"version": "0.8.0", "os": "darwin", "node": "KangpingdeMacBook-Neo"}
 
         async def _run():
-            with patch("harness_mux.rpc.SshTransport.call", new=AsyncMock(return_value=fake_ping)):
+            with patch("cantori.rpc.SshTransport.call", new=AsyncMock(return_value=fake_ping)):
                 chk = await upg.run_remote_push_upgrade(spec, check_only=True, from_file=bundle)
                 assert chk["status"] == "update_available"
                 assert chk["node"] == "mac-local"
@@ -359,6 +421,7 @@ class TestRemotePushUpgrade:
                 assert captured["wire"]["bundle"]["sha256"] == b_sha
                 assert captured["wire"]["skipDeps"] is True
                 assert captured["wire"]["acceptBreaking"] is True
+                assert captured["wire"]["extraShimPaths"] == ["hmux"]
 
         asyncio.run(_run())
 
@@ -375,7 +438,7 @@ class TestAuditRegressions:
 
         handler = upg._SafeHttpsRedirectHandler()
         orig = Request(
-            "https://api.github.com/repos/xukp20/harness-mux/releases/latest",
+            "https://api.github.com/repos/Victor-Xiaoyu-Ye/Cantori/releases/latest",
             headers={"Authorization": "Bearer secret-token", "Accept": "application/json"},
         )
         # Cross-origin HTTPS redirect strips Authorization
@@ -407,12 +470,12 @@ class TestAuditRegressions:
     def test_dual_install_target_version_skew_and_downgrade_guard(self, tmp_path, monkeypatch):
         monkeypatch.setattr(upg, "__version__", "1.0.0")
         src = _make_fake_bundle_source(tmp_path / "build", version=upg.__version__)
-        bundle = tmp_path / f"harness-mux-v{upg.__version__}-bundle.tar.gz"
+        bundle = tmp_path / f"cantori-v{upg.__version__}-bundle.tar.gz"
         digest = _pack_tar_gz(src, bundle)
         (tmp_path / "SHA256SUMS.txt").write_text(f"{digest}  {bundle.name}\n", encoding="utf-8")
 
         homes = {k: tmp_path / k for k in ("codex", "claude", "gemini", "pi", "dsh")}
-        ts = homes["codex"] / "tool-sources" / "harness-mux"
+        ts = homes["codex"] / "tool-sources" / "cantori"
         ts.mkdir(parents=True)
         # tool-sources is OLDER (0.8.0) even though launcher/wheel is already at current __version__!
         (ts / "BUILD_META.json").write_text(json.dumps({"version": "0.8.0"}), encoding="utf-8")
@@ -437,7 +500,7 @@ class TestAuditRegressions:
 
     def test_sibling_sums_missing_entry_errors_and_unverified_sibling_wheel_ignored(self, tmp_path, monkeypatch):
         src = _make_fake_bundle_source(tmp_path / "build", version="9.9.9")
-        bundle = tmp_path / "harness-mux-v9.9.9-bundle.tar.gz"
+        bundle = tmp_path / "cantori-v9.9.9-bundle.tar.gz"
         _pack_tar_gz(src, bundle)
         # Sibling SHA256SUMS.txt exists but lacks bundle.name -> must fail instead of falling back!
         (tmp_path / "SHA256SUMS.txt").write_text(f"{'a' * 64}  other-file.tar.gz\n", encoding="utf-8")
@@ -465,7 +528,7 @@ class TestAuditRegressions:
 
     def test_run_py_fast_path_handles_leading_global_flags(self, tmp_path):
         src = _make_fake_bundle_source(tmp_path / "build", version="9.9.9")
-        bundle = tmp_path / "harness-mux-v9.9.9-bundle.tar.gz"
+        bundle = tmp_path / "cantori-v9.9.9-bundle.tar.gz"
         _pack_tar_gz(src, bundle)
         code = (
             "import sys, runpy\n"
@@ -511,16 +574,16 @@ class TestAuditRegressions:
 
         # Bundle internally claims 0.1.0 while GitHub release tag says v9.9.9 -> must reject before SSH!
         bad_src = _make_fake_bundle_source(tmp_path / "bad", version="0.1.0")
-        bad_bundle = tmp_path / "harness-mux-v9.9.9-bundle.tar.gz"
+        bad_bundle = tmp_path / "cantori-v9.9.9-bundle.tar.gz"
         b_sha = _pack_tar_gz(bad_src, bad_bundle)
         sums_bytes = f"{b_sha}  {bad_bundle.name}\n".encode("utf-8")
 
         fake_release = {
-            "repo": "xukp20/harness-mux",
+            "repo": "Victor-Xiaoyu-Ye/Cantori",
             "tag": "v9.9.9",
             "version": "9.9.9",
             "name": "v9.9.9",
-            "url": "https://github.com/xukp20/harness-mux/releases/tag/v9.9.9",
+            "url": "https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/tag/v9.9.9",
             "publishedAt": "2026-12-09T00:00:00Z",
             "prerelease": False,
             "assets": {
@@ -550,7 +613,7 @@ class TestAuditRegressions:
         monkeypatch.setattr(upg, "_open_https", lambda req, timeout=60: _FakeResp(url_map[req.full_url]))
 
         async def _check_mismatch():
-            with patch("harness_mux.rpc.SshTransport.call", new=AsyncMock(return_value=fake_ping)):
+            with patch("cantori.rpc.SshTransport.call", new=AsyncMock(return_value=fake_ping)):
                 with pytest.raises(upg.UpgradeError, match="Bundle version mismatch"):
                     await upg.run_remote_push_upgrade(spec, accept_breaking=True)
 
@@ -558,7 +621,7 @@ class TestAuditRegressions:
 
         # TimeoutExpired on SSH push -> structured UpgradeError noting unknown remote state
         good_src = _make_fake_bundle_source(tmp_path / "good", version="9.9.9")
-        good_bundle = tmp_path / "harness-mux-v9.9.9-good.tar.gz"
+        good_bundle = tmp_path / "cantori-v9.9.9-good.tar.gz"
         _pack_tar_gz(good_src, good_bundle)
 
         def _timeout_run(*a, **kw):
@@ -567,22 +630,23 @@ class TestAuditRegressions:
         monkeypatch.setattr(upg.subprocess, "run", _timeout_run)
 
         async def _check_timeout():
-            with patch("harness_mux.rpc.SshTransport.call", new=AsyncMock(return_value=fake_ping)):
+            with patch("cantori.rpc.SshTransport.call", new=AsyncMock(return_value=fake_ping)):
                 with pytest.raises(upg.UpgradeError, match="outcome is unknown"):
                     await upg.run_remote_push_upgrade(spec, from_file=good_bundle, accept_breaking=True)
 
         asyncio.run(_check_timeout())
 
-    def test_windows_hmux_exe_lock_detects_pip_stripped_argv(self, tmp_path, monkeypatch):
+    @pytest.mark.parametrize("launcher", ["cantori", "hmux"])
+    def test_windows_exe_lock_detects_pip_stripped_argv(self, tmp_path, monkeypatch, launcher):
         fake_py = tmp_path / "python.exe"
         fake_py.write_text("", encoding="utf-8")
-        fake_exe = tmp_path / "hmux.exe"
+        fake_exe = tmp_path / (launcher + ".exe")
         fake_exe.write_text("", encoding="utf-8")
 
         monkeypatch.setattr(upg.sys, "platform", "win32")
         monkeypatch.setattr(upg.sys, "executable", str(fake_py))
         # Simulate pip console_script stripping `.exe` from sys.argv[0]
-        monkeypatch.setattr(upg.sys, "argv", [str(tmp_path / "hmux"), "upgrade"])
+        monkeypatch.setattr(upg.sys, "argv", [str(tmp_path / launcher), "upgrade"])
         monkeypatch.setattr(upg.sys, "orig_argv", [str(fake_exe), "upgrade"], raising=False)
         with pytest.raises(upg.UpgradeError, match="locks the executable"):
             upg._check_windows_wheel_exe_lock(str(fake_py))
@@ -606,7 +670,7 @@ class TestAuditRegressions:
                 "#!/bin/sh\n"
                 "'''exec' '/opt/my venv/bin/python3.12' \"$0\" \"$@\"\n"
                 "' '''\n"
-                "from harness_mux.cli import main\n",
+                "from cantori.cli import main\n",
                 encoding="utf-8",
             )
             monkeypatch.setattr(upg, "_probe_wheel_python", lambda p: (str(p) == "/opt/my venv/bin/python3.12", "0.8.0"))
@@ -621,14 +685,14 @@ class TestAuditRegressions:
         spec = NodeSpec(name="mac-local", transport="ssh", target="mac-local", remote_os="posix")
         fake_ping = {"version": "0.8.1", "os": "darwin", "node": "KangpingdeMacBook-Neo"}
 
-        # Pre-0.8.1 bundle without src/harness_mux/upgrade.py -> rejected cleanly before SSH
+        # Pre-0.8.1 bundle without src/cantori/upgrade.py -> rejected cleanly before SSH
         old_src = _make_fake_bundle_source(tmp_path / "old080", version="0.8.0")
-        (old_src / "src/harness_mux/upgrade.py").unlink()
-        old_bundle = tmp_path / "harness-mux-v0.8.0-bundle.tar.gz"
+        (old_src / "src/cantori/upgrade.py").unlink()
+        old_bundle = tmp_path / "cantori-v0.8.0-bundle.tar.gz"
         _pack_tar_gz(old_src, old_bundle)
 
         async def _check_pre081():
-            with patch("harness_mux.rpc.SshTransport.call", new=AsyncMock(return_value=fake_ping)):
+            with patch("cantori.rpc.SshTransport.call", new=AsyncMock(return_value=fake_ping)):
                 with pytest.raises(upg.UpgradeError, match=">= 0.8.1"):
                     await upg.run_remote_push_upgrade(spec, from_file=old_bundle, force=True)
 
@@ -636,7 +700,7 @@ class TestAuditRegressions:
 
         # Unverified local bundle push preserves checksum.verified == False + note
         new_src = _make_fake_bundle_source(tmp_path / "new999", version="9.9.9")
-        new_bundle = tmp_path / "harness-mux-v9.9.9-bundle.tar.gz"
+        new_bundle = tmp_path / "cantori-v9.9.9-bundle.tar.gz"
         _pack_tar_gz(new_src, new_bundle)
         fake_proc = MagicMock(
             returncode=0,
@@ -646,7 +710,7 @@ class TestAuditRegressions:
         monkeypatch.setattr(upg.subprocess, "run", lambda *a, **kw: fake_proc)
 
         async def _check_unverified():
-            with patch("harness_mux.rpc.SshTransport.call", new=AsyncMock(return_value=fake_ping)):
+            with patch("cantori.rpc.SshTransport.call", new=AsyncMock(return_value=fake_ping)):
                 res = await upg.run_remote_push_upgrade(spec, from_file=new_bundle, skip_deps=True, accept_breaking=True)
                 assert res["checksum"]["verified"] is False
                 assert res["transferSha256"]["bundle"] == res["bundleSha256"]
@@ -656,7 +720,7 @@ class TestAuditRegressions:
 
     def test_v082_three_skill_to_v100_four_skill_upgrade_links_hmux_sessions(self, tmp_path, monkeypatch):
         """Regression: upgrading a v0.8.2 host (3 skills, no hmux-sessions) to v1.0.0 adds hmux-sessions cleanly."""
-        from harness_mux.harnesses.base import create_skill_link
+        from cantori.harnesses.base import create_skill_link
 
         codex_home = tmp_path / "codex"
         claude_home = tmp_path / "claude"
@@ -681,7 +745,7 @@ class TestAuditRegressions:
 
         # Pack a v1.0.0 bundle containing the new 4-skill layout
         new_src = _make_fake_bundle_source(tmp_path / "src100", version="1.0.0")
-        bundle = tmp_path / "harness-mux-v1.0.0-bundle.tar.gz"
+        bundle = tmp_path / "cantori-v1.0.0-bundle.tar.gz"
         _pack_tar_gz(new_src, bundle)
 
         homes = {
@@ -701,6 +765,10 @@ class TestAuditRegressions:
         assert res["status"] == "upgraded"
         assert (codex_home / "skills" / "hmux-sessions" / "SKILL.md").is_file()
         assert (claude_home / "skills" / "hmux-sessions" / "SKILL.md").is_file()
+        for old in (old_dest_codex, old_dest_claude):
+            assert (old / "src/cantori/__init__.py").is_file()
+            assert not (old.parent / "cantori").exists()
+            assert (old.parents[1] / "skills/agent-mailbox").resolve() == old / "skills/agent-mailbox"
         assert not (codex_home / "skills" / "codex-provider-external").exists()
         assert not (claude_home / "skills" / "codex-provider-tasks").exists()
 
@@ -715,7 +783,7 @@ def upgrade_env(tmp_path, monkeypatch):
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
     monkeypatch.setattr(upg, "_detect_shim_wheel_python", lambda extra_shim_paths=None: (None, None))
     monkeypatch.setattr(upg, "_probe_wheel_python", lambda py: (False, None))
-    dest = tmp_path / "codex/tool-sources/harness-mux"
+    dest = tmp_path / "codex/tool-sources/cantori"
     dest.mkdir(parents=True)
     (dest / "BUILD_META.json").write_text('{"version":"0.10.2"}', encoding="utf-8")
     return dest
@@ -725,7 +793,7 @@ def _source(tmp_path, version="1.0.0"):
     src = tmp_path / "offline source"
     (src / "scripts").mkdir(parents=True)
     (src / "scripts/install.py").touch()
-    (src / "pyproject.toml").write_text(f'[project]\nname="harness-mux"\nversion="{version}"\n', encoding="utf-8")
+    (src / "pyproject.toml").write_text(f'[project]\nname="cantori"\nversion="{version}"\n', encoding="utf-8")
     return src
 
 
@@ -743,7 +811,7 @@ class TestBreakingUpgrade:
         flags = ["--config-file", str(config), "--state-dir", str(state), "--node", node]
         with patch.object(upg, "fetch_release_metadata", return_value={
             "version": "1.0.0", "repo": upg.DEFAULT_REPO, "assets": {},
-        }), patch("harness_mux.rpc.SshTransport.call", return_value={"version": "0.10.3"}) as ping:
+        }), patch("cantori.rpc.SshTransport.call", return_value={"version": "0.10.3"}) as ping:
             assert cli_main([*flags, "upgrade", "--check"]) == 0
             report = json.loads(capsys.readouterr().out)["breaking"]
             if node == "local":
@@ -754,7 +822,7 @@ class TestBreakingUpgrade:
                 ping.assert_awaited_once()
             assert cli_main([*flags, "upgrade"]) == 2
             error = json.loads(capsys.readouterr().err)["error"]
-            retry = ["hmux", *flags, "upgrade", "--version", "1.0.0", "--accept-breaking"]
+            retry = ["cantori", *flags, "upgrade", "--version", "1.0.0", "--accept-breaking"]
             assert error.endswith(subprocess.list2cmdline(retry) if os.name == "nt" else shlex.join(retry))
 
     @pytest.mark.parametrize("force", [False, True])
@@ -813,7 +881,7 @@ class TestBreakingUpgrade:
             }
             with pytest.raises(upg.UpgradeUsageError) as error:
                 upg.run_local_upgrade(**kwargs)
-            assert ("hmux upgrade --version 1.0.0 --repo example/hmux --mode both --target codex "
+            assert ("cantori upgrade --version 1.0.0 --repo example/hmux --mode both --target codex "
                     "--skip-deps --force --accept-breaking") in str(error.value)
             for mock in (sums, download, install, pip):
                 mock.assert_not_called()
@@ -864,7 +932,7 @@ class TestBreakingUpgrade:
     @pytest.mark.parametrize("ext", [".tar.gz", ".zip", ".whl"])
     def test_offline_version_comes_from_metadata_before_staging(self, upgrade_env, tmp_path, monkeypatch, ext):
         monkeypatch.setattr(upg, "__version__", "0.10.3")
-        artifact = tmp_path / ("harness_mux-0.10.3" + ext)
+        artifact = tmp_path / ("cantori-0.10.3" + ext)
         if ext == ".whl":
             _make_fake_wheel(artifact, version="1.0.0rc1")
         else:
@@ -878,7 +946,7 @@ class TestBreakingUpgrade:
 
     def test_mismatched_sibling_metadata(self, upgrade_env, tmp_path):
         bundle = tmp_path / "bundle.zip"
-        wheel = tmp_path / "harness_mux-0.10.3-py3-none-any.whl"
+        wheel = tmp_path / "cantori-0.10.3-py3-none-any.whl"
         b_sha = _pack_zip(_source(tmp_path, "0.10.3"), bundle)
         w_sha = _make_fake_wheel(wheel, "1.0.0")
         (tmp_path / "SHA256SUMS.txt").write_text(f"{b_sha}  {bundle.name}\n{w_sha}  {wheel.name}\n", encoding="utf-8")
@@ -887,7 +955,7 @@ class TestBreakingUpgrade:
 
     def test_wheel_without_path_shim_and_pip_flags(self, upgrade_env, tmp_path, monkeypatch):
         monkeypatch.setattr(upg, "__version__", "1.0.0")
-        wheel = tmp_path / "harness_mux-1.0.0-py3-none-any.whl"
+        wheel = tmp_path / "cantori-1.0.0-py3-none-any.whl"
         _make_fake_wheel(wheel, "1.0.0")
         with patch.object(upg, "_probe_wheel_python", return_value=(True, "0.10.2")), \
                 patch.object(upg, "_run_wheel_upgrade") as pip:
@@ -925,7 +993,7 @@ class TestRemoteBreakingUpgrade:
             monkeypatch.setenv(name, str(tmp_path))
         home = tmp_path / "codex"
         if mode == "tool-sources":
-            dest = home / "tool-sources/harness-mux"
+            dest = home / "tool-sources/cantori"
             dest.mkdir(parents=True)
             marker = dest / "BUILD_META.json"
             marker.write_text('{"version":"0.9.1"}', encoding="utf-8")
@@ -937,18 +1005,18 @@ class TestRemoteBreakingUpgrade:
             site = Path(subprocess.check_output(
                 [python, "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"], text=True,
             ).strip())
-            marker = site / "harness_mux-0.9.1.dist-info/METADATA"
+            marker = site / "cantori-0.9.1.dist-info/METADATA"
             marker.parent.mkdir()
-            marker.write_text("Metadata-Version: 2.1\nName: harness-mux\nVersion: 0.9.1\n", encoding="utf-8")
+            marker.write_text("Metadata-Version: 2.1\nName: cantori\nVersion: 0.9.1\n", encoding="utf-8")
             # Importing the package itself cannot be relied on during a repair upgrade.
-            (site / "harness_mux.py").write_text("raise ImportError", encoding="utf-8")
+            (site / "cantori.py").write_text("raise ImportError", encoding="utf-8")
             assert upg._probe_wheel_python(Path(python)) == (True, "0.9.1")
         original = marker.read_bytes()
         src = _make_fake_bundle_source(tmp_path, version="1.0.1")
         bundle = tmp_path / "bundle.zip"
         _pack_zip(src, bundle)
         spec = NodeSpec(name="peer", target="host", codex_home=str(home), ssh_multiplex=False,
-                        remote_command=[python, "-m", "harness_mux.cli"])
+                        remote_command=[python, "-m", "cantori.cli"])
         run = subprocess.run
 
         def bootstrap(argv, **kwargs):
@@ -956,16 +1024,16 @@ class TestRemoteBreakingUpgrade:
             assert proc.returncode == 2, (proc.stdout, proc.stderr)
             return proc
 
-        with patch("harness_mux.rpc.SshTransport.call", return_value={"version": "1.0.0"}), \
+        with patch("cantori.rpc.SshTransport.call", return_value={"version": "1.0.0"}), \
                 patch.object(upg.subprocess, "run", side_effect=bootstrap):
             with pytest.raises(upg.UpgradeUsageError, match=r"0.9.1.*--node peer.*--accept-breaking") as error:
                 await upg.run_remote_push_upgrade(spec, from_file=bundle, mode=mode, target="codex", skip_deps=True)
-        assert "hmux-remote-upgrade-" not in str(error.value)
+        assert "cantori-remote-upgrade-" not in str(error.value)
         assert marker.read_bytes() == original
 
     async def test_explicit_remote_python_beats_path_wheel(self, tmp_path):
         src = _make_fake_bundle_source(tmp_path, version="1.0.0")
-        package = src / "src/harness_mux"
+        package = src / "src/cantori"
         with (package / "upgrade.py").open("a") as module:
             module.write("""
 _detect_shim_wheel_python = lambda **kw: ("/B/bin/hmux", "/B/bin/python")
@@ -975,14 +1043,14 @@ _run_wheel_upgrade = lambda path, **kw: {"python": kw["wheel_python"]}
         bundle = tmp_path / "bundle.zip"
         _pack_zip(src, bundle)
         spec = NodeSpec(name="mac", target="mac", ssh_multiplex=False,
-                        remote_command=["/A/bin/python", "-m", "harness_mux.cli"])
+                        remote_command=["/A/bin/python", "-m", "cantori.cli"])
         run = subprocess.run
 
         def bootstrap(argv, **kwargs):
             assert argv[-1].startswith("/A/bin/python -I -B -c ")
             return run([sys.executable, "-I", "-B", "-c", upg._REMOTE_BOOTSTRAP_PY], **kwargs)
 
-        with patch("harness_mux.rpc.SshTransport.call", return_value={"version": "0.10.2"}), \
+        with patch("cantori.rpc.SshTransport.call", return_value={"version": "0.10.2"}), \
                 patch.object(upg.subprocess, "run", side_effect=bootstrap):
             result = await upg.run_remote_push_upgrade(spec, from_file=bundle, mode="wheel", accept_breaking=True)
         assert result["remote"]["wheel"]["python"] == sys.executable
@@ -991,7 +1059,7 @@ _run_wheel_upgrade = lambda path, **kw: {"python": kw["wheel_python"]}
     async def test_ping_only_before_confirmation(self, remote_version):
         spec = NodeSpec(name="mac", target="mac")
         release = {"version": "1.0.0rc1"}
-        with patch("harness_mux.rpc.SshTransport.call", return_value={"version": remote_version}) as ping, \
+        with patch("cantori.rpc.SshTransport.call", return_value={"version": remote_version}) as ping, \
                 patch.object(upg, "fetch_release_metadata", return_value=release), \
                 patch.object(upg, "download_bytes") as sums, patch.object(upg, "download_and_verify") as download, \
                 patch.object(upg.subprocess, "run") as ssh, patch.object(upg, "_local_findings") as scan:
@@ -1000,7 +1068,7 @@ _run_wheel_upgrade = lambda path, **kw: {"python": kw["wheel_python"]}
                 assert plan["breaking"]["required"]
                 assert plan["breaking"]["inFlightExternalReceipts"] is None
                 assert "Check configuration" in str(plan["notes"])
-            with pytest.raises(upg.UpgradeUsageError, match="hmux --node mac upgrade --version 1.0.0rc1 --force --accept-breaking"):
+            with pytest.raises(upg.UpgradeUsageError, match="cantori --node mac upgrade --version 1.0.0rc1 --force --accept-breaking"):
                 await upg.run_remote_push_upgrade(spec, force=True)
             assert ping.await_count == 3
             assert all(call.args == ("ping", {}) for call in ping.await_args_list)
@@ -1009,7 +1077,7 @@ _run_wheel_upgrade = lambda path, **kw: {"python": kw["wheel_python"]}
 
     @pytest.mark.parametrize("command", ["cpr", ["/old/bin/cpr"], r"C:\old\cpr.exe", None])
     async def test_legacy_launcher_cannot_push_even_with_confirmation(self, command):
-        from harness_mux.rpc import RemoteRpcError
+        from cantori.rpc import RemoteRpcError
 
         spec = NodeSpec(name="legacy", target="legacy", remote_command=command,
                         remote_os="windows" if command == r"C:\old\cpr.exe" else "posix")
@@ -1021,7 +1089,7 @@ _run_wheel_upgrade = lambda path, **kw: {"python": kw["wheel_python"]}
                 raise RemoteRpcError("hmux: command not found")
             return {"version": "0.10.3"}
 
-        with patch("harness_mux.rpc.SshTransport.call", ping), \
+        with patch("cantori.rpc.SshTransport.call", ping), \
                 patch.object(upg, "fetch_release_metadata", return_value={"version": "1.0.0"}), \
                 patch.object(upg, "download_and_verify") as download, patch.object(upg.subprocess, "run") as ssh:
             with pytest.raises(upg.UpgradeUsageError, match="upgrade locally"):
@@ -1032,7 +1100,7 @@ _run_wheel_upgrade = lambda path, **kw: {"python": kw["wheel_python"]}
     @pytest.mark.parametrize("version", ["0.10.9", "1.0.0"])
     def test_cli_to_bundle_bootstrap(self, tmp_path, version, capsys):
         src = _source(tmp_path, version)
-        package = src / "src/harness_mux"
+        package = src / "src/cantori"
         package.mkdir(parents=True)
         (package / "__init__.py").touch()
         (package / "upgrade.py").write_text(
@@ -1048,8 +1116,8 @@ _run_wheel_upgrade = lambda path, **kw: {"python": kw["wheel_python"]}
         def local_bootstrap(argv, **kwargs):
             return run([sys.executable, "-I", "-B", "-c", upg._REMOTE_BOOTSTRAP_PY], **kwargs)
 
-        with patch("harness_mux.cli.NodeRegistry.load") as load, \
-                patch("harness_mux.rpc.SshTransport.call", return_value={"version": "0.10.2"}), \
+        with patch("cantori.cli.NodeRegistry.load") as load, \
+                patch("cantori.rpc.SshTransport.call", return_value={"version": "0.10.2"}), \
                 patch.object(upg.subprocess, "run", side_effect=local_bootstrap) as ssh:
             load.return_value.resolve_layer1.return_value = spec
             args = ["--node", "mac", "upgrade", "--from-file", str(bundle)]

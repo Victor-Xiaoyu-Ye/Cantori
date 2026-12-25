@@ -263,7 +263,7 @@ def format_node_list_text(data: dict[str, Any]) -> str:
 
 def format_inventory_text(data: dict[str, Any]) -> str:
     nodes = data.get("nodes") or []
-    lines = [f"Harness Mux Inventory ({len(nodes)} node(s))"]
+    lines = [f"Cantori Inventory ({len(nodes)} node(s))"]
     for item in nodes:
         node_name = item.get("node", "?")
         if not item.get("ok", True):

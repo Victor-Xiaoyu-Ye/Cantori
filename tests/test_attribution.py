@@ -7,13 +7,13 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from harness_mux import attribution, cli, delivery, rpc
-from harness_mux.config import ConfigUsageError
-from harness_mux.drivers import detached
-from harness_mux.nodes import NodeSpec
-from harness_mux.runtime import RuntimeFailure
-from harness_mux.state import atomic_json, key, read_json
-from harness_mux.tasks import Tasks
+from cantori import attribution, cli, delivery, rpc
+from cantori.config import ConfigUsageError
+from cantori.drivers import detached
+from cantori.nodes import NodeSpec
+from cantori.runtime import RuntimeFailure
+from cantori.state import atomic_json, key, read_json
+from cantori.tasks import Tasks
 
 
 @pytest.mark.parametrize("value", [

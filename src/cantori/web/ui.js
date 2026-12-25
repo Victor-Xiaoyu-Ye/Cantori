@@ -13,6 +13,7 @@ export const shortPath = path => path.split(/[\\/]/).filter(Boolean).pop() || pa
 export const clock = ms => new Date(ms).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})
 
 const paths = {
+  tools:'M4 12h.5m7.25 0h.5m7.25 0h.5',
   arrow:'M4 12h16m-6-6 6 6-6 6', back:'M20 12H4m6-6-6 6 6 6',
   link:'M10 7l3-3a5 5 0 0 1 7 7l-3 3M7 10l-3 3a5 5 0 0 0 7 7l3-3m-6 0 9-9',
   import:'M12 3v12m-5-5 5 5 5-5M3 14v5q0 2 2 2h14q2 0 2-2v-5',

@@ -16,37 +16,37 @@ Codex is the only harness that uses both **Layer 2** (`agent-mailbox` for peer m
 ## 2. Install & Verify
 
 ```bash
-# Install harness-mux into Codex (never edits ~/.codex/config.toml)
+# Install Cantori into Codex (never edits ~/.codex/config.toml)
 python scripts/install.py --target codex --python /path/to/python3
 
 # Verify Layer 1 + Layer 2 health and Codex skill links
-hmux doctor
-hmux harness doctor codex --format text
+cantori doctor
+cantori harness doctor codex --format text
 
 # Optional: preview/repair Codex skill symlinks via setup helper
-hmux harness setup codex --format text
-hmux harness setup codex --apply
+cantori harness setup codex --format text
+cantori harness setup codex --apply
 ```
 
 ## 3. Codex-Specific Notes
 
-- **Default provider routing mode**: `defaultProviderMode` supports two modes — `managed` *(default)* (connects to `app-server-control.sock` whenever reachable, otherwise automatically hosts an isolated managed default server, unblocking Windows Desktop `stdio://` and headless hosts) and `app-only` (strictly requires an external control socket; legacy `auto` normalizes to `managed`). External Codex App processes are never stopped by `hmux server stop`. See [Windows Platform Guide](../windows.md) for Windows-specific usage and Desktop coexistence.
+- **Default provider routing mode**: `defaultProviderMode` supports two modes — `managed` *(default)* (connects to `app-server-control.sock` whenever reachable, otherwise automatically hosts an isolated managed default server, unblocking Windows Desktop `stdio://` and headless hosts) and `app-only` (strictly requires an external control socket; legacy `auto` normalizes to `managed`). External Codex App processes are never stopped by `cantori server stop`. See [Windows Platform Guide](../windows.md) for Windows-specific usage and Desktop coexistence.
 - **Strict provider routing**: existing threads are always routed to the provider recorded in thread metadata; passing a conflicting `--provider` fails fast before delivery.
 - **Standalone `codex-delegation`**: if you also use Codex's native subagent division templates (`$CODEX_HOME/codex-delegation/division.md`), install the standalone skill separately:
   ```bash
   git clone https://github.com/xukp20/codex-delegation.git
   python codex-delegation/scripts/install.py --replace-legacy-link
   ```
-- **Existing `v0.4.x` users**: if `~/.codex/provider-runtime` already contains data, `hmux` automatically reuses it in place with zero migration needed.
+- **Existing `v0.4.x` users**: Cantori reuses `~/.codex/provider-runtime` when it is the only populated [default state directory](../ops-and-config.md).
 
 ## 4. 30-Second Smoke Test
 
 ```bash
 # Check bus reachability & mail scope
-hmux mail check --as codex-smoke --scope smoke --format text
+cantori mail check --as codex-smoke --scope smoke --format text
 
 # Inspect running Codex providers (official + any isolated third-party servers)
-hmux server status
+cantori server status
 ```
 
 Next steps: see [../usage.md](../usage.md) for `--provider`, `--reply-to`, `fork`, and multi-target `wait`.

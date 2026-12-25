@@ -101,7 +101,7 @@ def handle_rpc(op: str, args: dict, *, harness: str, trusted_defaults: dict | No
 
 def initialize_params() -> dict:
     return {"protocolVersion": 1, "clientCapabilities": {"session": {"configOptions": {"boolean": {}}}},
-            "clientInfo": {"name": "harness-mux", "version": __version__}}
+            "clientInfo": {"name": "Cantori", "version": __version__}}
 
 
 def _strings(data: dict, *keys: str, redact: Callable[[str], str] = str) -> dict:

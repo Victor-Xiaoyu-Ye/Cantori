@@ -10,13 +10,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from harness_mux import observe, runtime, snapshot, socket_acl, state, ui
-from harness_mux.config import ConfigUsageError
-from harness_mux.drivers import runner
-from harness_mux.drivers.store import SessionOverlayStore
-from harness_mux.inbox import CursorStore
-from harness_mux.mail import MailStore
-from harness_mux.presence import PresenceStore
+from cantori import observe, runtime, snapshot, socket_acl, state, ui
+from cantori.config import ConfigUsageError
+from cantori.drivers import runner
+from cantori.drivers.store import SessionOverlayStore
+from cantori.inbox import CursorStore
+from cantori.mail import MailStore
+from cantori.presence import PresenceStore
 
 
 @pytest.fixture
@@ -240,7 +240,7 @@ def native_endpoints(monkeypatch, *clients):
 @pytest.mark.parametrize("terminal", ["completed", "failed", None])
 @pytest.mark.parametrize("still_loaded", [True, False])
 async def test_native_turn_transition(monkeypatch, args, terminal, still_loaded):
-    from harness_mux.snapshot_events import diff
+    from cantori.snapshot_events import diff
 
     client = NativeThread()
     native_endpoints(monkeypatch, client)
@@ -345,7 +345,7 @@ async def test_live_event_tracks_active_to_unloaded_idle(monkeypatch, args):
 
 @pytest.mark.parametrize("cause", ["budget", "read_failure"])
 async def test_terminal_baseline_survives_missing_turns(monkeypatch, args, cause):
-    from harness_mux.snapshot_events import EventStream
+    from cantori.snapshot_events import EventStream
 
     idle = [f"idle-{i}" for i in range(16 if cause == "budget" else 1)]
     busy = [f"busy-{i}" for i in range(16)] if cause == "budget" else []
@@ -439,8 +439,8 @@ def test_discover_missing_managed_runtime_dir_has_no_spurious_unsafe_warning(tmp
 def test_discover_managed_provider_symlink_socket_is_trusted(tmp_path, monkeypatch):
     import socket as sockmod
     import tempfile
-    from harness_mux import runtime
-    from harness_mux.state import HOME_STATE_NAME, RUNTIME_PREFIX, key
+    from cantori import runtime
+    from cantori.state import HOME_STATE_NAME, RUNTIME_PREFIX, key
 
     with tempfile.TemporaryDirectory(prefix="hmux-mgd-") as short_tmp:
         base = Path(short_tmp)
@@ -589,7 +589,7 @@ async def test_input_wakeup_and_fallback(monkeypatch):
 
 @pytest.mark.parametrize("filters", [dict(tags=["A"]), dict(origin="unknown")])
 async def test_org_reads_never_initialize_state_or_lock(args, tmp_path, monkeypatch, filters):
-    from harness_mux import history_search, organization
+    from cantori import history_search, organization
 
     def forbidden(*a, **kw):
         pytest.fail("organization index write")

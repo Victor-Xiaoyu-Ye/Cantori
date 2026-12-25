@@ -4,11 +4,11 @@ import json
 
 import pytest
 
-from harness_mux.config import ConfigUsageError
-from harness_mux.drivers.acp_options import OptionFailure, OptionState, parse_config_options
-from harness_mux.drivers.acp_v1 import AcpTurn, add_parser, fingerprint_fields, handle_rpc, required_features, run
-from harness_mux.drivers.detached import validate_detached_effort
-from harness_mux.runtime import RuntimeFailure
+from cantori.config import ConfigUsageError
+from cantori.drivers.acp_options import OptionFailure, OptionState, parse_config_options
+from cantori.drivers.acp_v1 import AcpTurn, add_parser, fingerprint_fields, handle_rpc, required_features, run
+from cantori.drivers.detached import validate_detached_effort
+from cantori.runtime import RuntimeFailure
 
 
 def select(category, current, *values, ident=None):

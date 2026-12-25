@@ -9,8 +9,8 @@ import time
 
 import pytest
 
-from harness_mux import cli, config, inbox, nodes, rpc, tasks
-from harness_mux.drivers import (
+from cantori import cli, config, inbox, nodes, rpc, tasks
+from cantori.drivers import (
     DriverRegistry,
     SessionOverlayStore,
     session_cursor_key,
@@ -144,7 +144,7 @@ def test_multiplexed_wait_shares_single_lease_between_inbox_and_driver_session(t
         {"kind": "turn_completed", "severity": "info", "turnId": "t1", "status": "completed", "summary": "done"},
     )
 
-    from harness_mux.runtime import Runtime
+    from cantori.runtime import Runtime
     rt = Runtime(state_dir=str(state_dir), bus_dir=str(bus_dir), config_path=str(cfg_path), require_binary=False, bus_only=False)
     t = tasks.Tasks(rt)
 
@@ -262,18 +262,18 @@ def test_packaging_manifests_and_skill_footer_links():
 
     repo = Path(__file__).resolve().parents[1]
     pyproject = tomllib.loads((repo / "pyproject.toml").read_text(encoding="utf-8"))
-    from harness_mux import __version__
-    from harness_mux.harnesses.base import ALL_SKILLS
+    from cantori import __version__
+    from cantori.harnesses.base import ALL_SKILLS
 
     assert pyproject["project"]["version"] == __version__
     assert re.match(r"^\d+\.\d+\.\d+", __version__)
 
     data_files = pyproject["tool"]["setuptools"]["data-files"]
     wheel_docs = (
-        set(data_files["share/harness-mux/docs"])
-        | set(data_files["share/harness-mux/docs/harnesses"])
-        | set(data_files["share/harness-mux/docs/zh-CN"])
-        | set(data_files["share/harness-mux/docs/zh-CN/harnesses"])
+        set(data_files["share/cantori/docs"])
+        | set(data_files["share/cantori/docs/harnesses"])
+        | set(data_files["share/cantori/docs/zh-CN"])
+        | set(data_files["share/cantori/docs/zh-CN/harnesses"])
     )
     # Extract installer FILES tuple cleanly by importing scripts/install.py
     import importlib.util
@@ -293,12 +293,13 @@ def test_packaging_manifests_and_skill_footer_links():
     repo_skills = {p.parent.name for p in (repo / "skills").glob("*/SKILL.md")}
     assert set(ALL_SKILLS) == repo_skills
     for skill_name in ALL_SKILLS:
-        key_name = f"share/harness-mux/skills/{skill_name}"
+        key_name = f"share/cantori/skills/{skill_name}"
         assert data_files.get(key_name) == [f"skills/{skill_name}/SKILL.md"], f"Missing wheel skill entry: {key_name}"
 
     def _github_heading_slugs(md_path: Path) -> set[str]:
         slugs: set[str] = set()
         for line in md_path.read_text(encoding="utf-8").splitlines():
+            slugs.update(re.findall(r'<a (?:id|name)="([^"]+)">', line))
             m = re.match(r"^#{1,6}\s+(.+?)\s*$", line)
             if not m:
                 continue
@@ -388,7 +389,7 @@ def test_format_inventory_text_handles_dict_harnesses_and_rpc_global_flags(tmp_p
     env = {k: v for k, v in os.environ.items() if not k.startswith(("HMUX_", "CPR_"))}
     proc = subprocess.run(
         [
-            sys.executable, "-m", "harness_mux.cli",
+            sys.executable, "-m", "cantori.cli",
             "--config-file", str(cfg_path),
             "--state-dir", str(state_dir),
             "--bus-dir", str(bus_dir),

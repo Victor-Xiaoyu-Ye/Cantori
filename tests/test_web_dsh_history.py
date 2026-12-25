@@ -4,10 +4,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from harness_mux import cli
-from harness_mux.drivers.dsh import DshDriver
-from harness_mux.drivers.store import SessionOverlayStore
-from harness_mux.web import dsh_history as dsh, history
+from cantori import cli
+from cantori.drivers.dsh import DshDriver
+from cantori.drivers.store import SessionOverlayStore
+from cantori.web import dsh_history as dsh, history
 
 
 SID = "session-a1eb1b39-9d6e-4212-a32e-f04ff4d80452"

@@ -1,8 +1,8 @@
-"""Explicit, user-triggered upgrade command (`hmux upgrade`) with mandatory SHA-256 verification.
+"""Explicit, user-triggered upgrade command (`cantori upgrade`) with mandatory SHA-256 verification.
 
 Strictly opt-in (never runs in the background or auto-updates silently). Uses only the
 Python standard library at import time so Windows self-upgrades never map `.pyd` DLLs
-from `tool-sources/harness-mux/runtime-deps` before replacing the directory.
+from `tool-sources/cantori/runtime-deps` before replacing the directory.
 """
 from __future__ import annotations
 
@@ -29,14 +29,15 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 import zipfile
 
 from . import __version__
+from .harnesses.base import install_root, is_link
 from .harnesses.registry import ADAPTERS
 from .state import HOME_STATE_NAME
 
 
-DEFAULT_REPO = "xukp20/harness-mux"
+DEFAULT_REPO = "Victor-Xiaoyu-Ye/Cantori"
 DEFAULT_TIMEOUT = 60.0
-INSTALL_NAME = "harness-mux"
-PACKAGE_NAME = "harness-mux"
+PACKAGE_NAME = "cantori"
+LAUNCHERS = ("cantori", "hmux")
 VALID_MODES = ("auto", "tool-sources", "wheel", "both")
 VALID_TARGETS = ("auto", "codex", "claude", "gemini", "pi", "dsh", "both", "all")
 
@@ -142,7 +143,7 @@ def sha256_file(path: Path) -> str:
 
 def _github_headers(accept: str = "application/vnd.github+json") -> dict[str, str]:
     headers = {
-        "User-Agent": f"harness-mux-upgrader/{__version__}",
+        "User-Agent": f"cantori-upgrader/{__version__}",
         "Accept": accept,
     }
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
@@ -325,7 +326,7 @@ def _find_extracted_source_root(dest_dir: Path) -> Path:
     if len(candidates) == 1:
         return candidates[0]
     raise UpgradeError(
-        "Extracted bundle does not contain a valid harness-mux source tree (missing pyproject.toml or scripts/install.py)"
+        "Extracted bundle does not contain a valid cantori source tree (missing pyproject.toml or scripts/install.py)"
     )
 
 
@@ -488,7 +489,7 @@ def _bundle_version(path: Path) -> str:
 
 
 def _sibling_wheel(bundle: Path, version: str) -> tuple[Path | None, str | None]:
-    wheel = bundle.parent / f"harness_mux-{version}-py3-none-any.whl"
+    wheel = bundle.parent / f"cantori-{version}-py3-none-any.whl"
     if wheel.is_file() and (bundle.parent / "SHA256SUMS.txt").is_file():
         checksum = _verify_local_file_checksum(wheel, None, require_verified=True)
         _check_wheel_version(wheel, version)
@@ -549,14 +550,25 @@ def _probe_wheel_python(python_exe: Path) -> tuple[bool, str | None]:
 import importlib.metadata as metadata
 import importlib.util
 import json
-spec = importlib.util.find_spec("harness_mux")
-info = {"path": spec.origin if spec else None}
-try:
-    dist = metadata.distribution("harness-mux")
-    info["path"] = info["path"] or str(dist.locate_file(""))
-    info["version"] = dist.version
-except metadata.PackageNotFoundError:
-    pass
+from pathlib import Path
+info = {}
+for module, package in (("cantori", "cantori"), ("harness_mux", "harness-mux")):
+    spec = importlib.util.find_spec(module)
+    origin = spec.origin if spec else None
+    version = None
+    try:
+        dist = metadata.distribution(package)
+        # A source rename can leave editable metadata pointing at a missing
+        # checkout. Do not silently turn that interpreter into a wheel install.
+        if not origin and json.loads(dist.read_text("direct_url.json") or "{}").get("dir_info", {}).get("editable"):
+            continue
+        origin = origin or str(dist.locate_file(""))
+        version = dist.version
+    except metadata.PackageNotFoundError:
+        pass
+    if origin and {"site-packages", "dist-packages"}.intersection(part.lower() for part in Path(origin).parts):
+        info = {"version": version, "path": origin}
+        break
 print(json.dumps(info))
 """
     try:
@@ -584,7 +596,7 @@ print(json.dumps(info))
 
 
 def _inspect_shim_file(shim_path: Path) -> tuple[str | None, str | None, str | None]:
-    """Inspect a candidate hmux launcher script/exe; return (shim, wheel_python, wheel_version)."""
+    """Inspect a Cantori or hmux launcher. Return (shim, wheel_python, wheel_version)."""
     if not shim_path.is_file():
         return None, None, None
     try:
@@ -604,9 +616,12 @@ def _inspect_shim_file(shim_path: Path) -> tuple[str | None, str | None, str | N
     if not lines or not lines[0].startswith("#!"):
         return str(shim_path), None, None
     shebang = lines[0][2:].strip()
-    if not shebang or "harness_mux.cli" not in head:
+    if not shebang or not any(module in head for module in ("cantori.cli", "harness_mux.cli")):
         return str(shim_path), None, None
-    tokens = shlex.split(shebang)
+    try:
+        tokens = shlex.split(shebang)
+    except ValueError:
+        return str(shim_path), None, None
     if not tokens:
         return str(shim_path), None, None
     py: Path | None = None
@@ -637,17 +652,20 @@ def _inspect_shim_file(shim_path: Path) -> tuple[str | None, str | None, str | N
 
 
 def _detect_shim_wheel_python(extra_shim_paths: list[str] | None = None) -> tuple[str | None, str | None]:
-    """Inspect explicit shims, `hmux` on PATH, or `~/.local/bin/hmux` to detect a venv wheel install."""
+    """Prefer explicit launchers, then Cantori, then an existing hmux installation."""
     candidates: list[Path] = []
     for raw in extra_shim_paths or []:
-        if raw:
+        if raw in LAUNCHERS:
+            if found := shutil.which(raw):
+                candidates.append(Path(found))
+        elif raw:
             candidates.append(Path(raw).expanduser())
-    which_hmux = shutil.which("hmux")
-    if which_hmux:
-        candidates.append(Path(which_hmux))
     local_bin = Path.home() / ".local" / "bin"
-    for name in (("hmux.exe", "hmux.cmd", "hmux") if os.name == "nt" else ("hmux",)):
-        candidates.append(local_bin / name)
+    for name in LAUNCHERS:
+        if found := shutil.which(name):
+            candidates.append(Path(found))
+        for suffix in ((".exe", ".cmd", "") if os.name == "nt" else ("",)):
+            candidates.append(local_bin / (name + suffix))
 
     seen: set[str] = set()
     first_shim: str | None = None
@@ -670,7 +688,7 @@ def detect_local_installation(
     extra_shim_paths: list[str] | None = None,
     prefer_launcher_python: bool = False,
 ) -> dict[str, Any]:
-    """Detect how harness-mux is currently installed on this machine."""
+    """Detect how cantori is currently installed on this machine."""
     overrides = home_overrides or {}
     tool_sources_targets: list[str] = []
     tool_sources_paths: dict[str, str] = {}
@@ -679,8 +697,8 @@ def detect_local_installation(
     for kind in ("codex", "claude", "gemini", "pi", "dsh"):
         home = Path(overrides[kind]).expanduser().resolve() if overrides.get(kind) else ADAPTERS[kind].home().resolve()
         tool_sources_homes[kind] = str(home)
-        dest = home / "tool-sources" / INSTALL_NAME
-        if dest.is_dir() and not dest.is_symlink():
+        dest = install_root(home)
+        if not is_link(dest.parent) and not is_link(dest) and dest.is_dir():
             tool_sources_targets.append(kind)
             tool_sources_paths[kind] = str(dest)
             tool_sources_versions[kind] = _read_tool_sources_version(dest)
@@ -695,7 +713,7 @@ def detect_local_installation(
     elif (module_path.parents[2] / ".git").exists():
         running_kind = "editable"
 
-    # A configured launcher takes precedence over a different hmux on PATH.
+    # A configured launcher takes precedence over a different installation on PATH.
     shim_path = shim_wheel_py = None
     if not prefer_launcher_python:
         shim_path, shim_wheel_py = _detect_shim_wheel_python(extra_shim_paths=extra_shim_paths)
@@ -719,7 +737,8 @@ def detect_local_installation(
         "runningFrom": running_kind,
         "modulePath": str(module_path),
         "python": sys.executable,
-        "hmuxShim": shim_path,
+        "cantoriShim": shim_path,
+        "hmuxShim": shim_path,  # Compatibility with existing JSON consumers.
         "toolSourcesTargets": tool_sources_targets,
         "toolSourcesPaths": tool_sources_paths,
         "toolSourcesHomes": tool_sources_homes,
@@ -742,8 +761,8 @@ def _select_release_assets(release: dict[str, Any], *, need_bundle: bool, need_w
     ver = release["version"]
 
     if need_bundle:
-        tar_name = f"harness-mux-{tag}-bundle.tar.gz"
-        zip_name = f"harness-mux-{tag}-bundle.zip"
+        tar_name = f"cantori-{tag}-bundle.tar.gz"
+        zip_name = f"cantori-{tag}-bundle.zip"
         bundle = assets.get(tar_name) or assets.get(zip_name)
         if bundle is None:
             raise UpgradeError(
@@ -752,16 +771,10 @@ def _select_release_assets(release: dict[str, Any], *, need_bundle: bool, need_w
         selected["bundle"] = bundle
 
     if need_wheel:
-        wheel_name = f"harness_mux-{ver}-py3-none-any.whl"
+        wheel_name = f"cantori-{ver}-py3-none-any.whl"
         wheel = assets.get(wheel_name)
         if wheel is None:
-            # Fallback to any matching harness_mux wheel asset
-            for name, info in assets.items():
-                if name.startswith("harness_mux-") and name.endswith(".whl"):
-                    wheel = info
-                    break
-        if wheel is None:
-            raise UpgradeError(f"Release {tag} does not publish a Python wheel (.whl)")
+            raise UpgradeError(f"Release {tag} does not publish '{wheel_name}'")
         selected["wheel"] = wheel
 
     return selected
@@ -987,7 +1000,7 @@ def _run_tool_sources_install(
 
 
 def _check_windows_wheel_exe_lock(wheel_python: str) -> None:
-    """Fail fast on Windows before mutating anything if invoked directly via the venv's hmux.exe."""
+    """Fail fast if a running Windows launcher would lock a file being replaced."""
     if sys.platform != "win32":
         return
     try:
@@ -1006,12 +1019,12 @@ def _check_windows_wheel_exe_lock(wheel_python: str) -> None:
     for raw in candidates:
         p = Path(raw)
         stem = p.stem.lower()
-        if stem == "hmux" and (
+        if stem in LAUNCHERS and (
             p.suffix.lower() == ".exe" or (p.suffix == "" and p.with_suffix(".exe").is_file())
         ):
             raise UpgradeError(
-                "On Windows, upgrading a wheel from the running hmux.exe locks the executable; "
-                f"re-run via `\"{wheel_python}\" -m harness_mux.upgrade ...`"
+                f"On Windows, upgrading a wheel from the running {stem}.exe locks the executable; "
+                f"re-run via `\"{wheel_python}\" -m cantori.upgrade ...`"
             )
 
 
@@ -1046,13 +1059,13 @@ def _run_wheel_upgrade(
         tail = (proc.stderr or proc.stdout or "").strip().splitlines()[-8:]
         hint = ""
         if sys.platform == "win32":
-            hint = f" (on Windows, if hmux.exe is in use, re-run via `\"{wheel_python}\" -m harness_mux.upgrade`)"
+            hint = f" (if cantori.exe or hmux.exe is in use, re-run via `\"{wheel_python}\" -m cantori.upgrade`)"
         raise UpgradeError(f"pip wheel upgrade failed (exit {proc.returncode}){hint}: {' | '.join(tail)}")
 
     verify_code = (
-        "import json, harness_mux; "
+        "import json, cantori; "
         "import websockets, wsproto, psutil, yaml; "
-        "print(json.dumps({'version': harness_mux.__version__, 'websockets': getattr(websockets, '__version__', None)}))"
+        "print(json.dumps({'version': cantori.__version__, 'websockets': getattr(websockets, '__version__', None)}))"
     )
     verify = subprocess.run([wheel_python, "-I", "-B", "-c", verify_code], capture_output=True, text=True)
     if verify.returncode != 0:
@@ -1173,7 +1186,7 @@ def _breaking_report(
             notes.append(f"Local findings: {', '.join(findings) or 'none'}. "
                          f"In-flight --external receipts: {count}. Drain in-flight tasks before upgrading.")
         if not accepted:
-            argv = ["hmux"]
+            argv = ["cantori"]
             if config_file is not None:
                 argv.extend(["--config-file", str(config_file)])
             if state_dir is not None:
@@ -1314,7 +1327,7 @@ def run_local_upgrade(
     if not writes:
         return {
             "status": "up_to_date", **plan,
-            "message": f"Selected targets are already at harness-mux {target_ver}; pass --force to reinstall",
+            "message": f"Selected targets are already at cantori {target_ver}; pass --force to reinstall",
         }
 
     if dry_run:
@@ -1328,7 +1341,7 @@ def run_local_upgrade(
         return {"status": "dry_run", **plan}
 
     if from_file is not None:
-        with tempfile.TemporaryDirectory(prefix="hmux-upgrade-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="cantori-upgrade-") as tmp:
             tmp_dir = Path(tmp)
             extracted_root = local_path
             if artifact_kind == "bundle":
@@ -1392,7 +1405,7 @@ def run_local_upgrade(
     sums = parse_sha256sums(sums_text)
 
     verified_digests: dict[str, str] = {}
-    with tempfile.TemporaryDirectory(prefix="hmux-upgrade-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="cantori-upgrade-") as tmp:
         tmp_dir = Path(tmp)
         extracted_root = None
         wheel_path = None
@@ -1473,14 +1486,14 @@ def run_local_upgrade(
 
 
 # ---------------------------------------------------------------------------
-# Remote Push Upgrade over SSH (`hmux --node <name> upgrade ...`)
+# Remote Push Upgrade over SSH (`cantori --node <name> upgrade ...`)
 # ---------------------------------------------------------------------------
 
 _REMOTE_BOOTSTRAP_PY = r"""
 import base64, hashlib, hmac, json, os, pathlib, sys, tempfile
 
 payload = json.loads(sys.stdin.read())
-with tempfile.TemporaryDirectory(prefix="hmux-remote-upgrade-") as tmp:
+with tempfile.TemporaryDirectory(prefix="cantori-remote-upgrade-") as tmp:
     tmp_dir = pathlib.Path(tmp)
     bundle_info = payload["bundle"]
     bundle_path = tmp_dir / bundle_info["name"]
@@ -1549,7 +1562,7 @@ with tempfile.TemporaryDirectory(prefix="hmux-remote-upgrade-") as tmp:
         raise SystemExit(json.dumps({"ok": False, "error": "Invalid extracted bundle on remote node"}))
     src_root = roots[0]
     sys.path.insert(0, str(src_root / "src"))
-    from harness_mux import upgrade as mod
+    from cantori import upgrade as mod
     try:
         raw_overrides = payload.get("homeOverrides") or {}
         overrides = {k: pathlib.Path(v) for k, v in raw_overrides.items() if v}
@@ -1561,15 +1574,17 @@ with tempfile.TemporaryDirectory(prefix="hmux-remote-upgrade-") as tmp:
             else:
                 # Older bundles only accept shim hints. Verify the sibling shim before trusting it,
                 # while still allowing pure tool-sources nodes in auto mode.
-                shim = pathlib.Path(sys.executable).with_name("hmux.exe" if os.name == "nt" else "hmux")
-                if shim.is_file() and mod._inspect_shim_file(shim)[1] == sys.executable:
-                    payload["extraShimPaths"] = [str(shim)]
-                elif payload.get("mode", "auto") == "auto" and not shim.is_file():
+                suffix = ".exe" if os.name == "nt" else ""
+                shims = [pathlib.Path(sys.executable).with_name(name + suffix) for name in ("cantori", "hmux")]
+                matching = [p for p in shims if p.is_file() and mod._inspect_shim_file(p)[1] == sys.executable]
+                if matching:
+                    payload["extraShimPaths"] = [str(matching[0])]
+                elif payload.get("mode", "auto") == "auto" and not any(p.is_file() for p in shims):
                     detected_old = mod.detect_local_installation(home_overrides=overrides or None)
-                    if detected_old.get("mode") != "tool-sources":
-                        raise ValueError("Cannot verify the configured Python's hmux launcher. Upgrade locally on the target node.")
+                    if detected_old.get("recommendedMode", detected_old.get("mode")) != "tool-sources":
+                        raise ValueError("Cannot verify the configured Python's launcher. Upgrade locally on the target node.")
                 else:
-                    raise ValueError("Cannot verify the configured Python's hmux launcher. Upgrade locally on the target node.")
+                    raise ValueError("Cannot verify the configured Python's launcher. Upgrade locally on the target node.")
         res = mod.run_local_upgrade(
             from_file=bundle_path,
             wheel_file=wheel_path,
@@ -1642,13 +1657,13 @@ def _infer_remote_python_command(spec: Any, remote_os: str) -> tuple[str, list[s
     if explicit_py:
         return f"{shlex.quote(explicit_py)} -I -B -c {shlex.quote(one_liner)}", extra_shims
 
-    # On POSIX, inspect configured remote_command launcher first, then `command -v hmux`,
+    # Use the same launcher as the RPC ping, including pre-Cantori nodes,
     # handling `#!/abs/python`, `#!/usr/bin/env python3`, pip's `#!/bin/sh` + `'''exec'`, and `exec <python>`.
-    launcher_hint = shlex.quote(launcher_path) if launcher_path else '""'
+    launcher_hint = shlex.quote(launcher_path or "hmux")
     probe = (
         'PY=""; '
         f'HM={launcher_hint}; '
-        'if [ -z "$HM" ] || [ ! -r "$HM" ]; then HM=$(command -v hmux 2>/dev/null || true); fi; '
+        'case "$HM" in */*) ;; *) HM=$(command -v "$HM" 2>/dev/null || true) ;; esac; '
         'if [ -n "$HM" ] && [ -r "$HM" ]; then '
         '  FIRST=$(head -n 1 "$HM" 2>/dev/null || true); '
         '  case "$FIRST" in '
@@ -1741,7 +1756,7 @@ async def run_remote_push_upgrade(
     )
     tokens = _parse_remote_command_tokens(spec, spec.remote_os)
     if tokens and PureWindowsPath(tokens[0]).stem.lower() == "cpr":
-        raise UpgradeUsageError(f"Change nodes.{spec.name}.remoteCommand to hmux or upgrade locally.")
+        raise UpgradeUsageError(f"Change nodes.{spec.name}.remoteCommand to cantori or hmux, or upgrade locally.")
     try:
         ping_res = await transport.call("ping", {}, timeout=min(timeout, 30.0))
     except RemoteRpcError as error:
@@ -1775,7 +1790,7 @@ async def run_remote_push_upgrade(
     if cmp == 0 and not force:
         return {
             "status": "up_to_date", **plan,
-            "message": f"Remote node '{spec.name}' is already running harness-mux {remote_ver}; pass --force to reinstall",
+            "message": f"Remote node '{spec.name}' is already running cantori {remote_ver}; pass --force to reinstall",
         }
     if cmp > 0 and not force:
         raise UpgradeUsageError(
@@ -1784,7 +1799,7 @@ async def run_remote_push_upgrade(
     if dry_run:
         return {"status": "dry_run", **plan, "mode": mode, "target": target, "skipDeps": bool(skip_deps)}
 
-    with tempfile.TemporaryDirectory(prefix="hmux-push-upgrade-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="cantori-push-upgrade-") as tmp:
         tmp_dir = Path(tmp)
         if from_file is not None:
             bundle_sha = local_checksum["sha256"]
@@ -1792,9 +1807,9 @@ async def run_remote_push_upgrade(
             extracted = safe_extract_archive(bundle_path, tmp_dir / "inspect")
             if compare_versions(_read_pyproject_identity(extracted)[1], target_ver) != 0:
                 raise UpgradeError("Bundle version mismatch after extraction")
-            if not (extracted / "src" / "harness_mux" / "upgrade.py").is_file():
+            if not (extracted / "src" / "cantori" / "upgrade.py").is_file():
                 raise UpgradeError(
-                    f"Remote push upgrade requires a harness-mux >= 0.8.1 bundle (got {target_ver}); "
+                    f"Remote push upgrade requires a cantori >= 0.8.1 bundle (got {target_ver}); "
                     "to install an older bundle on a remote node, run scripts/install.py on that node."
                 )
             if wheel_path is not None:
@@ -1824,9 +1839,9 @@ async def run_remote_push_upgrade(
                 raise UpgradeError(
                     f"Bundle version mismatch: release tag is {target_ver}, bundle pyproject.toml has {pkg_ver}"
                 )
-            if not (extracted / "src" / "harness_mux" / "upgrade.py").is_file():
+            if not (extracted / "src" / "cantori" / "upgrade.py").is_file():
                 raise UpgradeError(
-                    f"Remote push upgrade requires a harness-mux >= 0.8.1 bundle (got {pkg_ver}); "
+                    f"Remote push upgrade requires a cantori >= 0.8.1 bundle (got {pkg_ver}); "
                     "to install an older bundle on a remote node, run scripts/install.py on that node."
                 )
 
@@ -1844,7 +1859,7 @@ async def run_remote_push_upgrade(
                     )
 
         assert bundle_path is not None and bundle_sha is not None
-        remote_cmd, extra_shims = _infer_remote_python_command(spec, remote_os)
+        remote_cmd, extra_shims = _infer_remote_python_command(transport.spec, remote_os)
         home_overrides: dict[str, str] = {}
         if getattr(spec, "codex_home", None):
             home_overrides["codex"] = str(spec.codex_home)
@@ -1889,7 +1904,7 @@ async def run_remote_push_upgrade(
         except subprocess.TimeoutExpired as error:
             raise UpgradeError(
                 f"Remote push upgrade timed out on node '{spec.name}'; remote installation outcome is unknown — "
-                f"run `hmux --node {spec.name} doctor` to inspect remote version"
+                f"run `cantori --node {spec.name} doctor` to inspect remote version"
             ) from error
         stdout_text = proc.stdout.decode("utf-8", errors="replace").strip()
         stderr_text = proc.stderr.decode("utf-8", errors="replace").strip()
@@ -1954,7 +1969,7 @@ def format_upgrade_text(data: dict[str, Any]) -> str:
         if data.get("releaseUrl"):
             lines.append(f"Release: {data['releaseUrl']}")
     elif status == "up_to_date":
-        lines.append(f"{prefix}Up to date: harness-mux {data.get('currentVersion')}")
+        lines.append(f"{prefix}Up to date: cantori {data.get('currentVersion')}")
     elif status == "dry_run":
         lines.append(
             f"{prefix}Dry run: {data.get('currentVersion')} -> {data.get('targetVersion')} "
@@ -1966,7 +1981,7 @@ def format_upgrade_text(data: dict[str, Any]) -> str:
             lines.append(f"  wheel python: {data['wheelPython']}")
     elif status == "upgraded":
         lines.append(
-            f"{prefix}Upgraded harness-mux: {data.get('previousVersion')} -> {data.get('newVersion')} ({data.get('tag')})"
+            f"{prefix}Upgraded cantori: {data.get('previousVersion')} -> {data.get('newVersion')} ({data.get('tag')})"
         )
         ts = data.get("toolSources") or (data.get("remote") or {}).get("toolSources")
         if isinstance(ts, dict) and ts.get("installed"):
@@ -2019,8 +2034,8 @@ def add_upgrade_arguments(subparser: argparse.ArgumentParser) -> None:
 
 def build_standalone_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        prog="hmux upgrade",
-        description="Explicitly check or upgrade harness-mux with mandatory SHA-256 verification",
+        prog="cantori upgrade",
+        description="Explicitly check or upgrade cantori with mandatory SHA-256 verification",
     )
     add_upgrade_arguments(p)
     return p

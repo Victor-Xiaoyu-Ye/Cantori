@@ -8,17 +8,17 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from harness_mux import cli, organization, rpc, runtime as runtime_mod
-from harness_mux.config import ConfigUsageError
-from harness_mux.drivers import UnsupportedCapabilityError
-from harness_mux.drivers.codex import CodexDriver
-from harness_mux.nodes import NodeRegistry, NodeSpec
+from cantori import cli, organization, rpc, runtime as runtime_mod
+from cantori.config import ConfigUsageError
+from cantori.drivers import UnsupportedCapabilityError
+from cantori.drivers.codex import CodexDriver
+from cantori.nodes import NodeRegistry, NodeSpec
 
-from harness_mux.cli import parser, run, status_code
-from harness_mux.runtime import RuntimeFailure, Runtime
-from harness_mux.state import FileLock, atomic_json, key, read_json
-from harness_mux.tasks import Tasks, select_name
-from harness_mux.transport import RpcError, TransportError
+from cantori.cli import parser, run, status_code
+from cantori.runtime import RuntimeFailure, Runtime
+from cantori.state import FileLock, atomic_json, key, read_json
+from cantori.tasks import Tasks, select_name
+from cantori.transport import RpcError, TransportError
 
 
 def test_exact_name_and_ambiguity():
@@ -252,7 +252,7 @@ def test_json_error_roundtrips_unicode_in_gbk_console(tmp_path):
     import subprocess
     import sys
     missing = tmp_path/"不存在\u00a0\U0001f9ea.txt"
-    result = subprocess.run([sys.executable, "-m", "harness_mux.cli", "send", "--thread", "unused",
+    result = subprocess.run([sys.executable, "-m", "cantori.cli", "send", "--thread", "unused",
         "--message-file", str(missing)], capture_output=True,
         env={**os.environ, "PYTHONIOENCODING": "gbk"})
     assert result.returncode == 1

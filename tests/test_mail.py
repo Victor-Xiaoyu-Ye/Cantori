@@ -9,12 +9,12 @@ import time
 
 import pytest
 
-from harness_mux import cli, gc as gc_mod
-from harness_mux.config import ConfigUsageError
-from harness_mux.gc import run_gc
-from harness_mux.inbox import CursorStore, InboxStore, MAX_INBOX_EVENT_BYTES
-from harness_mux.mail import MAX_MAIL_BODY_BYTES, MailStore, MailUsageError
-from harness_mux.state import FileLock
+from cantori import cli, gc as gc_mod
+from cantori.config import ConfigUsageError
+from cantori.gc import run_gc
+from cantori.inbox import CursorStore, InboxStore, MAX_INBOX_EVENT_BYTES
+from cantori.mail import MAX_MAIL_BODY_BYTES, MailStore, MailUsageError
+from cantori.state import FileLock
 
 
 async def test_mail_single_table_concurrent_send_and_per_reader_ack(tmp_path):
@@ -497,7 +497,7 @@ async def test_hydrogen_review_regressions(tmp_path):
     # --limit 0 text check distinguishes omitted previews from empty mailbox
     chk0 = await mail.check(scope="edge", reader="worker", limit=0)
     assert chk0["unreadCount"] >= 1
-    from harness_mux.mail import format_mail_check_text
+    from cantori.mail import format_mail_check_text
     assert "omitted by --limit 0" in format_mail_check_text(chk0)
 
     # 2. GC: 0-byte lock not mutated on dry-run; pending watcher without pid skipped; corrupt JSON skipped; full inbox trim preserves lastSeq

@@ -3,7 +3,7 @@ changelog:
     labels:
       - ignore-for-release
   categories:
-    - title: Harness Mux Features
+    - title: Cantori Features
       labels:
         - enhancement
         - feature

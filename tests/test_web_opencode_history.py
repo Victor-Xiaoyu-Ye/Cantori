@@ -7,8 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from harness_mux.drivers.store import SessionOverlayStore
-from harness_mux.web import opencode_history as oc
+from cantori.drivers.store import SessionOverlayStore
+from cantori.web import opencode_history as oc
 
 
 SID = "ses_4f2a1cb1B1JIQTHtH8Q6fsBGva"

@@ -252,11 +252,11 @@ export function guide() {
     el('p',t('从「接入历史」选择 Codex、Claude Code、Antigravity、DSH、Pi、OpenCode 或 Gemini CLI，勾选 2–8 条对话后选择「导入并编排」。选择项目后，点「项目内各选最新」即可为每款可续聊的原生工具选中最近一条记录。要分享原文，请打开节选并检查草稿。Antigravity App 原会话需要项目服务，离线时可带节选新开会话。',
       'Use Import history for Codex, Claude Code, Antigravity, DSH, Pi, OpenCode or Gemini CLI. Pick 2–8 threads and choose Import as team. Latest per agent selects each available native tool’s most recent chat in the project. Review an excerpt before sharing it. Antigravity App needs the original project sidecar to resume. Offline, open a new chat with an excerpt.')),
     el('h3',t('1　选择参会成员','1　Build a panel')),
-    el('p',t('先安装并登录要用的 CLI。默认配置下，hmux 在后台调用原生驱动，无需另开窗口或配置 ACP。点击成员设置角色，也可以邀请同一款 Agent 两次。','Install and sign in to the CLIs you want to use. By default, hmux runs native drivers in the background without separate windows or ACP setup. Click a name to assign a role or invite the same agent twice.')),
-    el('.bar', el('code','hmux harness doctor --format text'), copy('hmux harness doctor --format text')),
+    el('p',t('先安装并登录要用的 CLI。默认配置下，Cantori 在后台调用原生驱动，无需另开窗口或配置 ACP。点击成员设置角色，也可以邀请同一款 Agent 两次。','Install and sign in to the CLIs you want to use. By default, Cantori runs native drivers in the background without separate windows or ACP setup. Click a name to assign a role or invite the same agent twice.')),
+    el('.bar', el('code','cantori harness doctor --format text'), copy('cantori harness doctor --format text')),
     el('h3',t('2　选择讨论方式','2　Choose how to collaborate')),
     el('p',t('并行模式下，每位成员独立回答。圆桌模式按列表顺序发言，后面的成员会收到本轮前面成员的回复节选。点团队图中的成员或输入 @ 可以单独追问。','Parallel asks everyone independently. Roundtable shares excerpts from earlier replies in the same round, in roster order. Use @ for a directed follow-up.')),
     el('h3',t('3　整理结论','3　Capture decisions')),
-    el('p',t('点击「总结」会把最近的讨论交给你选择的成员。可导出 Markdown 记录。会议以明文保存在本机 hmux 状态目录的 web 文件夹中。删除会议不影响 CLI 会话。','Summarize sends recent discussion to a participant you choose. Export as Markdown. Meetings are stored in plain text under web in your local hmux state directory. Deleting a meeting keeps CLI sessions.')),
+    el('p',t('点击「总结」会把最近的讨论交给你选择的成员。可导出 Markdown 记录。会议以明文保存在本机 Cantori 状态目录的 web 文件夹中。删除会议不影响 CLI 会话。','Summarize sends recent discussion to a participant you choose. Export as Markdown. Meetings are stored in plain text under web in your local Cantori state directory. Deleting a meeting keeps CLI sessions.')),
     el('small', t('关闭页面会停止后续轮流发言，已接收的任务继续运行。需要授权时请回到原客户端。','Closing this tab stops future roundtable submissions. Accepted tasks continue. Handle approvals in the original client.')))
 }

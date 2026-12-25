@@ -5,10 +5,10 @@ import os
 
 import pytest
 
-from harness_mux import handoff as h, handoff_transfer as t
-from harness_mux.config import ConfigUsageError
-from harness_mux.nodes import NodeRegistry, NodeSpec
-from harness_mux.runtime import RuntimeFailure
+from cantori import handoff as h, handoff_transfer as t
+from cantori.config import ConfigUsageError
+from cantori.nodes import NodeRegistry, NodeSpec
+from cantori.runtime import RuntimeFailure
 
 
 def registry():

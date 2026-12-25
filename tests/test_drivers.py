@@ -11,8 +11,8 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from harness_mux import cli, config, gc, rpc
-from harness_mux.drivers import (
+from cantori import cli, config, gc, rpc
+from cantori.drivers import (
     DriverDeliveryUnknownError,
     DriverRegistry,
     HarnessNotInstalledError,
@@ -20,7 +20,7 @@ from harness_mux.drivers import (
     UnsupportedCapabilityError,
     resolve_driver_route,
 )
-from harness_mux.drivers.codex import CodexDriver
+from cantori.drivers.codex import CodexDriver
 
 
 def _write_mock_claude(path: Path) -> Path:
@@ -228,7 +228,7 @@ async def test_registry_pushes_codex_limit_and_archived_domain(tmp_path, harness
 
 @pytest.mark.parametrize("harness", ["claude", "pi", "acp", "agy", "dsh"])
 async def test_select_last_turn_keeps_high_water_and_gaps(tmp_path, harness):
-    from harness_mux.drivers.detached import select_last_turn
+    from cantori.drivers.detached import select_last_turn
 
     registry = DriverRegistry(tmp_path)
     driver = registry.get(harness)
@@ -342,7 +342,7 @@ def test_claude_driver_lifecycle_cwd_pinning_fork_and_permissions(tmp_path: Path
 
 @pytest.mark.parametrize("harness,make_binary", [("claude", _write_mock_claude), ("pi", _write_mock_pi)])
 async def test_detached_implicit_fork_replay(tmp_path, monkeypatch, harness, make_binary):
-    from harness_mux.drivers import detached
+    from cantori.drivers import detached
 
     binary = make_binary(tmp_path / "mock.py")
     reg = DriverRegistry(tmp_path / "state", drivers_config={harness: {"binary": str(binary)}})
@@ -360,7 +360,7 @@ async def test_detached_implicit_fork_replay(tmp_path, monkeypatch, harness, mak
 
 
 def test_fork_result_requires_acceptance_evidence():
-    from harness_mux.drivers.base import decorate_fork_result
+    from cantori.drivers.base import decorate_fork_result
 
     old = {"sessionId": "s", "idempotent": True, "status": "completed"}
     unclear = decorate_fork_result(old, "pi", None)
@@ -485,7 +485,7 @@ def test_cli_works_without_codex_binary_and_reports_missing_harness(tmp_path: Pa
     monkeypatch.setenv("HMUX_CLAUDE_BINARY", str(claude_bin))
     monkeypatch.delenv("HMUX_DSH_BINARY", raising=False)
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "empty-home"))
-    monkeypatch.setattr("harness_mux.drivers.codex.discover_binary", lambda *a, **kw: None)
+    monkeypatch.setattr("cantori.drivers.codex.discover_binary", lambda *a, **kw: None)
 
     # 1. Explicit missing harness -> exit code 2 (HarnessNotInstalledError)
     rc_missing = cli.main([
@@ -647,7 +647,7 @@ print("PLAIN_TEXT_FALLBACK_OK", flush=True)
     ("claude", "send"), ("claude", "fork"), ("claude", "create"), ("acp", "send"), ("acp", "create"),
 ])
 def test_external_legacy_receipt_precedes_deferred_flush(tmp_path, harness, command, monkeypatch, capsys):
-    from harness_mux.drivers import acp, detached, runner
+    from cantori.drivers import acp, detached, runner
 
     store = SessionOverlayStore(tmp_path)
     store.create_session(harness, session_id="sid", native_session_id="native", extra={

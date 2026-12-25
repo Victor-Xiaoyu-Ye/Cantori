@@ -8,16 +8,16 @@ import time
 
 import pytest
 
-from harness_mux import cli, config
-from harness_mux.drivers import (
+from cantori import cli, config
+from cantori.drivers import (
     DriverRegistry,
     HarnessNotInstalledError,
     UnsupportedCapabilityError,
     resolve_driver_route,
 )
-from harness_mux.drivers.wait import wait_driver_sessions
-from harness_mux.inbox import CursorStore
-from harness_mux.nodes import NodeRegistry, NodeSpec
+from cantori.drivers.wait import wait_driver_sessions
+from cantori.inbox import CursorStore
+from cantori.nodes import NodeRegistry, NodeSpec
 
 
 def _write_mock_acp_server(path: Path) -> Path:
@@ -642,7 +642,7 @@ def test_acp_marker_wait_and_clean_next_turn(tmp_path):
 
 @pytest.mark.parametrize("gc_during_replay", [True, False])
 def test_acp_durable_terminal_recovery(tmp_path, monkeypatch, gc_during_replay):
-    from harness_mux.drivers import runner
+    from cantori.drivers import runner
 
     store = DriverRegistry(tmp_path / "state").store
     sid = "crashed"
@@ -696,7 +696,7 @@ def test_acp_durable_terminal_recovery(tmp_path, monkeypatch, gc_during_replay):
 
 
 async def test_acp_remote_read_and_cross_node_wait(tmp_path, monkeypatch):
-    from harness_mux import rpc
+    from cantori import rpc
 
     state = tmp_path / "state"
     reg = DriverRegistry(state)
@@ -758,7 +758,7 @@ def test_acp_quiet_cli_warning_once_per_turn(tmp_path, capsys, message):
 
 
 async def test_acp_non_wait_fast_completion(tmp_path, monkeypatch):
-    from harness_mux.drivers import acp
+    from cantori.drivers import acp
 
     server = _write_mock_acp_server(tmp_path / "mock.py")
     reg = DriverRegistry(tmp_path / "state", drivers_config={
@@ -806,7 +806,7 @@ def test_acp_quiet_last_recovers_long_answer(tmp_path, capsys, message):
 async def test_load_response_followed_by_queued_history(tmp_path, monkeypatch):
     import sys
     import threading
-    from harness_mux.drivers import acp
+    from cantori.drivers import acp
 
     script = tmp_path / "late.py"
     decisions = tmp_path / "decisions"
