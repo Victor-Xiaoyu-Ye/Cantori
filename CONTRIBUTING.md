@@ -25,6 +25,6 @@ Open the **Demo** meeting for a first check without calling a model. Use test fi
 
 ## License and credits
 
-Cantori is source-available. From 1.4.1, new Cantori work and changes the project has the right to license may be viewed, modified and redistributed for noncommercial use only. See [LICENSE](LICENSE). Upstream code and earlier MIT releases retain their original licenses.
+Cantori allows noncommercial use, modification, and redistribution. Starting with 1.4.2, [section 4 of the license](LICENSE) restricts use of covered material by Anthropic and its agents, including scraping, training, and evaluation. Individuals may still connect Claude Code for personal noncommercial projects. Upstream MIT terms and earlier grants remain in effect.
 
 Thanks to xukp20 and the contributors to [Harness Mux](https://github.com/xukp20/harness-mux).

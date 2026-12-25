@@ -33,7 +33,7 @@ cantori config unset --driver claude
 New installs use `tool-sources/cantori`. Upgrades update an existing `tool-sources/harness-mux` tree in place. The config file location, `HMUX_*` variables and the `hmux-sessions` skill name stay the same.
 
 - **Tool-sources install** (`scripts/install.py`): each host links `<home>/skills/<name>` -> `<home>/tool-sources/cantori/skills/<name>`. Resolving the skill directory itself (following symlinks or Windows junctions) and ascending two levels reaches `RUNTIME_ROOT/scripts/run.py` and `docs/`.
-- **Wheel install** (`python -m pip install ./cantori-1.4.1-py3-none-any.whl`): places docs and skill manifests under `<prefix>/share/cantori/` (which has no `src/` or `runtime-deps/`). Always invoke the owning environment's `cantori` entry point on `PATH`.
+- **Wheel install** (`python -m pip install ./cantori-1.4.2-py3-none-any.whl`): places docs and skill manifests under `<prefix>/share/cantori/` (which has no `src/` or `runtime-deps/`). Always invoke the owning environment's `cantori` entry point on `PATH`.
 
 <a id="state-hygiene-hmux-gc"></a>
 ## State Hygiene (`cantori gc`)
@@ -60,7 +60,7 @@ cantori gc --max-age-days 14 --trim-inbox-days 7 --format text
 
 **From 0.x, first install 0.10.3 and [review the migration checklist](session-organization.md#upgrade-and-rollback).** Drain writes before upgrading or downgrading. Review each node with `--check`. Cross-major installs require `--accept-breaking`, including offline upgrades. Keep the matching wheel and `SHA256SUMS.txt` beside the bundle for dual installs. Supply dependencies locally when offline.
 
-Use these commands for the CLI. Desktop installers are available on the [releases page](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest). For an offline CLI upgrade, use either `cantori-v1.4.1-bundle.tar.gz` or `cantori-v1.4.1-bundle.zip`.
+Use these commands for the CLI. Desktop installers are available on the [releases page](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest). For an offline CLI upgrade, use either `cantori-v1.4.2-bundle.tar.gz` or `cantori-v1.4.2-bundle.zip`.
 
 ```bash
 # Check latest GitHub Release vs local version (read-only)
@@ -71,14 +71,14 @@ cantori upgrade --dry-run --format text
 
 # Download, verify SHA256SUMS.txt, and upgrade auto-detected tool-sources and/or wheel
 cantori upgrade --format text
-cantori upgrade --version 1.4.1 --accept-breaking --format text
+cantori upgrade --version 1.4.2 --accept-breaking --format text
 
 # Offline / air-gapped upgrade from a locally transferred bundle or wheel
-cantori upgrade --from-file ./cantori-v1.4.1-bundle.tar.gz --format text
+cantori upgrade --from-file ./cantori-v1.4.2-bundle.tar.gz --format text
 
 # Check or push-upgrade a registered remote SSH node from this machine
 cantori --node mac-local upgrade --check --format text
-cantori --node win-y9000p upgrade --version 1.4.1 --accept-breaking --format text
+cantori --node win-y9000p upgrade --version 1.4.2 --accept-breaking --format text
 ```
 
 - Upgrades preserve `.before-*` rollback copies created by `scripts/install.py` and never restart running `app-server` or reverse tunnel processes.

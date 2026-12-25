@@ -11,7 +11,7 @@
 
 The application starts its own loopback server on a random port. A private URL travels over the child's output pipe. Closing the window closes the input pipe and stops that server. Existing agent turns can continue independently. Finish active work before updating. History uses the same per-user state and CLI data directories as `cantori web`. Keep those directories outside the application bundle.
 
-## Upgrade from Harness Mux 1.3.x to Cantori 1.4.1
+## Upgrade from Harness Mux 1.3.x to Cantori 1.4.x
 
 The desktop app has a new name. The `hmux` command and your existing meetings and agent history stay in place. If you use **Check for Updates** in 1.3.x, the downloaded installer still has the `Harness-Mux-` prefix. It contains the same Cantori release as the matching `Cantori-` download. You only need one installer.
 
@@ -40,7 +40,7 @@ Alternatively select `mac-arm64`, `mac-x64` or `win-x64`. The Windows build also
 
 1. Update the version in `pyproject.toml` and `src/cantori/__init__.py` together. Run the tests and build all targets with `python3 desktop/build.py all`. The build copies the three finished installers under their legacy names and writes all six hashes to `Desktop-SHA256SUMS.txt`. A single-target build produces only the Cantori installer.
 2. If you sign or notarize binaries after packaging, refresh the legacy copies and regenerate the checksums after the last change. Test installation, first launch, project selection, conversation import, updating an existing installation and uninstall on both operating systems.
-3. Create a new **draft** GitHub release in the fork for the tested commit with a matching numeric tag, for example `v1.4.1`. Upload all seven files in the release set, including the checksum file. Keep the names below unchanged so both generations of the updater can find their packages.
+3. Create a new **draft** GitHub release in the fork for the tested commit with a matching numeric tag, for example `v1.4.2`. Upload all seven files in the release set, including the checksum file. Keep the names below unchanged so both generations of the updater can find their packages.
 4. Verify the uploaded asset sizes and hashes, publish as a stable release, then try **Check for Updates** from the previous version.
 
 | Platform | Cantori installer | Identical copy for 1.3.x |

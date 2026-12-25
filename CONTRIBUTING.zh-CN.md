@@ -25,6 +25,6 @@ cantori web
 
 ## 许可与致谢
 
-Cantori 的源码可查看。自 1.4.1 起，Cantori 新增且有权许可的改动仅供非商业使用，可查看、修改和再分发，详见 [LICENSE](LICENSE)。上游代码与既有 MIT 版本保留原许可。
+Cantori 允许非商业使用、修改和再分发。自 1.4.2 起，[许可第 4 条](LICENSE) 限制 Anthropic 及其代理使用受保护内容，包括抓取、训练和评测。个人仍可在非商业项目中接入 Claude Code。上游 MIT 许可和早期版本已授予的权利不变。
 
 感谢 xukp20 及 [Harness Mux](https://github.com/xukp20/harness-mux) 的贡献者。

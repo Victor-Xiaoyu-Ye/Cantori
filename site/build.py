@@ -26,6 +26,9 @@ def page(zh):
     description = tr(
         f"在 Cantori 和鸣接着聊，邀请多个编程助手一起讨论。接入 {AGENTS} 的本地历史，通过原生 CLI 继续工作。下载 Mac 和 Windows 版。",
         f"Bring local conversations from {AGENTS} into one meeting. Continue with your installed CLIs. Download Cantori for Mac and Windows.")
+    license_note = tr(
+        "禁止商用。第 4 条限制 Anthropic 及其代理使用，个人非商业项目仍可接入 Claude Code。",
+        "Noncommercial use only. Section 4 restricts Anthropic and its agents. Personal noncommercial use of Claude Code is allowed.")
     schema = {
         "@context": "https://schema.org", "@type": "SoftwareApplication",
         "name": "Cantori", "alternateName": "和鸣", "url": url, "inLanguage": lang,
@@ -33,7 +36,7 @@ def page(zh):
         "applicationCategory": "DeveloperApplication", "screenshot": url + "room.png",
         "license": REPO + "/blob/main/LICENSE", "downloadUrl": REPO + "/releases/latest",
         "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD",
-                   "description": tr("仅限非商业用途", "Noncommercial use only")},
+                   "description": license_note},
     }
     html = Template((HERE / "page.html").read_text(encoding="utf-8")).substitute(
         lang=lang, base=tr("./", "../"), site=SITE, repo=REPO, url=url,
@@ -46,7 +49,7 @@ def page(zh):
         second=tr("坐到一张桌前。", "one meeting."),
         pitch=tr("选中 Codex、Claude Code 等工具的旧对话。每位助手都带着自己的上下文，接着聊。", "Pick up your old chats in Codex, Claude Code, and more. Each agent joins with its own context."),
         download=tr("下载 Cantori", "Download Cantori"), latest=tr("最新版本", "Latest release"),
-        license=tr("仅限非商业使用", "Noncommercial use only"),
+        license=tr("非商业许可 1.1", "Noncommercial license 1.1"), license_note=escape(license_note),
         warning=tr("Mac 版未经 Apple 公证，Windows 版未签名。", "Mac builds are not notarized. Windows builds are unsigned."),
         hash=tr("核对 SHA-256", "Verify SHA-256"),
         preview=tr("应用预览", "App preview"),

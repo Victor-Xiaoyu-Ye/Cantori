@@ -14,7 +14,7 @@ For a first review, select a **Codex** chat and a **Claude Code** chat from the 
 <details>
 <summary><strong>Install or update the desktop app</strong></summary>
 
-**Cantori 1.4.1** · [Mac Apple Silicon](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-arm64.dmg) · [Mac Intel](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-x64.dmg) · [Windows x64](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-win-x64-setup.exe)
+**Cantori 1.4.2** · [Mac Apple Silicon](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-arm64.dmg) · [Mac Intel](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-x64.dmg) · [Windows x64](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-win-x64-setup.exe)
 
 - **macOS 13 or later** — Open the DMG and drag Cantori to Applications.
 - **Windows 10 22H2 or 11** — Run the installer and open Cantori from Start. Requires .NET Framework 4.8 and [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/). The Windows build was cross-compiled and hasn't been tested on Windows.
@@ -79,6 +79,6 @@ Keep the local URL private. Press Ctrl+C in the terminal to stop the server. Exi
 
 [User guide](docs/usage.md) · [Report an issue](https://github.com/Victor-Xiaoyu-Ye/Cantori/issues) · [Contribute](CONTRIBUTING.md)
 
-Cantori is source-available. From 1.4.1, new Cantori work and changes the project has the right to license may be viewed, modified and redistributed for noncommercial use only. See [LICENSE](LICENSE). Upstream code and earlier MIT releases retain their original licenses.
+Cantori allows noncommercial use, modification, and redistribution. Starting with 1.4.2, [section 4 of the license](LICENSE) restricts use of covered material by Anthropic and its agents, including scraping, training, and evaluation. Individuals may still connect Claude Code for personal noncommercial projects. Upstream MIT terms and earlier grants remain in effect.
 
 Thanks to xukp20 and the contributors to [Harness Mux](https://github.com/xukp20/harness-mux).

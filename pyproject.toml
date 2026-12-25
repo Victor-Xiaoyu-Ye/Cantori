@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cantori"
-version = "1.4.1"
+version = "1.4.2"
 description = "Cantori, a local workspace for continuing coding agent conversations together"
 license = {file = "LICENSE"}
 requires-python = ">=3.11"

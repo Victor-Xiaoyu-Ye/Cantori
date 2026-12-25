@@ -14,7 +14,7 @@
 <details>
 <summary><strong>安装或更新桌面版</strong></summary>
 
-**Cantori 1.4.1** · [Mac Apple Silicon](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-arm64.dmg) · [Mac Intel](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-x64.dmg) · [Windows x64](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-win-x64-setup.exe)
+**Cantori 1.4.2** · [Mac Apple Silicon](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-arm64.dmg) · [Mac Intel](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-x64.dmg) · [Windows x64](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-win-x64-setup.exe)
 
 - **macOS 13 或更高版本**　打开 DMG，把 Cantori 拖入「应用程序」。
 - **Windows 10 22H2 或 11**　运行安装程序，从开始菜单打开 Cantori。需要 .NET Framework 4.8 和 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。Windows 版为交叉编译，尚未在 Windows 实机验证。
@@ -79,6 +79,6 @@ cantori web
 
 [使用指南](docs/zh-CN/usage.md) · [反馈问题](https://github.com/Victor-Xiaoyu-Ye/Cantori/issues) · [参与贡献](CONTRIBUTING.zh-CN.md)
 
-Cantori 的源码可查看。自 1.4.1 起，Cantori 新增且有权许可的改动仅供非商业使用，可查看、修改和再分发，详见 [LICENSE](LICENSE)。上游代码与既有 MIT 版本保留原许可。
+Cantori 允许非商业使用、修改和再分发。自 1.4.2 起，[许可第 4 条](LICENSE) 限制 Anthropic 及其代理使用受保护内容，包括抓取、训练和评测。个人仍可在非商业项目中接入 Claude Code。上游 MIT 许可和早期版本已授予的权利不变。
 
 感谢 xukp20 及 [Harness Mux](https://github.com/xukp20/harness-mux) 的贡献者。

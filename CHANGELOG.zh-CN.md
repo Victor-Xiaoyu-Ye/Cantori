@@ -4,11 +4,15 @@
 
 Cantori 和底层 [Harness Mux](https://github.com/xukp20/harness-mux) 的版本变更记录。
 
+## [1.4.2] - 2026-12-25
+
+- [Cantori 非商业许可 1.1](LICENSE) 保留禁止商用条款，新增对 Anthropic 及其代理的限制，涵盖抓取、训练和评测。个人非商业项目仍可接入 Claude Code。此前授权不变。
+
 ## [1.4.1] - 2026-12-25
 
 - 从侧栏直接接入历史对话或开始会议。会话、协作消息、命令参考和教程收进「更多工具」。
 - 安装 Python 包后，输入 `cantori` 打开工作区。保留 `hmux` 命令和旧版桌面更新。
-- 从 [Cantori 官网](https://victor-xiaoyu-ye.github.io/Cantori/) 下载。新增内容[禁止商用](LICENSE)，已获 MIT 授权的部分保留原许可。
+- 从 [Cantori 官网](https://victor-xiaoyu-ye.github.io/Cantori/) 下载。新增内容[禁止商用](https://github.com/Victor-Xiaoyu-Ye/Cantori/blob/v1.4.1/LICENSE)，已获 MIT 授权的部分保留原许可。
 
 ## [1.4.0] - 2026-12-25
 
