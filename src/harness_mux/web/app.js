@@ -18,12 +18,10 @@ let saves = Promise.resolve()
 const live = new Set()
 
 function fresh() {
-  const installed = Object.keys(names).filter(key => env.drivers[key].installed).slice(0, 3)
-  return {id:id(), title:'', members:installed.map(key => {
-    const m = member(key)
-    if (key === 'acp') m.agent = env.drivers[key].installedProfiles?.[0] || ''
-    return m
-  }), messages:[], cwd:env.cwd, mode:'parallel', revision:0}
+  // Discovering an ACP profile does not opt the user into sending it prompts.
+  const native = Object.keys(names).filter(key => key !== 'acp' && env.drivers[key]?.installed)
+  return {id:id(), title:'', members:native.slice(0, 3).map(member),
+    messages:[], cwd:env.cwd, mode:'parallel', revision:0}
 }
 
 function example() {

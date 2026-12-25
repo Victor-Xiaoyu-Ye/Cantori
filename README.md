@@ -69,6 +69,8 @@ The browser opens automatically. Keep the terminal running and the launch URL pr
 
 ### Your first meeting
 
+**By default, you only need the meeting room open.** Once you have configured the CLIs you want to use, hmux runs their native drivers on demand and reuses the session for follow-ups. No extra terminal windows or ACP setup are required. New meetings preselect only native drivers. You can explicitly invite an ACP agent or import its session.
+
 1. **Choose participants.** Check **Local environment** and sign in to the [agent CLIs](docs/harnesses/README.md) you want to use. Click **Invite agent** or reuse a session from **Sessions**. You can invite the same driver twice and assign different roles, such as reviewer and tester.
 2. **Choose a discussion mode.** Use **Parallel** for independent answers. In **Roundtable**, later speakers receive excerpts of earlier replies from the same round. Click a participant to change the model, role or speaking order.
 3. **Check the project folder** and try this prompt. “Review the current changes. Identify the biggest regression risk and propose one test to catch it. Leave files unchanged.”

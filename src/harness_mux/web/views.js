@@ -238,7 +238,7 @@ export function bus() {
 export function guide() {
   modal(t('快速上手','Quick start'),
     el('h3',t('1　选择参会成员','1　Build a panel')),
-    el('p',t('点击成员设置模型和角色。你也可以把同一个 Agent 邀请两次，分别扮演开发者和评审人。未检测到的 Agent 需要先在终端安装、登录并配置。','Click a participant to set a model and role. Invite the same agent twice as developer and reviewer. Install, sign in to and configure missing agents in your terminal.')),
+    el('p',t('先安装并登录要用的 CLI。默认配置下，hmux 在后台调用原生驱动，无需另开窗口或配置 ACP。点击成员设置角色，也可以邀请同一款 Agent 两次。','Install and sign in to the CLIs you want to use. By default, hmux runs native drivers in the background without separate windows or ACP setup. Click a name to assign a role or invite the same agent twice.')),
     el('.bar', el('code','hmux harness doctor --format text'), copy('hmux harness doctor --format text')),
     el('h3',t('2　选择讨论方式','2　Choose how to collaborate')),
     el('p',t('并行模式下，每位成员独立回答。圆桌模式按列表顺序发言，后面的成员会收到本轮前面成员的回复节选。点成员旁的 @ 可以单独追问。','Parallel asks everyone independently. Roundtable shares excerpts from earlier replies in the same round, in roster order. Use @ for a directed follow-up.')),
