@@ -1,8 +1,8 @@
 import { $, api, avatar, brand, btn, clock, close, copy, el, icon, id, input, label, modal,
-  names, primary, shortPath, t, toast, tool, select } from './ui.js'
+  names, primary, agentName, shortPath, t, toast, tool, select } from './ui.js'
 import { bus, commands, editMember, guide, invite, meetingSearch, member, sessions } from './views.js'
 
-import {welcome} from './welcome.js'
+import {welcome, inProject} from './welcome.js'
 import {field} from './flow.js'
 import {blocked, contextPanel, excerptDialog} from './context.js'
 
@@ -17,7 +17,7 @@ const demoTitle = t('如何缩短首屏加载时间？','How can we speed up fir
 const records = () => [...historyRows, {id:'example', title:demoTitle}]
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
 const narrow = () => matchMedia('(max-width: 760px)').matches
-let opening = 0
+let opening = 0, discoveries = [], scanId = 0, scannedAt = 0
 let env, room, historyRows = [], draft = '', target = '', busy = false, stopping = false, confirmed = false
 let saves = Promise.resolve()
 const live = new Set()
@@ -49,14 +49,56 @@ async function refreshHistory() {
   sidebar()
 }
 
+// Only an explicit click turns a discovered title into a persisted link.
+async function discover() {
+  const ticket = ++scanId
+  scannedAt = Date.now()
+  if (!env.followed.length) { discoveries = []; sidebar(); return }
+  const scans = await Promise.allSettled(env.followed.map(source=>api('native.list',{source})))
+  if (ticket!==scanId) return
+  discoveries=scans.flatMap(r=>r.status==='fulfilled'?r.value:[]).filter(r=>inProject(env,r))
+    .sort((a,b)=>b.updated-a.updated)
+  sidebar()
+  if (scans.some(r=>r.status==='rejected'))
+    toast(t('部分历史来源读取失败，可在「接入历史」中检查。','Some sources could not be read. Check Import history.'))
+}
+
+function discoveredRows() {
+  const linked = historyRows.filter(r=>r.origin)
+  const rows = discoveries.filter(d=>!linked.some(r=>sameOrigin(r.origin,d)))
+  const open = async item=>{
+    if (busy) return toast(t('请先结束当前发言','Finish the current round first'))
+    const [id] = await api('native.link',{selections:[{source:item.source,nativeId:item.nativeId}]})
+    await refreshHistory()
+    await openRoom(id)
+  }
+  if (!env.followed.length) return null
+  const refresh=t('刷新当前项目','Refresh current project')
+  return el('.discovered',el('.caption.bar',el('span.cut',{title:env.cwd},
+    t('项目动态 · ','Discovered · ')+shortPath(env.cwd)),tool('round',refresh,discover)),
+    rows.length ? rows.slice(0,6).map(d=>btn('nav.recent',d.title,()=>open(d),avatar(d.source,d.agent),
+      el('span.cut',d.title))) : el('small',t('没有待接入的对话','No new chats')),
+    rows.length>6 ? btn('soft',importTitle,()=>browse(),t('查看全部','View all')+' ('+rows.length+')') : null)
+}
+
+let focusing=Promise.resolve()
+function remember(key) {
+  focusing=focusing.then(()=>api('workspace.focus',{id:key})).catch(e=>toast(e.message))
+  return focusing
+}
+
 // Serialize optimistic revisions even when several agents finish together.
 function persist() {
   const r = room
   if (!r.title || r.id === 'example') return Promise.resolve()
   const job = saves.then(async () => {
+    const firstSave = r.revision===0
     const saved = await api('save', {id:r.id, revision:r.revision, room:r})
     r.revision = saved.revision
-    if (r === room) sessionStorage.current = r.id
+    if (r === room) {
+      sessionStorage.current = r.id
+      if (firstSave) await remember(r.id)
+    }
     historyRows = [{...saved, id:r.id, title:r.title}, ...historyRows.filter(row => row.id !== r.id)]
     sidebar()
   })
@@ -64,7 +106,7 @@ function persist() {
   return job
 }
 
-async function openRoom(key) {
+async function openRoom(key, track=true) {
   if (busy) return toast(t('请先结束当前发言','Finish the current round first'))
   const ticket = ++opening
   await saves
@@ -85,6 +127,7 @@ async function openRoom(key) {
   confirmed = false
   document.body.classList.remove('show')
   render()
+  if (track && key!=='example') await remember(key || '')
 }
 
 function sameOrigin(a,b) {
@@ -96,7 +139,7 @@ async function linkedMember(id) {
   const m = entry.room.members.find(item=>sameOrigin(item.origin,entry.origin))
   if (!m) throw new Error(t('未找到原会话成员','Original participant missing'))
   // Resolve native session and provider afresh when this team sends its first prompt.
-  return {...member(m.harness),origin:m.origin,originTitle:entry.title,cwd:m.cwd,role:m.role}
+  return {...member(m.harness),agent:m.agent,name:m.agent ? agentName(m.agent) : names[m.harness],origin:m.origin,originTitle:entry.title,cwd:m.cwd,role:m.role}
 }
 
 function addLinked(team,m) {
@@ -110,14 +153,15 @@ function browse(first=false) {
   if (busy) return toast(t('请先结束当前发言','Finish the current round first'))
   document.body.classList.remove('show')
   welcome(env,historyRows,async (keys,together)=>{
+    discover()
     if (!keys.length) { render(); return }
     await refreshHistory()
     if (!together) return openRoom(keys[0])
     const team = []
     for (const m of await Promise.all(keys.map(linkedMember))) addLinked(team,m)
-    await openRoom()
+    await openRoom('',false)
     room.members = team
-    room.cwd = historyRows.find(row=>row.id===keys[0])?.cwd || env.cwd
+    room.cwd = team.map(m=>historyRows.find(r=>sameOrigin(r.origin,m.origin))).find(r=>r?.cwd && !r.unassigned)?.cwd || env.cwd
     room.title = (t('团队 · ','Team · ') + team[0].originTitle).slice(0,120)
     render()
     await persist()
@@ -132,6 +176,10 @@ function inviteHistory() {
     const m = await linkedMember(row.id)
     if (busy || room!==active || room.members.length>=8 || room.members.some(p=>sameOrigin(p.origin,m.origin))) return
     addLinked(room.members,m)
+    if (!room.title) {
+      room.title=(t('团队 · ','Team · ')+m.originTitle).slice(0,120)
+      if (!row.unassigned && row.cwd) room.cwd=row.cwd
+    }
     close()
     confirmed = false
     render()
@@ -148,10 +196,11 @@ function transfer(m, rows) {
   const cwd = room.cwd
   excerptDialog(env,m,rows,async (key,text)=>{
     if (key) {
-      await openRoom()
+      await openRoom('',false)
       room.cwd=cwd
       room.members=[member(key)]
       draft=text
+      remember('')
     } else {
       draft=text+draft
       confirmed=false
@@ -177,7 +226,8 @@ function sidebar() {
     el('span.cut',r.title),r.id==='example' ? el('span.tag',t('示例','Demo')) : null)
   const groups = new Map()
   for (const r of historyRows.filter(r=>r.origin)) {
-    const key = r.origin.nativeId.startsWith('app:') ? 'Antigravity App' : r.cwd
+    const key = r.unassigned ? r.projectName || (r.origin.nativeId.startsWith('app:') ?
+      'Antigravity App' : t('未关联项目','No project')) : r.cwd
     if (!groups.has(key)) groups.set(key,[])
     groups.get(key).push(row(r))
   }
@@ -188,13 +238,14 @@ function sidebar() {
     nav('import',importTitle,()=>browse()),
     nav('history', t('本机会话','Sessions'), () => modify(sessions)),
     nav('inbox', t('协作消息','Messages'), bus),
-    el('.recents',el('.caption',t('最近会议','Recent meetings')),records().filter(r=>!r.origin).map(row),
+    el('.recents',discoveredRows(),el('.caption',t('最近会议','Recent meetings')),records().filter(r=>!r.origin).map(row),
       ...Array.from(groups,([path,items])=>el('.group',
         el('.caption.line',{title:path},icon('folder',14),el('span.cut',shortPath(path)),el('span',String(items.length))),items))),
     nav('terminal', t('命令参考','CLI reference'), commands),
     nav('book', t('快速上手','Quick start'), guide),
     el('.foot', btn('nav', settingsTitle, settings, icon('monitor'), el('.grow', settingsTitle,
-      el('small', Object.values(env.drivers).filter(d => d.installed).length + t(' 个可用 Agent',' agents detected'))),
+      el('small', (Object.entries(env.drivers).filter(([key,d])=>key!=='acp' && d.installed).length +
+        env.profiles.filter(p=>p.installed).length) + t(' 个可用 Agent',' agents detected'))),
     icon('sliders', 16))))
   aside.querySelector('.recents').scrollTop = scroll
 }
@@ -218,8 +269,11 @@ function settings() {
   }
   reports.onchange = () => output.hidden = true
   modal(settingsTitle, el('small', 'hmux ' + env.version + ' · ' + env.cwd),
-    ...Object.entries(names).map(([key, name]) => el('.line', avatar(key), el('.grow',name),
+    ...Object.entries(names).filter(([key])=>key!=='acp').map(([key, name]) => el('.line', avatar(key), el('.grow',name),
       env.drivers[key].installed ? el('span.ok', t('已检测','Detected')) : el('small', t('未检测到','Missing')))),
+    env.profiles.length ? el('details.more-agents',el('summary',t('可选 ACP 工具','Optional ACP tools')),
+      ...env.profiles.map(p=>el('.line',avatar('acp',p.name),el('span.grow',agentName(p.name)),
+        p.installed ? el('span.ok', t('已检测','Detected')) : el('small', t('未检测到','Missing'))))) : null,
     el('small', t('检测结果仅代表找到可执行文件，不代表已登录。','Detection checks for executables, not sign-in status.')),
     el('.line',reports,btn('soft',inspect,show,inspect)), output,
     el('.bar', btn('soft', check, async () => { env = await api('init'); settings(); sidebar() },
@@ -308,7 +362,7 @@ function network() {
     const angle = (n===2?0:-90)+360*i/n
     const spoke = el('.spoke'+(target && target!==m.key?'.faded':''))
     spoke.style.setProperty('--angle',angle+'deg')
-    const dot = btn('node'+(target===m.key?'.active':''),'@ '+m.name,()=>focus(m.key),avatar(m.harness))
+    const dot = btn('node'+(target===m.key?'.active':''),'@ '+m.name,()=>focus(m.key),avatar(m.harness,m.agent))
     dot.dataset.member = m.key
     spoke.append(dot)
     map.append(spoke)
@@ -335,7 +389,7 @@ function roster() {
   const people = room.members.map((m,i) => {
     const info = el('small.cut')
     info.dataset.member=m.key
-    const card = btn('member', m.name, () => modify(editMember, m), avatar(m.harness),
+    const card = btn('member', m.name, () => modify(editMember, m), avatar(m.harness,m.agent),
       el('.grow',el('strong.cut',m.name),info),room.mode==='round'?el('span.count',String(i+1)):icon('sliders',14))
     card.disabled = busy || demo
     return card
@@ -360,7 +414,7 @@ function roster() {
 function chooseTarget() {
   const choose = value => { confirmed = false; target = value; close(); render(); $('#prompt').focus() }
   modal(t('发送给','Send to'), btn('row', everyone, () => choose(''), icon('people'), everyone),
-    ...room.members.map(m => btn('row', m.name, () => choose(m.key), avatar(m.harness), m.name)))
+    ...room.members.map(m => btn('row', m.name, () => choose(m.key), avatar(m.harness,m.agent), m.name)))
 }
 
 function workdir() {
@@ -494,7 +548,7 @@ function messages(force = false) {
       interrupted:t('已中断','Interrupted'), failed:t('运行失败','Failed'), unavailable:t('未找到这轮发言','Turn unavailable'),
       cancelled:t('已取消','Cancelled')}[m.status] || m.status
     const action = t('刷新本轮','Refresh turn')
-    return el('.answer',avatar(m.harness),el('.grow',
+    return el('.answer',avatar(m.harness,m.agent),el('.grow',
       el('.line',el('strong.cut', m.name),m.time ? el('small',clock(m.time)) : null,
         pending ? el('small.working', m.turn ? t('思考中…','Thinking…') : t('正在发送…','Sending…')) : null,
         m.text ? copy(m.text) : null),
@@ -524,7 +578,7 @@ function submit(text = draft, summary = false) {
   const inactive = intended.filter(m=>blocked(env,m))
   if (!recipients.length) {
     return modal(t('部分原会话暂不可用','Some conversations are unavailable'),
-      ...inactive.map(m=>el('.line',avatar(m.harness),el('.grow',m.name,el('small',blocked(env,m))))),
+      ...inactive.map(m=>el('.line',avatar(m.harness,m.agent),el('.grow',m.name,el('small',blocked(env,m))))),
       el('p',t('可在原对话下方带节选新开会话，或连接后刷新。','Start a new chat with an excerpt below the original thread, or reconnect and refresh.')),
       primary(t('返回','Back'),close))
   }
@@ -532,8 +586,8 @@ function submit(text = draft, summary = false) {
     const start = inactive.length ? t('仅向可用成员发送','Send to available agents only') : t('确认发送','Confirm and send')
     modal(t('确认会议设置','Review meeting'), el('code',room.cwd),
       ...inactive.map(m=>el('.notice',t('本轮跳过 ','Skipping ')+m.name+' · '+blocked(env,m))),
-      ...recipients.map(m => el('.line', avatar(m.harness),el('.grow',el('strong',m.name),
-        el('small', [names[m.harness], m.originTitle, m.model, m['permission-mode'], m.cwd].filter(Boolean).join(' · '))))),
+      ...recipients.map(m => el('.line', avatar(m.harness,m.agent),el('.grow',el('strong',m.name),
+        el('small', [names[m.harness], m.agent, m.originTitle, m.model, m['permission-mode'], m.cwd].filter(Boolean).join(' · '))))),
       el('p',modeLabel[room.mode] + ' · ' + (room.mode === 'round' ?
         t('后续成员会收到本轮前面成员的回复节选。','Later members receive excerpts from earlier replies in this round.') :
         t('每位成员独立回答。','Each participant responds independently.'))),
@@ -552,7 +606,7 @@ function askSummary() {
       target = m.key
       confirmed = false
       return submit(t('请总结讨论共识、未决问题和后续行动项。','Summarize decisions, open questions and action items.'),true)
-    },avatar(m.harness),m.name)))
+    },avatar(m.harness,m.agent),m.name)))
 }
 
 function excerpts(rows) {
@@ -582,7 +636,7 @@ async function stop() {
 }
 
 async function deliver(m, text, context) {
-  const msg = {key:m.key, harness:m.harness, name:m.name, time:Date.now(), request:id(), status:'pending'}
+  const msg = {key:m.key, harness:m.harness, name:m.name, agent:m.agent, time:Date.now(), request:id(), status:'pending'}
   room.messages.push(msg)
   live.add(msg)
   messages(true)
@@ -661,9 +715,14 @@ async function runRound(text, summary, members) {
 async function start() {
   document.body.classList.toggle('dark', sessionStorage.theme !== 'light')
   env = await api('init')
-  const current = sessionStorage.current
+  const current = sessionStorage.current ?? env.lastRoom
   historyRows = await api('history')
-  await openRoom(records().some(r => r.id === current) ? current : '')
+  const restore = records().some(r=>r.id===current) ? current : ''
+  try { await openRoom(restore,false) } catch (e) {
+    if (!restore) throw e
+    await openRoom('',false)
+    toast(e.message)
+  }
   if (sessionStorage.languageDraft) {
     const saved = JSON.parse(sessionStorage.languageDraft)
     delete sessionStorage.languageDraft
@@ -673,6 +732,10 @@ async function start() {
     render()
   }
   if (!env.welcomed) browse(true)
+  else discover()
+  window.addEventListener('focus',()=>{
+    if (!busy && !$('.onboarding') && Date.now()-scannedAt>15000 && env.followed.length) discover()
+  })
   document.addEventListener('keydown', e => {
     if ($('dialog').open || $('.onboarding')) return
     if ((e.metaKey || e.ctrlKey) && e.key === 'k') {

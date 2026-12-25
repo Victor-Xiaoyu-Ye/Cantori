@@ -2,7 +2,7 @@
 
 # Harness Mux · GUI + CLI
 
-**Continue your Codex, Claude Code and Antigravity conversations together in one local workspace.**
+**Continue your Codex, Claude Code, Antigravity, DSH and Pi conversations together in one local workspace.**
 
 This fork adds a browser GUI to <a href="https://github.com/xukp20/harness-mux">xukp20/harness-mux</a> and keeps the original <code>hmux</code> CLI.
 
@@ -63,19 +63,23 @@ For subsequent launches, repeat the activation line in your project directory an
 
 </details>
 
-The browser opens automatically. Keep the terminal running and the launch URL private. **Try the Demo** under **Recent meetings** without calling a model. Press Ctrl+C in the terminal to stop the server.
+To update a previously cached install, replace `uvx` with `uvx --refresh` in the command above. The browser opens automatically. Keep the terminal running and the launch URL private. **Try the Demo** under **Recent meetings** without calling a model. Press Ctrl+C in the terminal to stop the server.
 
 ### Bring your conversations into hmux
 
-![First launch with Codex, Claude Code and Antigravity history sources](assets/diagrams/en/web-history.png)
+![First launch with five local history sources](assets/diagrams/en/web-history.png)
 
-1. **Choose sources** on first launch, or use **Import history** in the sidebar at any time. Search by title or project, preview a thread and tick the conversations you want. You can skip this step.
+1. **Choose sources** on first launch, or use **Import history** in the sidebar at any time. Search by title or project, preview a thread and tick the conversations you want. Choose a project and use **Latest per agent** to select the most recent resumable thread for each available native tool. You can skip this step.
 2. **Import selected** to keep each thread in the sidebar. To work with them together, select **2–8** and click **Import as team**. Each member keeps its original context. Click an agent in the diagram for a direct question, or the center for everyone.
 3. **Check the working directories and recipients** before sending. For example, ask Codex to review the implementation, Claude Code to check edge cases and Antigravity to look for performance risks. Use **Share excerpt** to include specific earlier messages in the team draft.
 
+**Pick up where you left off.** Enable discovery to see unlinked chats from your launch directory when you open or return to the app. A chat is linked when you click it. Restarting in that directory reopens the last meeting, its team and discussion mode. Under **Import history → More agents and sources**, check the paths or change which native tools to watch.
+
+**More agents** are available under **Invite agent → More agents · optional ACP**. Choose Cursor, OpenCode, GitHub Copilot, Gemini CLI, Qwen Code, Factory Droid or a custom profile. History for these tools covers existing hmux ACP sessions only. Resuming requires adapter support. The five native tools need no ACP setup.
+
 Discovery and import run locally without model calls. The workspace saves references, titles and project information. Keep the original files for previews and native continuation. For **Antigravity App**, resuming the actual thread requires the original project's [sidecar](docs/harnesses/gemini.md#5-native-antigravity-app-conversations). Offline, review an excerpt and start a new CLI chat or add it to your meeting draft. **Antigravity CLI** can resume directly with `agy`.
 
-![A team built from three conversations with example data](assets/diagrams/en/web-room.png)
+![A team built from five conversations with example data](assets/diagrams/en/web-room.png)
 
 ### Your first meeting
 

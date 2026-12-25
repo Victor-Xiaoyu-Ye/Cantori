@@ -7,7 +7,7 @@ name = "harness-mux"
 version = "1.2.0"
 description = "Local & multi-node agent collaboration bus (inbox/mail), on-demand SSH tunnels, and multi-harness Layer 1 task drivers"
 requires-python = ">=3.11"
-dependencies = ["websockets>=14,<17", "wsproto>=1.2,<2", "psutil>=6,<8", "PyYAML>=6,<7"]
+dependencies = ["websockets>=14,<17", "wsproto>=1.2,<2", "psutil>=6,<8", "PyYAML>=6,<7", "zstandard>=0.22,<1; python_version < '3.14'"]
 
 [project.optional-dependencies]
 test = ["pytest>=8", "pytest-asyncio>=0.24"]

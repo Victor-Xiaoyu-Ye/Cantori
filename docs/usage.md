@@ -18,7 +18,7 @@ Install and sign in to the [drivers](drivers.md) you want to use. By default, hm
 
 ### Bring in existing conversations
 
-1. On first launch, choose **Codex**, **Claude Code**, **Antigravity** or any combination, then click **Choose conversations**. You can skip this step and reopen **Import history** from the sidebar at any time.
+1. On first launch, choose any combination of **Codex**, **Claude Code**, **Antigravity**, **DSH** and **Pi**, then click **Choose conversations**. You can skip this step and reopen **Import history** from the sidebar at any time.
 2. Search by title or project directory. Click a title to preview recent messages, then check the conversations you want to bring in. **Import selected** adds a separate entry for each conversation. Importing the same conversation again keeps its existing entry.
 3. To work across conversations, select **2–8** and click **Import as team**. For example, invite a Codex implementation thread and a Claude Code review thread into a roundtable. Check each participant's working directory before sending.
 
@@ -33,6 +33,16 @@ Discovery, previews and imports run locally without calling a model or changing 
 | Claude Code | `~/.claude/projects` (or the `projects` directory under `CLAUDE_CONFIG_DIR`). The original project directory must exist. |
 | Antigravity CLI | `~/.gemini/antigravity-cli`. The `agy` CLI resumes the conversation. Check the directory carefully when the original path is missing, as hmux then uses its launch directory. |
 | Antigravity App | `~/.gemini/antigravity`. You can preview local transcripts with the App closed. To continue the original session, run the [App sidecar](harnesses/gemini.md#5-native-antigravity-app-conversations) in the original project and check it with `hmux agy-app doctor`. |
+| DSH | Uses `~/.dsh/sessions` or `sessions` under `DSH_HOME`. Supports plain and Zstandard-compressed JSONL files and native session IDs. Custom presets are preview only. Custom SQLite backends are unsupported. |
+| Pi | Defaults to `~/.pi/agent/sessions`. Honors `PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR` and the user’s `sessionDir` setting. Previews the active branch and verifies the original file, ID, project and creation time before resuming. |
+| Optional ACP | Under **More agents and sources**, include existing hmux ACP sessions. Previews contain stored answer excerpts only. Supports Cursor, OpenCode, GitHub Copilot, Gemini CLI, Qwen Code, Factory Droid and custom profiles. Use excerpts for single-turn tools. |
+
+### Continue by project
+
+- Choose a project and use **Latest per agent** to replace the current selection with the latest resumable chat from each native tool in that directory. The default is your launch directory. ACP profiles are never automatically selected.
+- Opt in while importing or select native tools to watch under **Import history → More agents and sources**. The sidebar suggests chats with a matching project directory on launch and when you return to the window. Refresh manually at any time. Suggestions are linked only when opened.
+- The launch directory determines which meeting reopens. A different set of CLI data directories gets separate source preferences and last-room pointers. Older unscoped rooms remain available in the same state directory. Reopening never resends messages. Refresh the original thread to see work added in the CLI.
+- Discovery uses the account and computer running hmux. Windows, WSL, containers and remote hosts can have different homes. Run hmux where the history resides. Check paths under **More agents and sources**, then restart after changing environment variables. Use `hmux harness doctor --format text` for missing executables.
 
 ### Run a meeting
 

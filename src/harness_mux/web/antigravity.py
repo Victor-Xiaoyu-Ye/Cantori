@@ -5,6 +5,8 @@ from datetime import datetime
 import json
 from pathlib import Path
 import re
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 
 from .. import agy_app
 from ..config import resolve_state_dir
@@ -18,6 +20,13 @@ from .adoption import adopt_detached
 
 _CLI_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}")
 _ROOTS = {"app": "antigravity", "cli": "antigravity-cli"}
+
+
+def roots(args):
+    """App then CLI. Both hmux drivers use the OS user's home. GEMINI_CONFIG_DIR
+    only changes the Gemini skill install target, never either native store.
+    """
+    return [Path.home() / ".gemini" / folder for folder in _ROOTS.values()]
 
 
 def _valid(backend, cid):
@@ -162,7 +171,7 @@ def _native(root, backend, target):
             seen.add(cid)
             first = next((s for s in history._records(_read(path)) if _prompt(s)), None)
             if first:
-                yield cid, path, info, _annotation(root, cid) or _prompt(first), history._text(first.get("cwd"))
+                yield cid, path, info, _annotation(root, cid) or _prompt(first), history._cwd(first.get("cwd"))
                 break
     # Some CLI versions retain only a native data file. Do not open that
     # database or attempt to use the App's unrelated conversation database.
@@ -180,17 +189,98 @@ def _ready_projects():
     try:
         status = agy_app.doctor()
         if status["globalObserverConfigured"]:
-            return {s["projectId"] for s in status["sidecars"] if s["enabled"] and s["running"]}
+            return {s["projectId"]: Path(s["dataDirectory"]) for s in status["sidecars"]
+                    if s["enabled"] and s["running"]}
     except (OSError, ValueError, RecursionError, TypeError):
         pass
-    return set()
+    return {}
 
 
-def _has_cwd(cwd):
+def _project_folder(project):
+    # Use only an unambiguous local file URI. Never mount network paths or
+    # turn arbitrary contents of a tool call / prompt into a project folder.
+    folders = project["folders"]
+    if len(folders) != 1:
+        return ""
     try:
-        return Path(cwd).is_absolute() and Path(cwd).is_dir()
+        uri = urlsplit(folders[0])
+        if uri.scheme != "file" or uri.netloc.lower() not in ("", "localhost") or uri.query or uri.fragment:
+            return ""
+        path = url2pathname(uri.path)
+        if path.replace("\\", "/").startswith("//") or "\0" in path or not history._exists(path):
+            return ""
+        return str(Path(path))
     except (ValueError, OSError):
+        return ""
+
+
+def _app_metadata(root, entries, overlays, ready):
+    """Link only a recorded conversation/project pair. A single running
+    sidecar or a single registered project does not establish ownership.
+    """
+    owners = {cid: set() for backend, cid in entries if backend == "app"}
+    if not owners:
+        return {}
+    for cid, ids in owners.items():
+        if pid := history._text(overlays.get(("app", cid), {}).get("appProject")):
+            ids.add(pid)
+    for folder in _children(root / "sidecar_data"):
+        data = folder / "data"
+        if (folder.name != "hmux" and not folder.name.startswith("hmux-") and data not in ready.values()
+                or not history._stat(folder, directory=True)):
+            continue
+        for path in _children(data):
+            if path.suffix != ".json" or path.stem not in owners:
+                continue
+            try:
+                session = json.loads(_read(path))
+            except (ValueError, RecursionError):
+                continue
+            if (isinstance(session, dict) and session.get("conversationId") == path.stem
+                    and (pid := history._text(session.get("project")))):
+                owners[path.stem].add(pid)
+    if not any(owners.values()):
+        return {}
+    projects = {}
+    try:
+        for item in agy_app._read_project_files():
+            pid = item["projectId"]
+            projects[pid] = item if pid not in projects else None
+    except (OSError, ValueError, RecursionError, TypeError):
+        pass
+    metadata = {}
+    for cid, ids in owners.items():
+        if len(ids) > 1:
+            metadata[cid] = {"resumeAvailable": False, "reason": "project"}
+        elif ids:
+            pid, = ids
+            if not _CLI_ID.fullmatch(pid) or ".." in pid:
+                metadata[cid] = {"resumeAvailable": False, "reason": "project"}
+                continue
+            metadata[cid] = {"projectId": pid}
+            if project := projects.get(pid):
+                metadata[cid].update(projectName=history.display_text(project["name"])[:120],
+                                     cwd=_project_folder(project))
+    return metadata
+
+
+def _same_store(storage, expected):
+    try:
+        return (isinstance(storage, str) and Path(storage).is_absolute()
+                and Path(storage).resolve() == expected.resolve())
+    except (ValueError, OSError, RuntimeError):
         return False
+
+
+def _local_overlay(backend, storage, app_root, cli_root):
+    if not storage:  # Legacy overlays lack a profile, require native evidence for continuation.
+        return True
+    if backend == "cli":
+        return _same_store(storage, cli_root)
+    if not isinstance(storage, str):
+        return False
+    sidecar = Path(storage).parent.name
+    return bool(sidecar and sidecar != ".." and _same_store(storage, app_root / "sidecar_data" / sidecar / "data"))
 
 
 def _find(args, target=None):
@@ -199,38 +289,55 @@ def _find(args, target=None):
     store = SessionOverlayStore(config["effectiveStateDir"])
     driver = AgyDriver(store, driver_config=config.get("drivers", {}).get("agy"))
     installed = bool(driver.resolve_binary()[0])
-    projects = _ready_projects() if not target or target[0] == "app" else set()
-    overlays = dict(_overlays(store))
+    projects = _ready_projects() if not target or target[0] == "app" else {}
+    app_root, cli_root = roots(args)
+    overlays, conflicts = {}, set()
+    for key, session in _overlays(store):
+        storage = session.get("nativeStorageRoot")
+        if key in overlays or not _local_overlay(key[0], storage, app_root, cli_root):
+            conflicts.add(key)
+            continue
+        overlays[key] = session
     entries = {}
-    for backend, dirname in _ROOTS.items():
-        root = Path.home() / ".gemini" / dirname
+    for backend, root in (("app", app_root), ("cli", cli_root)):
         if (target and target[0] != backend) or not history._stat(root, directory=True):
             continue
         for cid, path, info, title, cwd in _native(root, backend, target):
             entries.setdefault((backend, cid), (path, info.st_mtime_ns // 1_000_000, title, cwd))
     for key, row in overlays.items():
         if not target or key == target:
+            if installed and key[0] == "cli" and key not in entries and not row.get("nativeStorageRoot"):
+                conflicts.add(key)
             meta = store.meta_path("agy", row["sessionId"])
             if info := history._stat(meta):
                 entries.setdefault(key, (None, info.st_mtime_ns // 1_000_000, "", ""))
+    app = _app_metadata(app_root, entries, overlays, projects)
     for (backend, cid), (path, updated, title, cwd) in entries.items():
         session = overlays.get((backend, cid), {})
         title = " ".join(history.display_text(title or history._text(session.get("title"))).split())[:120]
-        if backend == "cli":
-            cwd = history._text(session.get("cwd")) or cwd or str(Path.cwd())
-            available = installed
-        else:
-            cwd = ""  # The App owns the project. A runner cwd is not its working directory.
-            project = history._text(session.get("appProject"))
-            available = project in projects if project else bool(projects)
         row = dict(source="agy", nativeId=f"{backend}:{cid}", backend=backend, title=title or cid[:8],
-                   cwd=cwd, updated=updated, resumeAvailable=available)
-        if not available:
-            row["reason"] = "sidecar" if backend == "app" else "cli"
-        elif backend == "app" and (not path or path.name != "transcript.jsonl"):
-            row.update(resumeAvailable=False, reason="transcript")
-        if backend == "cli" and not _has_cwd(cwd):
-            row["missingCwd"] = True
+                   cwd="", updated=updated, resumeAvailable=True)
+        if backend == "cli":
+            cwd = history._cwd(session.get("cwd")) or cwd
+            row["cwd"] = cwd or str(Path.cwd())
+            if not cwd or session.get("cwdFallback"):
+                row["cwdFallback"] = True
+            if not history._exists(row["cwd"]):
+                row["missingCwd"] = True
+            if not installed:
+                row.update(resumeAvailable=False, reason="cli")
+        else:
+            row.update(app.get(cid, {}))
+            project = row.get("projectId")
+            if not projects or project and project not in projects:
+                row.update(resumeAvailable=False, reason="sidecar")
+            elif not path or path.name != "transcript.jsonl":
+                row.update(resumeAvailable=False, reason="transcript")
+            elif project and session.get("nativeStorageRoot") and not _same_store(
+                    session["nativeStorageRoot"], projects[project]):
+                conflicts.add((backend, cid))
+        if (backend, cid) in conflicts:
+            row.update(resumeAvailable=False, reason="profile")
         if target:
             row.update(_transcript(path) if path else history.bounded_messages(
                 _event_messages(store, session), truncated=True))
@@ -251,14 +358,17 @@ def preview(native_id, args):
 def adopt(workspace, record):
     """Bind only a server-resolved preview, preserving the original backend."""
     backend, cid = _ref(record["nativeId"])
+    if record.get("reason") in ("profile", "project"):
+        raise ValueError("Antigravity history belongs to a different or ambiguous project or profile.")
     if backend == "cli":
         if not record["resumeAvailable"]:
             raise ValueError(AgyDriver.install_hint)
         cwd = Path(record["cwd"])
-        if not _has_cwd(cwd):
+        if not history._exists(cwd):
             raise ValueError("Restore the original Antigravity CLI project directory before resuming.")
         return adopt_detached(workspace, harness="agy", native_id=cid, cwd=cwd, title=record["title"],
-                              root=Path.home() / ".gemini" / _ROOTS["cli"], extra={"backend": "cli"})
+                              root=roots(workspace.args)[1],
+                              extra={"backend": "cli", "cwdFallback": bool(record.get("cwdFallback"))})
 
     if not record["resumeAvailable"]:
         if record.get("reason") == "transcript":
@@ -277,11 +387,16 @@ def adopt(workspace, record):
             raise ValueError("Antigravity session changed. Refresh the library.")
         if session.get("status") in ACTIVE_SESSION_STATUSES:
             raise RuntimeError("This Antigravity conversation is busy. Wait for the current turn to finish.")
+        project = record.get("projectId")
+        if session.get("appProject") and session["appProject"] != project:
+            raise ValueError("The Antigravity App project changed. Refresh the library.")
         if session.get("appProject") and session.get("appRequest"):
             sid = session["sessionId"]
         else:
-            result = workspace.cli("agy-app", "adopt", f"--conversation={cid}")
-            if result.get("status") != "adopted" or result.get("conversationId") != cid:
+            options = [f"--project={project}"] if project else []
+            result = workspace.cli("agy-app", "adopt", f"--conversation={cid}", *options)
+            if (result.get("status") != "adopted" or result.get("conversationId") != cid
+                    or project and result.get("project") != project):
                 raise RuntimeError("Could not adopt this Antigravity App conversation.")
             sid = validate_session_id(result.get("sessionId"))
-        return {"harness": "agy", "session": sid, "cwd": ""}
+        return {"harness": "agy", "session": sid, "cwd": record["cwd"]}

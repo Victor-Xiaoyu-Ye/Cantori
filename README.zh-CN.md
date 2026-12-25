@@ -2,7 +2,7 @@
 
 # Harness Mux · GUI + CLI
 
-**把 Codex、Claude Code 和 Antigravity 的旧对话带进同一间会议室，接着上次的工作继续。**
+**把 Codex、Claude Code、Antigravity、DSH 和 Pi 的旧对话拉进同一场会议，接着上次的工作继续。**
 
 本仓库基于 <a href="https://github.com/xukp20/harness-mux">xukp20/harness-mux</a>，新增浏览器图形界面，保留原有 <code>hmux</code> 命令行功能。
 
@@ -63,19 +63,23 @@ hmux web
 
 </details>
 
-请保持终端运行，勿分享启动链接。想先体验界面，可以点击左侧「最近会议」中标有「示例」的会议，全程不会调用模型。退出时在终端按 Ctrl+C。
+如果之前已使用过旧版，可在上面的命令中把 `uvx` 改成 `uvx --refresh` 刷新缓存。请保持终端运行，勿分享启动链接。想先体验界面，可以点击左侧「最近会议」中标有「示例」的会议，全程不会调用模型。退出时在终端按 Ctrl+C。
 
 ### 从上次的对话继续
 
-![首次打开时选择 Codex、Claude Code 和 Antigravity 历史来源](assets/diagrams/zh-CN/web-history.png)
+![首次打开时选择五种本机历史来源](assets/diagrams/zh-CN/web-history.png)
 
-1. **选择来源。** 首次打开时勾选想接入的工具，按标题或项目搜索，点开预览，再勾选具体对话。也可以先跳过，以后从侧栏的「接入历史」进入。
+1. **选择来源。** 首次打开时，界面会读取当前用户的本地工具配置。勾选来源，按标题或项目搜索，点开预览，再勾选具体对话。选择项目后点「项目内各选最新」，可以一次选中每款可用原生工具的最近一条可续聊记录。也可以先跳过，以后从侧栏的「接入历史」进入。
 2. **各自续聊，或一起开会。** 点击「导入所选」，每条对话都会出现在侧栏。选中 **2–8 条**后点击「导入并编排」，即可组成团队。每位成员保留自己的原会话上下文。点右侧图中的成员可以单独追问，点中心回到全员讨论。
 3. **核对目录和接收方，再发送。** 例如，让 Codex 检查实现，Claude Code 查找遗漏的边界条件，Antigravity 评估性能风险。需要让其他成员看到某段原文时，点「分享节选」编辑后加入会议草稿。
 
+**下次接着工作。** 勾选自动发现后，从项目目录启动或切回窗口，侧栏的「项目动态」会列出该目录新发现的对话，点开才保存引用。重新启动时会恢复这个目录上次打开的会议、成员和讨论方式。进入「接入历史」→「更多 Agent 与历史来源」可核对扫描目录、开关自动发现。
+
+**还可以邀请哪些 Agent？** 在「邀请 Agent」中展开「更多 Agent · 可选 ACP」，可查看 Cursor、OpenCode、GitHub Copilot、Gemini CLI、Qwen Code、Factory Droid 和自定义配置。这里的历史接入只覆盖已有的 hmux ACP 会话。是否能续聊取决于工具的恢复能力。五款原生工具都无需配置 ACP。
+
 扫描与导入都在本机完成，不调用模型。工作区保存引用、标题和项目信息，请保留原始文件，以便预览和续聊。**Antigravity App** 要续接原对话，需要原项目的 [sidecar 服务](docs/zh-CN/harnesses/gemini.md#5-antigravity-app-原生会话)。离线时可以检查节选，带到新 CLI 对话或加入会议草稿。**Antigravity CLI** 可通过 `agy` 直接续聊。
 
-![从三条历史对话组成团队，图中为示例数据](assets/diagrams/zh-CN/web-room.png)
+![从五条历史对话组成团队，图中为示例数据](assets/diagrams/zh-CN/web-room.png)
 
 ### 开第一场会议
 

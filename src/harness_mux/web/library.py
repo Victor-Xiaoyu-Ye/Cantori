@@ -2,12 +2,51 @@
 from __future__ import annotations
 
 from collections import defaultdict
+import json
+import os
 from pathlib import Path
+import re
 import uuid
 
 from ..state import FileLock, atomic_json, read_json
 
-NAMES = {"codex": "Codex", "claude": "Claude Code", "agy": "Antigravity"}
+NAMES = {"codex": "Codex", "claude": "Claude Code", "agy": "Antigravity",
+         "dsh": "DSH", "pi": "Pi", "acp": "ACP"}
+
+
+def adapter(source):
+    # A fixed dispatch table, never a user-supplied module or executable.
+    from . import acp_history, antigravity, dsh_history, pi_history
+    return {"agy": antigravity, "dsh": dsh_history, "pi": pi_history, "acp": acp_history}[source]
+
+
+def roots(source, args):
+    if source in ("codex", "claude"):
+        from . import history
+        return history.roots(source, args)
+    return adapter(source).roots(args)
+
+
+def _key(paths):
+    canonical = [os.path.normcase(os.path.abspath(p)) for p in paths]
+    return uuid.uuid5(uuid.NAMESPACE_URL, json.dumps(canonical)).hex
+
+
+def profile(paths):
+    # Keep selected sources and last-room pointers separate when a user switches CLI homes.
+    return _key([Path.home(), *(p for s in NAMES if s != "acp" for p in paths[s])])
+
+
+def locations(args):
+    paths = {}
+    for source in NAMES:
+        try:
+            paths[source] = [str(path) for path in roots(source, args)]
+        except (OSError, ValueError, RuntimeError):
+            # One malformed home must not prevent other drivers from loading.
+            # The source-specific list action reports the error in the picker.
+            paths[source] = []
+    return paths
 
 
 def reference(data):
@@ -21,23 +60,21 @@ def reference(data):
 
 
 def scan(source, args):
-    if source == "agy":
-        from . import antigravity
-        return antigravity.scan(args)
-    if source not in ("claude", "codex"):
+    if source not in NAMES:
         raise ValueError("Unknown history source")
-    from . import history
-    return history.scan(source, args)
+    if source in ("codex", "claude"):
+        from . import history
+        return history.scan(source, args)
+    return adapter(source).scan(args)
 
 
 def preview(ref, args):
     source, native = reference(ref)
-    if source == "agy":
-        from . import antigravity
-        record = antigravity.preview(native, args)
-    else:
+    if source in ("codex", "claude"):
         from . import history
         record = history.preview(source, native, args)
+    else:
+        record = adapter(source).preview(native, args)
     if not record or reference(record) != (source, native):
         raise ValueError("Conversation no longer available")
     return record
@@ -46,24 +83,27 @@ def preview(ref, args):
 def bind(workspace, ref):
     """Resolve again against the local store at send time. No client-supplied paths."""
     record = preview(ref, workspace.args)
-    if record["source"] == "agy":
-        from . import antigravity
-        return antigravity.adopt(workspace, record)
-    from . import adoption
-    return adoption.adopt(workspace, record)
+    if record["source"] in ("codex", "claude"):
+        from . import adoption
+        return adoption.adopt(workspace, record)
+    return adapter(record["source"]).adopt(workspace, record)
 
 
-def room_id(source, native):
-    return uuid.uuid5(uuid.NAMESPACE_URL, f"hmux:local:{source}:{native}").hex
+def room_id(source, native, scope=""):
+    return uuid.uuid5(uuid.NAMESPACE_URL, f"hmux:local:{source}:{native}{scope}").hex
 
 
 def link(workspace, selections):
-    if not isinstance(selections, list) or not 1 <= len(selections) <= 1000:
-        raise ValueError("Choose 1–1000 conversations")
+    if not isinstance(selections, list) or not 1 <= len(selections) <= 1500:
+        raise ValueError("Choose 1–1500 conversations")
     groups = defaultdict(set)
+    totals = defaultdict(int)
     for item in selections:
         source, native = reference(item)
         groups[source].add(native)
+        totals[source] += 1
+        if totals[source] > 250:
+            raise ValueError("Choose up to 250 conversations per source")
     records = {}
     for source, ids in groups.items():
         for row in scan(source, workspace.args):
@@ -75,7 +115,11 @@ def link(workspace, selections):
     rooms = []
     with FileLock(workspace.directory / "rooms.lock"):
         for source, native in dict.fromkeys(map(reference, selections)):
+            # Reuse unscoped rooms created by the original importer on upgrade.
             key = room_id(source, native)
+            previous = read_json(workspace.directory / (key + ".json"))
+            if not previous or previous.get("profile", workspace.profile) != workspace.profile:
+                key = room_id(source, native, ":" + workspace.profile)
             rooms.append(key)
             path = workspace.directory / (key + ".json")
             if path.exists():
@@ -86,9 +130,16 @@ def link(workspace, selections):
             ref = {"source": source, "nativeId": native}
             person = dict(key=uuid.uuid4().hex, name=NAMES[source], harness=source, role="",
                           cwd=cwd, origin=ref, originTitle=title)
+            if source == "acp":
+                person.update(agent=row["agent"], name=row["agent"])
             room = dict(id=key, title=title, members=[person], messages=[], mode="parallel",
                         cwd=cwd if cwd and not row.get("missingCwd") else str(Path.cwd()))
+            if row.get("projectName"):
+                room["projectName"] = row["projectName"]
+            if row.get("cwdFallback") or not cwd or row.get("missingCwd"):
+                room["unassigned"] = True
             atomic_json(path, dict(id=key, revision=1, title=title, origin=ref, room=room,
+                                   profile=workspace.profile,
                                    updated=row.get("updated") or 0))
     return rooms
 
@@ -97,6 +148,9 @@ def summary(record):
     row = {k: record[k] for k in ("id", "title", "updated", "origin") if k in record}
     room = record.get("room", {})
     row["cwd"] = room.get("cwd")
+    for key in ("projectName", "unassigned"):
+        if key in room:
+            row[key] = room[key]
     members = room.get("members")
     if not isinstance(members, list):
         members = []  # Older records can have missing or malformed members.
@@ -104,14 +158,41 @@ def summary(record):
     return row
 
 
-def welcome_path(workspace):
-    return workspace.directory / "preferences" / "welcome.json"
+def _preferences(workspace):
+    return workspace.directory / "preferences" / workspace.profile
 
 
 def welcomed(workspace):
-    return bool(read_json(welcome_path(workspace), {}).get("done"))
+    path = _preferences(workspace) / "welcome.json"
+    return bool(read_json(path, {}).get("done"))
 
 
 def finish_welcome(workspace):
-    atomic_json(welcome_path(workspace), {"done": True})
+    atomic_json(_preferences(workspace) / "welcome.json", {"done": True})
+    return {}
+
+
+def preferences(workspace):
+    choices = read_json(_preferences(workspace) / "sources.json", {}).get("sources", [])
+    # No transcripts or draft content. The key is always the server's launch directory.
+    last = read_json(_preferences(workspace) / (_key([Path.cwd()]) + ".json"), {}).get("id")
+    return {"lastRoom": last, "followed": [s for s in NAMES if isinstance(choices, list) and s != "acp" and s in choices]}
+
+
+def follow(workspace, sources):
+    if not isinstance(sources, list) or any(not isinstance(s, str) or s not in NAMES or s == 'acp' for s in sources):
+        raise ValueError("Choose valid history sources")
+    choices = [s for s in NAMES if s in sources]
+    atomic_json(_preferences(workspace) / "sources.json", {"sources": choices})
+    return choices
+
+
+def remember(workspace, key):
+    if not isinstance(key, str) or (key and not re.fullmatch(r"[a-f0-9]{32}", key)):
+        raise ValueError("Invalid meeting ID")
+    if key:
+        record = read_json(workspace.directory / (key + ".json"))
+        if not record or record.get("profile", workspace.profile) != workspace.profile:
+            raise ValueError("Meeting unavailable")
+    atomic_json(_preferences(workspace) / (_key([Path.cwd()]) + ".json"), {"id": key})
     return {}

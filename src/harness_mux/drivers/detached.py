@@ -149,8 +149,9 @@ class DetachedCliDriver:
 
         for candidate in self.candidate_binary_paths():
             searched.append(str(candidate))
-            if candidate.is_file():
-                return str(candidate), searched
+            with suppress(OSError):
+                if candidate.is_file() and (os.name == "nt" or os.access(candidate, os.X_OK)):
+                    return str(candidate), searched
 
         return None, searched
 

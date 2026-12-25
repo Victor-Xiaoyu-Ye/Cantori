@@ -1,5 +1,5 @@
 import { api, avatar, btn, clock, close, el, icon, modal, names, t, tool } from './ui.js'
-import {availability} from './welcome.js'
+import {availability, sourceLabel} from './welcome.js'
 
 const records = new WeakMap()
 const selected = new WeakMap()
@@ -26,6 +26,7 @@ export function contextPanel(env, room, reply, transfer, update) {
   const tabs = el('.thread-tabs')
   const timeline = el('.transcript')
   const firstSend = room.messages[0]?.time
+  let expanded = false
   let current = selected.get(room)
   if (!people.includes(current)) current = people[0]
   const at = ms => new Date(ms).toLocaleDateString(document.documentElement.lang,
@@ -40,13 +41,16 @@ export function contextPanel(env, room, reply, transfer, update) {
       current=p
       selected.set(room,p)
       draw(true)
-    },avatar(p.harness),el('span.cut',p.name),
+    },avatar(p.harness,p.agent),el('span.cut',p.name),
     blocked(env,p) && records.get(p)?.data ? icon('alert',14) : null)))
-    const source = names[m.harness] + (record?.backend ? ' ' + record.backend.toUpperCase() : '')
-    const rows = (record?.messages || []).filter(item=>!firstSend || !item.time || item.time < firstSend)
-    const details = el('details.history-block',{open:!firstSend},
+    const source = sourceLabel({source:m.harness,agent:m.agent}) + (record?.backend ? ' ' + record.backend.toUpperCase() : '')
+    // Native turns can also arrive from another client after the first meeting.
+    // Keep the complete preview in its own foldout, separate from the meeting log.
+    const rows = record?.messages || []
+    const details = el('details.history-block',{open:!firstSend || expanded},
       el('summary',el('span.cut',{title:m.originTitle},m.originTitle),
         el('small',record ? source + ' · ' + rows.length : source)))
+    details.ontoggle = ()=>{ if (details.isConnected) expanded=details.open }
     const notice = el('.context-tools.bar')
     const status = reason || t('沿用原会话上下文','Resume with original context')
     notice.append(el('.line',icon(reason?'alert':'link',14),status))
@@ -55,17 +59,18 @@ export function contextPanel(env, room, reply, transfer, update) {
       notice.append(btn('soft',label,()=>transfer(m,rows),icon('split',15),label))
     }
     if (record) {
+      if (firstSend) details.append(el('small',t('原对话也会包含从本会议发送的消息。','The native thread may also include messages sent from this meeting.')))
       if (record.truncated) details.append(el('small',t('仅显示最近的可用节选','Showing recent excerpts')))
       if (!rows.length) details.append(el('small',t('未找到可预览文本','No text available to preview')))
       for (const msg of rows) {
         if (msg.role==='user') details.append(el('.question',el('.bubble',msg.text)))
-        else details.append(el('.answer',avatar(m.harness),el('.grow',
+        else details.append(el('.answer',avatar(m.harness,m.agent),el('.grow',
           el('.line',el('strong',m.name),msg.time ? el('small',at(msg.time)) : null),reply(msg.text))))
       }
     }
     const retry = t('刷新原会话','Refresh original conversation')
     const header = el('.bar.context-head',el('.line',icon('history',16),t('原对话','History'),tabs),
-      tool('round',retry,()=>{ readOriginal(m,ready); draw(); update() }))
+      tool('round',retry,()=>{ expanded=true; readOriginal(m,ready); draw(); update() }))
     const foot = people.length>1 ? t('成员分别保留自己的对话上下文。','Each participant keeps its own context.') : ''
     timeline.replaceChildren(details,notice,foot ? el('small.context-note',foot) : null)
     panel.replaceChildren(header,timeline)

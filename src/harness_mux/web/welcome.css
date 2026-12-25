@@ -16,14 +16,16 @@ body:not(.dark) :is(.nucleus,.wordmark img,.hub img) { filter:brightness(.63) sa
 .intro { margin:auto; width:min(1100px,100%); text-align:center; padding-bottom:15px }
 .intro h1 { margin:16px auto 10px; letter-spacing:-1.25px; font-size:clamp(32px,3.3vw,46px); font-weight:600 }
 .intro p { font-size:16px; color:var(--muted); text-wrap:balance }
-.sources { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; width:min(100%,720px); margin:36px auto 30px }
+.sources { display:grid; grid-template-columns:repeat(5,1fr); gap:12px; width:min(100%,958px); margin:32px auto 8px }
 .source {
   display:block; padding:20px 21px 18px; border:1px solid var(--line); border-radius:18px;
   background:var(--card); position:relative; isolation:isolate; overflow:hidden;
   --tone:var(--green);
 }
 .source.claude { --tone:#ed8b61 }
-.source.agy { --tone:#779aff }
+.source.agy { --tone:#9b8bff }
+.source.dsh { --tone:#608cff }
+.source.pi { --tone:#bbbdda }
 .source::before {
   content:""; z-index:-1; position:absolute; inset:0;
   background:radial-gradient(ellipse at 3% 0%,color-mix(in srgb,var(--tone) 16%,transparent),transparent 80%);
@@ -53,7 +55,8 @@ body:not(.dark) :is(.nucleus,.wordmark img,.hub img) { filter:brightness(.63) sa
 .pick-search { margin:0 6px; padding-left:11px; border:1px solid var(--line); border-radius:10px; color:var(--muted); background:var(--paper) }
 .pick-search input { padding-left:0; border:none; color:var(--ink); background:transparent; outline:0 }
 .pick-search:focus-within { border-color:var(--focus) }
-.pick-tabs { display:flex; flex-wrap:wrap; margin:14px 6px 6px; gap:4px }
+.pick-tabs { display:flex; flex-wrap:nowrap; overflow:auto; margin:10px 6px 6px; gap:3px }
+.pick-tabs .filter { flex:none; padding:6px 8px }
 .filter { font-size:12px; padding:6px 10px; border-radius:8px; color:var(--muted) }
 .filter.active,.pick-item.current { background:var(--tint); color:var(--green) }
 .pick-filter { color:var(--muted); font-size:12px; margin:1px 8px 5px }
@@ -85,7 +88,9 @@ body:not(.dark) :is(.nucleus,.wordmark img,.hub img) { filter:brightness(.63) sa
 @media(max-width:900px) {
   .pick-grid { grid-template-columns:50% 50% }
   .date { display:none }
-  .source { padding:16px }
+  .source { padding:14px }
+  .source strong { font-size:15px }
+  .source small { font-size:12px }
   .sample-heading,.sample { padding:15px }
   .filter { padding:5px 6px }
 }
@@ -95,8 +100,8 @@ body:not(.dark) :is(.nucleus,.wordmark img,.hub img) { filter:brightness(.63) sa
   .intro h1 { font-size:28px }
   .intro p { font-size:14px; padding:0 8px }
   .field-art { height:clamp(146px,22vh,210px) }
-  .sources { grid-template-columns:1fr; gap:9px; margin:24px auto; max-width:400px }
-  .source { display:grid; grid-template-columns:37px 1fr; column-gap:10px; padding:12px 17px; border-radius:14px; align-items:center }
+  .sources { grid-template-columns:1fr; gap:7px; margin:20px auto 8px; max-width:400px }
+  .source { display:grid; grid-template-columns:37px 1fr; column-gap:10px; padding:8px 17px; border-radius:14px; align-items:center }
   .source .bar { grid-row:span 2; margin:0 }
   .source strong { font-size:15px }
   .source small { font-size:12px; margin:0 }
@@ -115,16 +120,70 @@ body:not(.dark) :is(.nucleus,.wordmark img,.hub img) { filter:brightness(.63) sa
   .sample-heading h2 { font-size:15px; margin:4px 0 }
   .sample { overflow:visible }
   .pick-tabs { margin:7px 5px 0 }
+  .pick-tabs .filter { padding:4px 5px }
   .pick-filter { margin:0 8px 2px }
   .pick-title { padding:8px 10px 8px 0 }
   .pick-actions { flex-direction:column; gap:8px }
-  .pick-actions small { font-size:12px }
+  .pick-actions small { font-size:11px }
   .pick-actions button { padding:8px 10px; font-size:13px }
 }
 @media(max-height:730px) and (min-width:721px) {
   .welcome-top { height:52px }
-  .sources { margin:22px auto }
+  .sources { margin:18px auto 5px }
   .source .bar { margin-bottom:16px }
   .intro h1 { margin:6px auto }
   .stage { padding-bottom:2vh }
+}
+
+/* Sources, project matching and opt-in discovery */
+[hidden] { display:none !important }
+.source-tools { justify-content:center; gap:4px; margin:8px auto 18px; color:var(--muted) }
+.source-tools .tool svg { width:15px }
+.extra-selected:not(:empty) { color:var(--green) }
+.pick-project { margin:7px 7px 0; padding:0 9px; color:var(--muted) }
+.project-select { border:none; background:var(--side); padding:7px 3px; font-size:13px; color:var(--ink) }
+.pick-filter .soft.suggest { padding:4px 10px; font-size:12px; color:var(--ink); background:var(--hover) }
+.pick-filter .suggest:disabled { opacity:.5 }
+.pick-help { display:grid; gap:5px }
+.origins { width:min(100%,730px); margin:auto; border-radius:19px; padding:24px 30px;
+  background:var(--card); box-shadow:var(--shadow); border:1px solid var(--line); display:grid; gap:14px; grid-template-columns:minmax(0,1fr) }
+.origins h2 { font-size:22px }
+.origins h3 { margin-top:6px }
+.source-list { display:grid; grid-template-columns:minmax(0,1fr) }
+.locator { display:flex; gap:14px; align-items:center; cursor:pointer; padding:12px 0; border-bottom:1px solid var(--line) }
+.locator:first-child { border-top:1px solid var(--line) }
+.locator .avatar { width:24px; height:24px }
+.locator small { overflow-wrap:anywhere; flex:1 }
+.locator code { color:var(--muted); margin-top:3px; font-size:11px }
+.locator input,.follow input { appearance:auto; width:16px; height:16px; flex:none; accent-color:var(--key); cursor:pointer }
+.follow { font-size:13px; cursor:pointer; gap:8px }
+.profile-list { display:flex; gap:7px 14px; flex-wrap:wrap }
+.profile { font-size:12px; gap:6px; color:var(--muted); padding:6px 9px; border-radius:7px; background:var(--side); overflow-wrap:anywhere }
+.profile .avatar { width:16px; height:16px }
+.profile.detected { background:var(--tint); color:var(--green) }
+.discovered .caption { margin-bottom:2px; margin-top:12px }
+.discovered small { margin:6px 11px }
+.adapter-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(176px,100%),1fr)); margin:8px 0 0; gap:3px }
+.adapter-grid .row { padding:7px; gap:7px; font-size:13px; overflow-wrap:anywhere }
+.adapter-grid .avatar { width:23px; height:23px }
+.adapter-grid small { font-size:11px }
+.adapter-grid .row > svg { width:14px }
+.more-agents .row:disabled { opacity:.68 }
+@media(max-width:720px) {
+  .intro .field-art { height:clamp(104px,16vh,160px) }
+  .intro h1 { margin-top:6px }
+  .privacy { margin-top:10px }
+  .source-tools { margin:0 auto 8px }
+  .source small { margin:0 }
+  .origins { padding:14px; gap:12px }
+  .origins h2 { font-size:17px }
+  .origins .bar > * { flex-shrink:0 }
+  .origins .bar small { flex:1; min-width:0 }
+  .origins .primary { padding:8px 12px }
+  .locator { gap:8px }
+  .profile-list { gap:6px }
+  .pick-project { margin-top:4px }
+  .pick-filter .soft.suggest { padding:4px 7px; font-size:11px }
+  .follow { font-size:12px }
+  .pick-actions { gap:6px }
 }

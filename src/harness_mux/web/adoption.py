@@ -38,7 +38,7 @@ def adopt(workspace, record):
 def adopt_detached(workspace, *, harness, native_id, root, cwd, title, extra=None):
     """Bind a trusted native history item to a single detached CLI session."""
     store = SessionOverlayStore(workspace.directory.parent)
-    label = {"agy": "Antigravity", "claude": "Claude"}[harness]
+    label = {"agy": "Antigravity", "claude": "Claude", "dsh": "DSH", "pi": "Pi"}[harness]
     root, cwd = Path(root).resolve(), Path(cwd).resolve()
     # Serialize lookup + creation across browser tabs and web servers. Keep this
     # separate from the worker's nonblocking native-session lock so a repeated

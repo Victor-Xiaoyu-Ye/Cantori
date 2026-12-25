@@ -18,7 +18,7 @@ hmux [-V|--version] [--config-file PATH] [--home PATH] [--state-dir PATH] [--bus
 
 ### 接入已有对话
 
-1. 首次打开时，勾选 **Codex**、**Claude Code**、**Antigravity** 中的一个或多个来源，点击「选择对话」。也可以先跳过，随时从侧栏的「接入历史」重新打开。
+1. 首次打开时，勾选 **Codex**、**Claude Code**、**Antigravity**、**DSH**、**Pi** 中的一个或多个来源，点击「选择对话」。也可以先跳过，随时从侧栏的「接入历史」重新打开。
 2. 按标题或项目目录搜索。点击标题预览最近的消息，再勾选要接入的对话。点击「导入所选」，每条对话会单独出现在工作区，重复导入会保留已有条目。
 3. 选中 **2–8 条**对话，点击「导入并编排」即可组队。例如，把负责实现的 Codex 对话和负责审查的 Claude Code 对话拉进同一场圆桌讨论。发送前请逐一核对成员的工作目录。
 
@@ -33,6 +33,16 @@ hmux [-V|--version] [--config-file PATH] [--home PATH] [--state-dir PATH] [--bus
 | Claude Code | 默认在 `~/.claude/projects`，设置 `CLAUDE_CONFIG_DIR` 后改为读取该目录下的 `projects`。原项目目录必须存在。 |
 | Antigravity CLI | 位于 `~/.gemini/antigravity-cli`，通过 `agy` 命令行续聊。缺少原目录信息时，hmux 会使用启动时的目录，请仔细核对。 |
 | Antigravity App | 位于 `~/.gemini/antigravity`，关闭 App 也可预览本机记录。要在原会话续聊，需在原项目中运行 [App sidecar](harnesses/gemini.md#5-antigravity-app-原生会话)，可用 `hmux agy-app doctor` 检查。 |
+| DSH | 扫描 `~/.dsh/sessions` 或 `DSH_HOME` 下的 `sessions`。支持默认 JSONL 和 Zstandard 压缩文件，续聊使用原生会话 ID。自定义预设可预览，不直接交给 headless 驱动。自定义 SQLite 后端暂不支持。 |
+| Pi | 默认目录为 `~/.pi/agent/sessions`。支持 `PI_CODING_AGENT_DIR`、`PI_CODING_AGENT_SESSION_DIR` 和用户设置中的 `sessionDir`。预览当前分支，续聊时核对原文件、会话 ID、项目和创建时间。 |
+| 可选 ACP | 在「更多 Agent 与历史来源」勾选已有的 hmux ACP 会话，预览只展示保存的回复节选。支持 Cursor、OpenCode、GitHub Copilot、Gemini CLI、Qwen Code、Factory Droid 及自定义配置。只支持单轮的工具可带节选另开对话。 |
+
+### 按项目继续
+
+- 在选择页指定项目，点「项目内各选最新」，用该目录下各原生工具最新的可续聊对话替换当前勾选。未指定项目时使用启动目录。不自动邀请 ACP 工具。
+- 可在导入时勾选自动发现，或从「接入历史」→「更多 Agent 与历史来源」选择要关注的原生工具。启动和切回窗口时会检查这些工具，侧栏只推荐与启动目录匹配的记录。点击刷新图标可立即更新。未打开的推荐不会写入会议库。
+- 启动目录决定上次会议的位置，切换工具的用户数据目录会切换工作区配置。每种配置单独记录来源偏好和上次打开的会议。以前版本未标记配置的会议仍在原状态目录中可用。重新打开不会重发消息。切回原 CLI 产生的新消息，可在「原对话」中刷新查看。
+- 扫描发生在运行 hmux 的电脑和系统账户下。Windows、WSL、容器与远程主机的用户目录可能不同。请在保存历史的环境中运行 hmux。可在「更多 Agent 与历史来源」中核对实际扫描位置，调整环境变量后重启。找不到可执行文件时使用 `hmux harness doctor --format text` 检查。
 
 ### 开会与协作
 

@@ -143,3 +143,126 @@ def test_native_paths_are_never_supplied_by_browser_or_indexes(tmp_path, monkeyp
     except OSError:
         pytest.skip("links unavailable")
     assert history.scan("claude", None) == []
+
+
+def test_roots_follow_only_current_profile_without_creating_it(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    assert history.roots("codex", None) == [tmp_path / ".codex" / "sessions"]
+    assert history.roots("claude", None) == [tmp_path / ".claude" / "projects"]
+    write(rollout(tmp_path / ".codex", A), meta(A))
+    write(tmp_path / ".claude" / "projects" / "old" / (A + ".jsonl"), claude("user", "other profile"))
+    monkeypatch.setenv("CODEX_HOME", "~/开发者 α")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "~/另一个账户")
+    args = SimpleNamespace(home=tmp_path / "环境 B")
+    assert history.roots("codex", None) == [tmp_path / "开发者 α" / "sessions"]
+    assert history.roots("codex", args) == [args.home / "sessions"]
+    assert history.roots("claude", args) == [tmp_path / "另一个账户" / "projects"]
+    assert history.scan("codex", args) == history.scan("claude", args) == []
+    assert not args.home.exists() and not (tmp_path / "另一个账户").exists()
+
+
+def test_codex_index_and_turn_context_recover_only_original_project(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    project = tmp_path / "库 📁"
+    project.mkdir()
+    write(tmp_path / "session_index.jsonl", {"id": A, "thread_name": "标题", "cwd": str(project)},
+          {"id": B, "thread_name": "后续上下文"}, {"id": C, "thread_name": "移动过的项目", "cwd": str(tmp_path)})
+    write(rollout(tmp_path, A), meta(A, cwd=None), message("user", "问题"))
+    write(rollout(tmp_path, B), meta(B, cwd=str(tmp_path / "gone")), message("user", "问题"),
+          {"type": "turn_context", "payload": {"cwd": str(project)}})
+    # A valid original cwd wins over a stale title index.
+    write(rollout(tmp_path, C), meta(C, cwd=str(project)), message("user", "问题"))
+    rows = history.scan("codex", None)
+    assert len(rows) == 3
+    for row in rows:
+        assert row["cwd"] == str(project) and not row.get("missingCwd")
+        item = history.preview("codex", row["nativeId"], None)
+        assert all(item[k] == v for k, v in row.items())
+        assert [m["text"] for m in item["messages"]] == ["问题"]
+
+
+def test_claude_index_requires_matching_project_and_session(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    folder = tmp_path / "projects" / "-not-a-reversible-path"
+    root = tmp_path / "项目一"
+    child = root / "subproject"
+    child.mkdir(parents=True)
+    for sid in (A, B, C):
+        write(folder / (sid + ".jsonl"), claude("user", "hi", sessionId=sid, cwd=""))
+    write(folder / "sessions-index.json", {"originalPath": str(root), "entries": [
+        {"sessionId": A, "fullPath": str(folder / (A + ".jsonl")), "projectPath": str(child)},
+        {"sessionId": B, "summary": "项目名称"},
+        {"sessionId": C, "fullPath": str(folder / (A + ".jsonl")), "projectPath": str(child)},
+    ]})
+    rows = {r["nativeId"]: r for r in history.scan("claude", None)}
+    assert rows[A]["cwd"] == str(child)
+    assert rows[B]["cwd"] == str(root) and rows[B]["title"] == "项目名称"
+    assert rows[C]["cwd"] == "" and rows[C]["missingCwd"]
+    assert history.preview("claude", C, None)["messages"] == [{"role": "user", "text": "hi"}]
+
+
+def test_claude_history_project_fallback_ignores_conflicting_and_sidechain_entries(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    folder = tmp_path / "projects" / "directory"
+    for sid in (A, B, C):
+        write(folder / (sid + ".jsonl"), claude("user", "hi", sessionId=sid, cwd=None))
+    (folder / "sessions-index.json").write_bytes(b"{broken index")
+    write(tmp_path / "history.jsonl", {"sessionId": A, "project": str(folder), "display": "ignored"},
+          {"sessionId": B, "project": str(folder)}, {"sessionId": B, "project": str(tmp_path)},
+          {"sessionId": C, "project": str(folder), "isSidechain": True})
+    rows = {r["nativeId"]: r for r in history.scan("claude", None)}
+    assert rows[A]["cwd"] == str(folder) and rows[A]["title"] == "hi"
+    assert all(rows[key]["missingCwd"] and not rows[key]["cwd"] for key in (B, C))
+    assert history.preview("claude", A, None)["cwd"] == str(folder)
+
+
+def test_codex_large_metadata_and_sparse_transcript_preserve_ownership(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    path = write(rollout(tmp_path, A), meta(A, cwd=None, base_instructions="x" * (2 * 1024 * 1024)))
+    with path.open("ab") as stream:
+        stream.truncate(64 * 1024 * 1024)
+        stream.write(b"\n\xffmalformed\n")
+        for row in ({"type": "turn_context", "payload": {"cwd": str(tmp_path)}}, message("user", "你好🌍"),
+                    meta(B, cwd=str(tmp_path.parent)), message("assistant", "another conversation")):
+            stream.write(json.dumps(row, ensure_ascii=False).encode() + b"\r\n")
+    result = history.preview("codex", A, None)
+    assert result["title"] == "你好🌍" and result["cwd"] == str(tmp_path)
+    assert [m["text"] for m in result["messages"]] == ["你好🌍"] and result["truncated"]
+
+
+def test_malformed_native_fields_do_not_break_other_sessions(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    folder = tmp_path / "projects" / "例"
+    path = write(folder / (A + ".jsonl"), claude("user", "文字\ud800", cwd="a\0b"),
+                 claude("assistant", "答复", cwd=["bad"]))
+    with path.open("ab") as stream:
+        stream.write(b"[" * 5000 + b"\n\xff\xfe\n{partial")
+    write(folder / (B + ".jsonl"), claude("user", "hello", sessionId=B, cwd=str(tmp_path)))
+    assert len(history.scan("claude", None)) == 2
+    item = history.preview("claude", A, None)
+    assert item["missingCwd"] and item["cwd"] == ""
+    assert item["title"] == "文字\ufffd"
+    json.dumps(item, ensure_ascii=False).encode("utf-8")
+    assert history.preview("claude", B, None)["cwd"] == str(tmp_path)
+
+
+def test_mixed_owners_cannot_supply_cwd_or_preview(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    write(rollout(tmp_path, A), message("user", "before metadata"), meta(A, cwd=None),
+          {"type": "turn_context", "payload": {"thread_id": B, "cwd": str(tmp_path)}},
+          message("user", "wrong session", session_id=B), message("user", "matching session"),
+          meta(B, cwd=str(tmp_path)), message("assistant", "after owner change"))
+    anonymous = claude("user", "anonymous", cwd=str(tmp_path))
+    del anonymous["sessionId"]
+    write(tmp_path / "projects" / "folder" / (A + ".jsonl"), anonymous,
+          claude("user", "wrong session", sessionId=B, cwd=str(tmp_path)),
+          claude("user", "matching session", cwd="../"))
+    for source in ("codex", "claude"):
+        item = history.preview(source, A, None)
+        assert item["missingCwd"] and item["cwd"] == ""
+        assert item["title"] == "matching session"
+        assert [m["text"] for m in item["messages"]] == ["matching session"]

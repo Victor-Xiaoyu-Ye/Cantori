@@ -79,6 +79,8 @@ def command_help():
 class Workspace:
     def __init__(self, args, directory):
         self.args = args
+        self.sources = library.locations(args)
+        self.profile = library.profile(self.sources)
         self.directory = directory
         self.options = ["--node=local"]
         for key in ("home", "config_file", "state_dir", "bus_dir", "binary", "app_socket", "as_agent", "sender"):
@@ -118,7 +120,7 @@ class Workspace:
             rows = []
             for path in self.directory.glob("*.json"):
                 record = read_json(path)
-                if record:
+                if record and record.get("profile", self.profile) == self.profile:
                     rows.append(library.summary(record))
             return sorted(rows, key=lambda row: row["updated"], reverse=True)
         key = field(data, "id")
@@ -127,6 +129,8 @@ class Workspace:
         path = self.directory / (key + ".json")
         with FileLock(self.directory / "rooms.lock"):
             record = read_json(path)
+            if record and record.get("profile", self.profile) != self.profile:
+                raise ValueError("Meeting unavailable for this profile")
             if op == "load" and record:
                 return record
             if data.get("revision") != (record or {}).get("revision", 0):
@@ -138,7 +142,7 @@ class Workspace:
                 raise ValueError("Meeting unavailable")
             if not isinstance(data["room"].get("members", []), list):
                 raise ValueError("Expected a list of meeting members")
-            record = dict(pick(record or {}, "origin"), id=key, revision=data["revision"] + 1,
+            record = dict(pick(record or {}, "origin"), id=key, profile=self.profile, revision=data["revision"] + 1,
                           updated=int(time.time() * 1000),
                           title=field(data["room"], "title"), room=data["room"])
             atomic_json(path, record)
@@ -148,6 +152,10 @@ class Workspace:
         op = field(data, "action")
         if op in {"history", "load", "save", "delete"}:
             return self.history(op, data)
+        if op == "workspace.focus":
+            return library.remember(self, data.get("id"))
+        if op == "workspace.follow":
+            return library.follow(self, data.get("sources"))
         if op == "welcome.done":
             return library.finish_welcome(self)
         if op == "native.list":
@@ -174,6 +182,9 @@ class Workspace:
             if cli := drivers.get("agy", {}).get("backends", {}).get("cli"):
                 drivers["agy"]["installed"] = cli["installed"]
             return {"version": __version__, "cwd": str(Path.cwd()), "welcomed": library.welcomed(self),
+                    "sources": self.sources, "windows": os.name == "nt",
+                    **library.preferences(self),
+                    "profiles": [pick(p, "name installed") for p in drivers.get("acp", {}).get("profiles", [])],
                     "drivers": {k: pick(v, "installed installedProfiles capabilities") for k, v in drivers.items()}}
         if op == "sessions":
             result = self.cli("list", "--harness=all", "--limit=100")

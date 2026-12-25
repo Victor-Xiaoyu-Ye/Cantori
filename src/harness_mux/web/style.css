@@ -104,7 +104,7 @@ textarea::placeholder,input::placeholder { color:var(--muted); opacity:.85 }
 .chip:last-child svg { color:#db942f }
 .count { margin-left:8px; padding:2px 6px }
 .avatar { width:32px; height:32px; flex:none; object-fit:contain; display:grid; place-items:center }
-.dark .avatar.pi { filter:invert(1) }
+.dark .avatar:is(.pi,.cursor,.copilot,.opencode) { filter:invert(1) }
 dialog {
   border:1px solid var(--line); color:inherit; background:var(--card); padding:23px; width:min(480px,94vw);
   max-height:88vh; border-radius:18px; box-shadow:0 24px 76px #0d0b2033; overflow-wrap:anywhere;
@@ -172,7 +172,7 @@ pre { padding:12px; background:var(--side); border-radius:10px; max-height:32vh;
 /* Orchestration panel */
 .team-rail {
   flex:none; width:clamp(244px,20vw,306px); background:var(--side); border-left:1px solid var(--line);
-  padding:21px 18px; display:flex; flex-direction:column; gap:15px; overflow:auto
+  padding:18px; display:flex; flex-direction:column; gap:13px; overflow:auto
 }
 .team-rail > * { flex:none }
 .rail-title { font-weight:600 }
@@ -180,7 +180,7 @@ pre { padding:12px; background:var(--side); border-radius:10px; max-height:32vh;
 .rail-title .tool,.team-mobile { display:none }
 .rail-mode { border:1px solid var(--line); background:var(--card); font-size:13px; width:100%; padding:10px 12px }
 .rail-mode svg:last-child { color:var(--muted) }
-.rail-caption { color:var(--muted); font-size:12px; margin-top:14px; font-weight:500 }
+.rail-caption { color:var(--muted); font-size:12px; margin-top:8px; font-weight:500 }
 .members { display:flex; flex-direction:column; gap:3px; align-items:stretch; margin:-6px -6px }
 .member { font-size:13px; gap:12px; padding:11px 8px; border-radius:11px }
 .member > svg { opacity:.45 }
@@ -194,7 +194,7 @@ pre { padding:12px; background:var(--side); border-radius:10px; max-height:32vh;
 .invite:disabled { opacity:.5 }
 .rail-note { color:var(--muted); font-size:12px; margin-top:auto; line-height:1.8 }
 .network {
-  position:relative; height:214px; display:grid; place-items:center; isolation:isolate;
+  position:relative; height:204px; display:grid; place-items:center; isolation:isolate;
   background:radial-gradient(circle,#44dac014,transparent 72%)
 }
 .network::before {

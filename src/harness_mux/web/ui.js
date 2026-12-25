@@ -5,6 +5,9 @@ export const t = (cn, en) => zh ? cn : en
 export const $ = selector => document.querySelector(selector)
 export const id = () => crypto.randomUUID().replaceAll('-', '')
 export const names = {codex: 'Codex', claude: 'Claude Code', agy: 'Antigravity', pi: 'Pi', dsh: 'DSH', acp: 'ACP'}
+const profiles = new Map([['cursor','Cursor'],['opencode','OpenCode'],['copilot','GitHub Copilot'],
+  ['gemini-cli','Gemini CLI'],['qwen','Qwen Code'],['droid','Factory Droid']])
+export const agentName = key => profiles.get(key) || key || 'ACP'
 export const shortPath = path => path.split(/[\\/]/).filter(Boolean).pop() || path
 export const clock = ms => new Date(ms).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})
 
@@ -73,8 +76,9 @@ export function icon(key, size = 18) {
   return node
 }
 
-export function avatar(key) {
-  if (!Object.hasOwn(names, key) || key === 'acp') return el('span.avatar.acp',icon('terminal'))
+export function avatar(key, agent) {
+  if (key === 'acp' && profiles.has(agent) && agent !== 'droid') key = agent
+  else if (!Object.hasOwn(names, key) || key === 'acp') return el('span.avatar.acp',icon('terminal'))
   return el('img.avatar.' + key,{alt:'', src:'/' + key + '.svg'})
 }
 
@@ -124,7 +128,10 @@ export function select(options, value) {
 }
 
 const token = location.hash.slice(1) || sessionStorage.token
-if (token) sessionStorage.token = token
+if (token && token !== sessionStorage.token) {
+  for (const key of ['current','languageDraft']) sessionStorage.removeItem(key)
+  sessionStorage.token = token
+}
 history.replaceState(null, '', '/')
 export async function api(action, data = {}) {
   const response = await fetch('/api', {method:'POST', body:JSON.stringify({...data, action}),

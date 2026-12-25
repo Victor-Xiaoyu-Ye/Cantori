@@ -194,3 +194,64 @@ def test_malformed_ids_and_symlinked_transcript_fail_closed(workspace, tmp_path)
     assert not antigravity.scan(workspace.args)
     with pytest.raises(ValueError):
         workspace.dispatch(dict(action="native.bind", source="agy", nativeId="app:" + cid))
+
+
+def test_roots_follow_the_driver_home_and_ignore_unrelated_install_settings(workspace, tmp_path, monkeypatch):
+    other = tmp_path / "another-user"
+    monkeypatch.setenv("GEMINI_CONFIG_DIR", str(other / "config"))
+    monkeypatch.setenv("AGY_HOME", str(other))
+    home = tmp_path / ".gemini"
+    assert antigravity.roots(workspace.args) == [home / "antigravity", home / "antigravity-cli"]
+    cid = str(uuid.uuid4())
+    transcript(cid, dict(type="USER_INPUT", content="Local"), backend="cli")
+    store = SessionOverlayStore(workspace.directory.parent)
+    store.create_session("agy", native_session_id=cid, native_storage_root=str(other), cwd=str(other))
+    store.create_session("agy", native_session_id="elsewhere", native_storage_root=str(other))
+    rows = antigravity.scan(workspace.args)
+    assert len(rows) == 1 and rows[0]["title"] == "Local" and rows[0]["cwdFallback"]
+    assert rows[0]["reason"] == "profile" and not rows[0]["resumeAvailable"]
+    with pytest.raises(ValueError, match="profile"):
+        workspace.dispatch(dict(rows[0], action="native.bind", resumeAvailable=True))
+
+
+def test_cli_marks_fallback_directory_even_after_binding(workspace, monkeypatch):
+    monkeypatch.setattr(AgyDriver, "resolve_binary", lambda self: ("mock", []))
+    cid = str(uuid.uuid4())
+    transcript(cid, dict(type="USER_INPUT", content="No working directory"), backend="cli")
+    row, = antigravity.scan(workspace.args)
+    assert row["cwdFallback"] and Path(row["cwd"]) == Path.cwd()
+    workspace.dispatch(dict(row, action="native.bind"))
+    assert antigravity.preview(row["nativeId"], workspace.args)["cwdFallback"]
+
+
+def test_app_uses_only_confirmed_project_and_one_local_directory(workspace, tmp_path):
+    cid, other, pid = (str(uuid.uuid4()) for _ in range(3))
+    project = tmp_path / "测试 project"
+    project.mkdir()
+    for key in (cid, other):
+        transcript(key, dict(type="USER_INPUT", content="App", cwd=str(tmp_path), projectId=pid))
+    folder = tmp_path / ".gemini" / "config" / "projects"
+    folder.mkdir(parents=True)
+    descriptor = folder / (pid + ".json")
+
+    def configure(*uris):
+        resources = [{"folderUri": uri} for uri in uris]
+        descriptor.write_text(json.dumps(dict(id=pid, name="Example", projectResources={"resources": resources})))
+
+    configure(project.as_uri())
+    root = agy_app._data("hmux-dev")
+    root.mkdir(parents=True)
+    (root / (cid + ".json")).write_text(json.dumps(dict(conversationId=cid, project=pid, requestId="secret")))
+    rows = {r["nativeId"]: r for r in antigravity.scan(workspace.args)}
+    row = rows["app:" + cid]
+    assert row["projectId"] == pid and row["projectName"] == "Example" and row["cwd"] == str(project)
+    assert not row["resumeAvailable"] and "secret" not in str(row)
+    assert "projectId" not in rows["app:" + other] and not rows["app:" + other]["cwd"]
+    for folders in ((project.as_uri(), tmp_path.as_uri()), ("file://host/share",), ("https://host",)):
+        configure(*folders)
+        assert antigravity.preview("app:" + cid, workspace.args)["cwd"] == ""
+    store = SessionOverlayStore(workspace.directory.parent)
+    store.create_session("agy", native_session_id=cid, cwd=str(tmp_path),
+                         extra={"backend": "app", "appProject": str(uuid.uuid4())})
+    row = antigravity.preview("app:" + cid, workspace.args)
+    assert "projectId" not in row and not row["cwd"] and not row["resumeAvailable"]

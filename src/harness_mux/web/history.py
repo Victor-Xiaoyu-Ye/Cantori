@@ -1,15 +1,17 @@
 """Read-only, local Codex and Claude Code history for the meeting picker.
 
-Native indexes are title hints only. A transcript under the configured home
-is required, including on preview. Never accept a file path from the browser.
+Indexes can supply titles and project directories, never transcript locations.
+Require the native transcript under the configured home, including on preview.
 """
 from __future__ import annotations
 
 from collections import deque
 from datetime import datetime, timezone
+from functools import lru_cache
+from io import BytesIO
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
 import stat
 
@@ -46,12 +48,13 @@ def display_text(text):
     return _CREDENTIAL.sub("[redacted]", text)
 
 
-def _root(source, args):
+def roots(source, args) -> list[Path]:
+    """Show exactly the active CLI profile, even before it has any sessions."""
     if source == "codex":
         home = getattr(args, "home", None) or home_path("CODEX_HOME", ".codex")
-        return Path(home).expanduser().absolute() / "sessions"
+        return [Path(home).expanduser().absolute() / "sessions"]
     if source == "claude":
-        return home_path("CLAUDE_CONFIG_DIR", ".claude") / "projects"
+        return [home_path("CLAUDE_CONFIG_DIR", ".claude") / "projects"]
     raise ValueError("Unknown history source")
 
 
@@ -59,7 +62,7 @@ def _stat(path, *, directory=False):
     """Ignore links, Windows junctions, pipes and other special files."""
     try:
         info = path.lstat()
-    except OSError:
+    except (OSError, ValueError):
         return None
     if getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
         return None
@@ -93,7 +96,9 @@ def _candidates(root, source, target):
 def _records(data):
     # Native writers may have a partial final line, or we may be looking at a
     # bounded suffix. A broken record should not hide the rest of a session.
-    for line in data.splitlines():
+    for line in BytesIO(data):
+        if not line.strip():
+            continue
         try:
             value = json.loads(line)
         except (ValueError, RecursionError):
@@ -111,32 +116,112 @@ def _tail(stream, size, limit):
     return stream.read(limit)
 
 
-def _titles(path, source):
+def _text(value):
+    # JSON permits escaped, unpaired surrogates. Never propagate those to a
+    # saved UTF-8 room or a subprocess command line.
+    return re.sub(r"[\ud800-\udfff]", "\ufffd", value.strip()) if isinstance(value, str) else ""
+
+
+def _cwd(value):
+    # Do not normalize, strip spaces, expand '~', or decode project slugs.
+    if (isinstance(value, str) and len(value) <= 32767 and not re.search(r"[\x00\ud800-\udfff]", value)
+            and (PurePosixPath(value).is_absolute() or PureWindowsPath(value).is_absolute())):
+        return value
+    return ""
+
+
+def _exists(cwd):
+    try:
+        return bool(cwd) and Path(cwd).is_absolute() and Path(cwd).is_dir()
+    except (ValueError, OSError):
+        return False
+
+
+def _id(value):
+    return value.lower() if isinstance(value, str) and _ID.fullmatch(value) else ""
+
+
+def _index(path, source):
+    """Read bounded hints keyed by native ID, scoped to this profile/project."""
     info = _stat(path)
     if not info:
         return {}
+    hints = {}
     try:
         with open_shared_read(path) as stream:
             if source == "codex":
-                return {r["id"]: r["thread_name"] for r in _records(_tail(stream, info.st_size, _INDEX))
-                        if isinstance(r.get("id"), str) and isinstance(r.get("thread_name"), str)}
+                for entry in _records(_tail(stream, info.st_size, _INDEX)):
+                    key = _id(entry.get("id"))
+                    if key:
+                        title, cwd = hints.get(key, ("", ""))
+                        hints[key] = (_text(entry.get("thread_name")) or title, _cwd(entry.get("cwd")) or cwd)
+                return hints
             if info.st_size > _INDEX:
                 return {}
             index = json.loads(stream.read(_INDEX))
             entries = index.get("entries") if isinstance(index, dict) else None
             if isinstance(entries, list):
-                return {r["sessionId"]: r.get("summary") or r.get("firstPrompt") for r in entries
-                        if isinstance(r, dict) and isinstance(r.get("sessionId"), str) and not r.get("isSidechain")}
+                for entry in entries:
+                    if not isinstance(entry, dict) or entry.get("isSidechain"):
+                        continue
+                    key = _id(entry.get("sessionId"))
+                    if not key:
+                        continue
+                    full = entry.get("fullPath")
+                    if full and Path(_cwd(full)) != path.parent / (key + ".jsonl"):
+                        continue  # stale copy or an entry for a different project
+                    title = _text(entry.get("summary")) or _text(entry.get("firstPrompt"))
+                    hints[key] = (title, _cwd(entry.get("projectPath")) or _cwd(index.get("originalPath")))
     except (ValueError, RecursionError, OSError):
         pass
-    return {}
+    return hints
 
 
-def _text(value):
-    return value.strip() if isinstance(value, str) else ""
+def _claude_projects(root):
+    """Use only unambiguous, ID-specific project paths from Claude's history."""
+    path = root.parent / "history.jsonl"
+    projects = {}
+    try:
+        if info := _stat(path):
+            with open_shared_read(path) as stream:
+                for entry in _records(_tail(stream, info.st_size, _INDEX)):
+                    key = _id(entry.get("sessionId"))
+                    cwd = _cwd(entry.get("project"))
+                    if key and cwd and not entry.get("isSidechain"):
+                        if projects.setdefault(key, cwd) != cwd:
+                            projects[key] = ""  # conflicting records
+    except OSError:
+        pass
+    return projects
 
 
-def _message(record, source, native_id):
+def _owned(records, source, native_id, *, partial=False):
+    """Handle mixed transcripts identically during discovery and preview."""
+    verified = partial  # A tail may begin after the already verified header.
+    for row in records:
+        if source == "claude":
+            if row.get("isSidechain") or _id(row.get("sessionId")) != native_id:
+                continue
+        elif row.get("type") == "session_meta":
+            # Child rollouts can contain a copy of their parent's metadata.
+            # Never switch owners, including when processing a bounded tail.
+            meta = row.get("payload")
+            if not isinstance(meta, dict) or _id(meta.get("id")) != native_id:
+                return
+            origin = meta.get("source")
+            if (meta.get("parent_thread_id") or meta.get("agent_path") or origin == "subagent"
+                    or (isinstance(origin, dict) and "subagent" in origin)):
+                return
+            verified = True
+        elif not verified:
+            continue
+        elif isinstance(body := row.get("payload"), dict):
+            if any(field in body and _id(body[field]) != native_id for field in ("session_id", "thread_id")):
+                continue
+        yield row
+
+
+def _message(record, source):
     """Allowlist visible text. Do not expose tool results, reasoning or metadata."""
     kind = record.get("type")
     body = record.get("payload" if source == "codex" else "message")
@@ -144,8 +229,7 @@ def _message(record, source, native_id):
         return None
     role, content = body.get("role", kind), body.get("content")
     if source == "claude":
-        if (record.get("sessionId", native_id) != native_id or record.get("isSidechain")
-                or record.get("isMeta") or record.get("isCompactSummary") or kind != role):
+        if record.get("isMeta") or record.get("isCompactSummary") or kind != role:
             return None
     elif kind == "event_msg":
         # Older rollouts also emit a second copy of messages as events.
@@ -178,62 +262,56 @@ def _message(record, source, native_id):
     return message
 
 
-def _metadata(source, native_id, records, title):
-    cwd = provider = prompt = ""
-    title = _text(title)
+def _metadata(source, native_id, records, hint):
+    cwd = provider = prompt = context = ""
+    title, indexed_cwd = hint
     if title.startswith(_INJECTED):
         title = ""
     found = False
-    for row in records:
-        if source == "codex" and not found:
-            if row.get("type") != "session_meta":
-                continue
+    for row in _owned(records, source, native_id):
+        if source == "codex":
             meta = row.get("payload")
-            if not isinstance(meta, dict) or meta.get("id") != native_id:
-                return None
-            # A child rollout may contain copies of its parent's metadata.
-            # Only its own first session_meta describes the owning thread.
-            origin = meta.get("source")
-            if (meta.get("parent_thread_id") or meta.get("agent_path") or origin == "subagent"
-                    or (isinstance(origin, dict) and "subagent" in origin)):
-                return None
-            found = True
-            cwd = _text(meta.get("cwd"))
-            provider = _text(meta.get("model_provider"))
-            if title:
-                break
-        elif source == "claude":
-            if row.get("sessionId", native_id) != native_id or row.get("isSidechain"):
-                continue
-            if row.get("type") == "custom-title" and _text(row.get("customTitle")):
-                title = row["customTitle"]
+            if not found:
+                if row.get("type") != "session_meta":
+                    continue
+                found = True
+                cwd = _cwd(meta.get("cwd"))
+                provider = _text(meta.get("model_provider"))
+                if title and _exists(cwd):
+                    break
+            elif row.get("type") == "turn_context" and isinstance(meta, dict):
+                context = _cwd(meta.get("cwd")) or context
+        else:
+            if row.get("type") == "custom-title":
+                title = _text(row.get("customTitle")) or title
             if row.get("type") not in ("user", "assistant") or not isinstance(row.get("message"), dict):
+                if not context:
+                    context = _cwd(row.get("cwd"))
                 continue
             found = True
-            cwd = cwd or _text(row.get("cwd"))
-        if not (prompt or title) and (msg := _message(row, source, native_id)) and msg["role"] == "user":
+            if row.get("cwd") != cwd and not _exists(cwd):
+                cwd = _cwd(row.get("cwd")) or cwd
+        if not (prompt or title) and (msg := _message(row, source)) and msg["role"] == "user":
             prompt = msg["text"]
-            if source == "codex":
+            if source == "codex" and _exists(cwd):
                 break
     if not found:
         return None
-    title = " ".join(display_text(_text(title) or prompt).split())[:120] or native_id[:8]
+    title = " ".join(display_text(title or prompt).split())[:120] or native_id[:8]
+    cwd = next((p for p in (cwd, context, indexed_cwd) if _exists(p)), cwd or context or indexed_cwd)
     result = {"source": source, "nativeId": native_id, "cwd": cwd, "title": title}
-    try:
-        if not cwd or not Path(cwd).is_absolute() or not Path(cwd).is_dir():
-            result["missingCwd"] = True
-    except (OSError, ValueError):
+    if not _exists(cwd):
         result["missingCwd"] = True
     if provider:
         result["provider"] = provider
     return result
 
 
-def _messages(source, native_id, records):
+def _messages(source, native_id, records, *, partial=False):
     previous = None
     previous_kind = None
-    for record in records:
-        msg = _message(record, source, native_id)
+    for record in _owned(records, source, native_id, partial=partial):
+        msg = _message(record, source)
         if not msg:
             continue
         kind = record.get("type")
@@ -262,33 +340,49 @@ def bounded_messages(messages, truncated=False):
     return {"messages": list(recent), "truncated": truncated}
 
 
+def _sample(stream, size, source):
+    """Read complete header records plus recent context/title changes."""
+    header = stream.read(_HEAD)
+    # Session metadata may include megabytes of instructions. Don't trust a
+    # fragment, or accidentally attribute a later session_meta to this file.
+    if size > len(header) and b"\n" not in header:
+        header += stream.readline(max(0, _TAIL - len(header)))
+    if len(header) >= size:
+        return header
+    end = header.rfind(b"\n") + 1
+    if not end and source == "codex":
+        return b""  # owner metadata exceeds the bound
+    return header[:end] + _tail(stream, size, min(size - end, _HEAD))
+
+
 def _find(source, args, target=None):
-    root = _root(source, args)
-    titles = _titles(root.parent / "session_index.jsonl", source) if source == "codex" else {}
-    seen, projects = set(), {}
+    root, = roots(source, args)
+    index = lru_cache(maxsize=4)(_index)  # bounded, refreshed on every scan
+    projects = None
+    seen = set()
     for modified, native_id, path in sorted(_candidates(root, source, target), reverse=True):
         if native_id in seen:
             continue
-        if source == "claude":
-            if path.parent not in projects:
-                projects[path.parent] = _titles(path.parent / "sessions-index.json", source)
-            titles = projects[path.parent]
+        index_path = root.parent / "session_index.jsonl" if source == "codex" else path.parent / "sessions-index.json"
+        hints = index(index_path, source)
         try:
             with open_shared_read(path) as stream:
                 size = os.fstat(stream.fileno()).st_size
-                header = stream.read(_HEAD)
-                if source == "codex" and size > _HEAD and b"\n" not in header:
-                    # The first session_meta can include lengthy base instructions.
-                    header += stream.readline(1024 * 1024)
-                if source == "claude" and size > _HEAD:
-                    # Recent custom titles and compacted session metadata can be at EOF.
-                    header += b"\n" + _tail(stream, size, min(size - _HEAD, 16 * 1024))
-                row = _metadata(source, native_id, _records(header), titles.get(native_id))
+                header = _sample(stream, size, source)
+                row = _metadata(source, native_id, _records(header), hints.get(native_id, ("", "")))
                 if not row:
                     continue
+                if source == "claude" and row.get("missingCwd"):
+                    if projects is None:
+                        projects = _claude_projects(root)
+                    cwd = projects.get(native_id)
+                    if _exists(cwd):
+                        row["cwd"] = cwd
+                        del row["missingCwd"]
                 if target:
                     events = _records(_tail(stream, size, _TAIL))
-                    row.update(bounded_messages(_messages(source, native_id, events), size > _TAIL))
+                    partial = size > _TAIL
+                    row.update(bounded_messages(_messages(source, native_id, events, partial=partial), partial))
         except OSError:
             continue  # Rotated, removed or unreadable while browsing.
         seen.add(native_id)

@@ -17,7 +17,8 @@ ASSETS = {
     "/": ("index.html", "text/html"),
     "/mark.svg": ("mark.svg", "image/svg+xml"),
     "/welcome.css": ("welcome.css", "text/css"),
-    **{f"/{k}.svg": (f"{k}.svg", "image/svg+xml") for k in ("codex", "claude", "agy", "dsh", "pi")},
+    **{f"/{k}.svg": (f"{k}.svg", "image/svg+xml") for k in (
+        "codex", "claude", "agy", "dsh", "pi", "cursor", "opencode", "copilot", "gemini-cli", "qwen")},
     "/style.css": ("style.css", "text/css"),
     **{f"/{name}.js": (f"{name}.js", "text/javascript") for name in ("app", "views", "ui", "welcome", "flow", "context")},
 }
