@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Cantori 和鸣 · 多 Agent 协作桌面应用，下载 macOS 和 Windows 版</title>
+  <meta name="description" content="在 Cantori 和鸣接着聊，邀请多个编程助手一起讨论。接入 Codex, Claude Code, OpenCode, Gemini CLI, Antigravity, DSH, Pi 的本地历史，通过原生 CLI 继续工作。下载 Mac 和 Windows 版。">
+  <link rel="canonical" href="https://victor-xiaoyu-ye.github.io/Cantori/">
+  <link rel="alternate" hreflang="zh-CN" href="https://victor-xiaoyu-ye.github.io/Cantori/">
+  <link rel="alternate" hreflang="en" href="https://victor-xiaoyu-ye.github.io/Cantori/en/">
+  <link rel="alternate" hreflang="x-default" href="https://victor-xiaoyu-ye.github.io/Cantori/">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://victor-xiaoyu-ye.github.io/Cantori/">
+  <meta property="og:title" content="Cantori 和鸣 · 多 Agent 协作桌面应用，下载 macOS 和 Windows 版">
+  <meta property="og:description" content="在 Cantori 和鸣接着聊，邀请多个编程助手一起讨论。接入 Codex, Claude Code, OpenCode, Gemini CLI, Antigravity, DSH, Pi 的本地历史，通过原生 CLI 继续工作。下载 Mac 和 Windows 版。">
+  <meta property="og:image" content="https://victor-xiaoyu-ye.github.io/Cantori/room.png">
+  <meta property="og:image:alt" content="在同一场会议中邀请七位编程助手评审项目">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/svg+xml" href="./mark.svg">
+  <link rel="stylesheet" href="./style.css">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Cantori", "alternateName": "和鸣", "url": "https://victor-xiaoyu-ye.github.io/Cantori/", "inLanguage": "zh-CN", "description": "在 Cantori 和鸣接着聊，邀请多个编程助手一起讨论。接入 Codex, Claude Code, OpenCode, Gemini CLI, Antigravity, DSH, Pi 的本地历史，通过原生 CLI 继续工作。下载 Mac 和 Windows 版。", "operatingSystem": ["macOS", "Windows"], "applicationCategory": "DeveloperApplication", "screenshot": "https://victor-xiaoyu-ye.github.io/Cantori/room.png", "license": "https://github.com/Victor-Xiaoyu-Ye/Cantori/blob/main/LICENSE", "downloadUrl": "https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD", "description": "仅限非商业用途"}}</script>
+  <script defer src="./main.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="./"><img width="32" height="32" src="./mark.svg" alt="">Cantori</a>
+    <nav aria-label="导航">
+      <a href="https://github.com/Victor-Xiaoyu-Ye/Cantori/blob/main/README.zh-CN.md">使用指南</a>
+      <a href="https://github.com/Victor-Xiaoyu-Ye/Cantori">GitHub <span aria-hidden="true">↗</span></a>
+      <a class="language" href="en/" lang="en" hreflang="en">EN</a>
+    </nav>
+  </header>
+  <main>
+    <section class="hero">
+      <div class="intro">
+        <h1>让编程助手<br>坐到一张桌前。</h1>
+        <p>选中 Codex、Claude Code 等工具的旧对话。每位助手都带着自己的上下文，接着聊。</p>
+        <details class="download">
+          <summary>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+            下载 Cantori
+            <svg aria-hidden="true" class="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+          </summary>
+          <div class="packages">
+            <a href="https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-arm64.dmg">macOS · Apple Silicon <small>DMG ↓</small></a>
+            <a href="https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-x64.dmg">macOS · Intel <small>DMG ↓</small></a>
+            <a href="https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-win-x64-setup.exe">Windows · x64 <small>EXE ↓</small></a>
+            <div>Mac 版未经 Apple 公证，Windows 版未签名。 <a href="https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Desktop-SHA256SUMS.txt">核对 SHA-256</a></div>
+          </div>
+        </details>
+        <div class="meta"><a id="version" href="https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest">最新版本</a><span>macOS / Windows</span><a href="https://github.com/Victor-Xiaoyu-Ye/Cantori/blob/main/LICENSE">仅限非商业使用</a></div>
+      </div>
+      <img class="art" width="580" height="480" alt="Codex, Claude Code, OpenCode, Gemini CLI, Antigravity, DSH, Pi" src="./constellation.svg">
+    </section>
+    <section class="preview" aria-label="应用预览">
+      <div class="switcher" role="group" aria-label="应用预览" hidden>
+        <button type="button" aria-controls="room" aria-pressed="true">一起讨论</button>
+        <button type="button" aria-controls="history" aria-pressed="false">接入历史</button>
+      </div>
+      <div class="screen">
+        <img id="room" width="1400" height="878" src="room.png" alt="在同一场会议中邀请七位编程助手评审项目">
+        <img id="history" width="1400" height="878" src="history.png" alt="首次打开时选择要接入的本地对话来源" loading="lazy" hidden>
+      </div>
+      <p>先安装并登录想用的 CLI。也可以打开示例会议，先试试看。 <a href="https://github.com/Victor-Xiaoyu-Ye/Cantori/blob/main/README.zh-CN.md">使用指南 →</a></p>
+    </section>
+  </main>
+  <footer>
+    <a class="brand" href="./"><img width="24" height="24" alt="" src="./mark.svg">Cantori</a>
+    <nav aria-label="页脚">
+      <a href="https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest">发布记录</a>
+      <a href="https://github.com/Victor-Xiaoyu-Ye/Cantori">源代码</a>
+      <a href="https://github.com/Victor-Xiaoyu-Ye/Cantori/blob/main/LICENSE">许可协议</a>
+    </nav>
+  </footer>
+</body>
+</html>

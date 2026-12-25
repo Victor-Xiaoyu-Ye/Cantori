@@ -1,0 +1,71 @@
+Cantori Noncommercial License 1.0
+Copyright (c) 2026 Cantori contributors
+
+简要说明（以英文条款为准）
+自 Cantori 1.4.1 起，权利人依据本许可发布的新增内容仅限非商业用途。
+可免费使用、研究、复制、修改和再分发，须保留版权及许可声明，注明修改。
+未经相应权利人事先书面许可，禁止商用。原有 MIT 代码和第三方组件沿用各自许可。
+
+1. Scope
+This license covers original contributions to Cantori first released under
+these terms in version 1.4.1 or later (the "Covered Work"), to the extent
+that the respective copyright holders have the right to license them.
+It does not revoke or limit rights in any previously MIT-licensed material,
+including upstream Harness Mux and earlier Cantori releases. Third-party
+components remain under their respective licenses. The original MIT notice
+appears below.
+
+2. Permission
+Each copyright holder grants you a worldwide, royalty-free, non-exclusive
+license to use, study, copy, modify, publicly display, and redistribute
+the Covered Work, with or without modifications, in source or binary form,
+for noncommercial purposes only, subject to the following conditions.
+
+3. No commercial use
+You may not use the Covered Work for commercial purposes without prior
+written permission from the relevant copyright holders. Commercial purposes
+include selling or licensing copies for a fee, offering a paid or ad-funded
+service that uses the Covered Work, using it to deliver paid client work,
+and using it for the internal operations of a for-profit business.
+Personal study, teaching, research, and community projects are permitted
+when they are noncommercial.
+
+4. Redistribution
+Include this license and all applicable copyright and license notices with
+every copy or substantial portion you distribute. Clearly identify any
+changes you made. Recipients receive the same permissions to the Covered
+Work directly from its copyright holders under these terms. You may not
+remove the noncommercial restriction or impose further restrictions on
+those permissions.
+
+5. Disclaimer
+THE COVERED WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. TO THE EXTENT PERMITTED BY LAW, NO COPYRIGHT HOLDER OR
+CONTRIBUTOR SHALL BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY
+ARISING FROM THE COVERED WORK OR ITS USE.
+
+------------------------------------------------------------------------
+Original license for upstream and previously MIT-licensed material
+
+MIT License
+
+Copyright (c) 2026 codex-provider-runtime Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
