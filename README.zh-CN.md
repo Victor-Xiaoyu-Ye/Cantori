@@ -1,8 +1,10 @@
 <div align="center">
 
-# `harness-mux` (`hmux`)
+# Harness Mux · GUI + CLI
 
-**统一多 Harness Agent 调度运行时（`codex`、`claude`、`pi`、`agy`、`dsh` + 通用 `acp`）、零侵入对等协作总线（`mail` + `inbox`）与跨 Linux / macOS / Windows 按需反向 SSH 隧道管理器。**
+**在本地会议室里，邀请 Codex、Claude Code、Gemini 等编程 Agent 一起讨论。**
+
+本仓库基于 <a href="https://github.com/xukp20/harness-mux">xukp20/harness-mux</a>，新增浏览器图形界面，保留原有 <code>hmux</code> 命令行功能。
 
 <p>
   <a href="README.md">English</a> | <strong>简体中文</strong>
@@ -17,18 +19,62 @@
 </p>
 
 <p>
+  <a href="#gui-版快速启动">启动 GUI</a> ·
+  <a href="#开第一场会议">开第一场会议</a> ·
   <a href="#核心能力">核心能力</a> ·
   <a href="#已接入的-harness">支持矩阵</a> ·
-  <a href="#快速开始">快速开始</a> ·
+  <a href="#快速开始">CLI 示例</a> ·
   <a href="#安装">安装</a> ·
   <a href="#文档地图">文档地图</a>
 </p>
 
 </div>
 
-<p align="center">
-  <img src="assets/diagrams/zh-CN/overview-architecture.png" alt="Harness Mux 全景架构图" width="100%" />
-</p>
+## GUI 版快速启动
+
+已安装 [uv](https://docs.astral.sh/uv/) 的用户，在可信项目目录打开终端，复制下面这条命令即可启动本仓库的 GUI 版。首次运行会下载项目和依赖，如有需要还会下载 Python 3.12，请等待浏览器自动打开。
+
+```bash
+uvx --python 3.12 --from "https://github.com/Victor-Xiaoyu-Ye/harness-mux/archive/refs/heads/main.zip" hmux web
+```
+
+<details>
+<summary>没有 uv？展开查看 Python 3.11+ 和 pip 安装步骤</summary>
+
+首次使用时创建独立环境。macOS 或 Linux 用户请先确认 `python3` 版本为 3.11 或更高。
+
+```bash
+python3 -m venv "$HOME/.venvs/hmux-gui"
+source "$HOME/.venvs/hmux-gui/bin/activate"
+python -m pip install "https://github.com/Victor-Xiaoyu-Ye/harness-mux/archive/refs/heads/main.zip"
+hmux web
+```
+
+Windows 用户请打开命令提示符（`cmd.exe`）。
+
+```bat
+py -3 -m venv "%USERPROFILE%\.venvs\hmux-gui"
+call "%USERPROFILE%\.venvs\hmux-gui\Scripts\activate.bat"
+python -m pip install "https://github.com/Victor-Xiaoyu-Ye/harness-mux/archive/refs/heads/main.zip"
+hmux web
+```
+
+下次使用时，在项目目录重新执行第二行激活命令，再运行 `hmux web`。如果提示找不到 `web` 子命令，请检查是否激活了这个环境。上游 v1.2.0 发布包尚未包含 GUI。
+
+</details>
+
+请保持终端运行，勿分享启动链接。想先体验界面，可以点击左侧「最近会议」中标有「示例」的会议，全程不会调用模型。退出时在终端按 Ctrl+C。
+
+![Harness Mux 图形界面，已选择 Codex、Claude Code 和 Gemini 进行并行讨论](assets/diagrams/zh-CN/web-room.png)
+
+### 开第一场会议
+
+1. **邀请成员。** 在「本机环境」查看已检测到的工具，先配置并登录要使用的 [Agent CLI](docs/zh-CN/harnesses/README.md)。点击「邀请 Agent」添加成员，或从「本机会话」选择已有会话。只装了一款 Agent 也可以邀请两次，分别担任代码评审和测试工程师。
+2. **选择讨论方式。** 「并行讨论」让成员独立回答。「圆桌讨论」会把本轮前面成员的回复节选传给后面的成员。点击成员可调整模型、角色和发言顺序。
+3. **确认工作目录，输入议题。** 试着输入「请审查当前代码改动，指出最可能出现的回归问题，并给出一个能发现它的测试用例。暂时不要改动文件。」
+4. **追问并整理结论。** 用 **@** 指定成员回答，或点击「总结会议」选择一位成员整理纪要。点击右上角下载按钮即可导出 Markdown。
+
+> 实际发言会使用各 Agent 的 CLI 权限，可能修改文件并产生费用。Codex 具有完整访问权限，无需逐次审批。会议记录以明文保存在本机。关于内容共享、记录保存和中断任务，详见[会议室使用指南](docs/zh-CN/usage.md#本地会议室)。
 
 ---
 
@@ -38,6 +84,10 @@
 - **全文回读、按轮次精准等待/回读与增量汇总**：自动从 `transcript_full.jsonl` 恢复被精简日志截断的长答复；非 Codex 驱动支持 `wait`/`read --turn|--request-id` 与 `wait --from-now`；新增四态恢复 `hmux recover --request-id` 与增量进度/阻塞汇总 `hmux digest --consumer`，均支持本机及跨节点 `--node` 调用。
 
 ## 核心能力
+
+<p align="center">
+  <img src="assets/diagrams/zh-CN/overview-architecture.png" alt="Harness Mux 全景架构图" width="100%" />
+</p>
 
 `harness-mux` 将单机或跨 Linux / macOS / Windows 的异构 AI 编码 Agent 串成一个协作网络——**不修改宿主一行代码，也无需部署常驻公网中继守护进程**：
 
@@ -70,7 +120,7 @@
 
 ## 快速开始
 
-在项目目录运行 `hmux web` 即可打开[本地会议室](docs/zh-CN/usage.md#本地会议室)。邀请多位 Agent 独立回答或轮流讨论，再将会议记录导出为 Markdown。内置示例不会调用模型。如需只读终端面板，请使用 `hmux ui`。
+使用 [`hmux web`](#gui-版快速启动) 打开本地会议室，使用 `hmux ui` 打开只读终端面板。下方 CLI 示例涵盖本地和跨机工作流。
 
 ### 1. 本地或跨机驱动任意 Harness（Layer 1）
 
@@ -132,6 +182,8 @@ hmux read --thread <WORK_THREAD> --last --format quiet
 
 ## 安装
 
+**要使用图形界面，请按上方的 [GUI 版快速启动](#gui-版快速启动) 操作。** 下方列出的是上游 CLI 发布包。
+
 ### 方式一：GitHub Release 便携包（推荐，含全部 Skill，安装时拉取依赖）
 
 从 [GitHub Releases](https://github.com/xukp20/harness-mux/releases) 下载 `harness-mux-v1.2.0-bundle.tar.gz`（或 `.zip`），解压后执行：
@@ -164,6 +216,7 @@ hmux --node mac-local upgrade --format text # 本机校验后经 SSH 推送升�
 
 | 专题文档 | 核心内容 |
 | --- | --- |
+| [GUI 版会议室](docs/zh-CN/usage.md#本地会议室) | 本地会议、角色分工、讨论模式、指定追问和 Markdown 导出 |
 | [会话组织与外部归属](docs/zh-CN/session-organization.md) | 标签、来源、标题、正文前缀、Codex 分区与可撤销归档 |
 | [多 Harness 驱动指南](docs/zh-CN/drivers.md) | Layer 1 `--harness codex\|claude\|pi\|agy\|dsh\|acp`、ACP 协议配置与红线、能力矩阵、`watch` 与 `wait`、`schemaFallback` |
 | [Codex 第 1 层线程参考](docs/zh-CN/codex-threads.md) | Codex `doctor`、`server`、`create/fork/resume`、`send --mode`、`--reply-to`、`defaultProviderMode`、`--external` 署名 |

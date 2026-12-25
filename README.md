@@ -1,8 +1,10 @@
 <div align="center">
 
-# `harness-mux` (`hmux`)
+# Harness Mux · GUI + CLI
 
-**Unified multi-harness agent runtime (`codex`, `claude`, `pi`, `agy`, `dsh` + universal `acp`), zero-intrusion collaboration bus (`mail` + `inbox`), and on-demand SSH reverse tunnels across Linux, macOS, and Windows.**
+**Bring Codex, Claude Code, Gemini and other coding agents into one local meeting room.**
+
+This fork adds a browser GUI to <a href="https://github.com/xukp20/harness-mux">xukp20/harness-mux</a> and keeps the original <code>hmux</code> CLI.
 
 <p>
   <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a>
@@ -17,18 +19,62 @@
 </p>
 
 <p>
+  <a href="#web-gui">Launch GUI</a> ·
+  <a href="#your-first-meeting">First Meeting</a> ·
   <a href="#what-it-does">What It Does</a> ·
   <a href="#supported-harnesses">Harnesses</a> ·
-  <a href="#quick-start">Quick Start</a> ·
+  <a href="#quick-start">CLI Examples</a> ·
   <a href="#install">Install</a> ·
   <a href="#documentation">Docs</a>
 </p>
 
 </div>
 
-<p align="center">
-  <img src="assets/diagrams/en/overview-architecture.png" alt="Harness Mux architecture overview" width="100%" />
-</p>
+## Web GUI
+
+With [uv](https://docs.astral.sh/uv/) installed, open a terminal in a trusted project directory and run this command to launch the GUI from this fork. The first run downloads the project, its dependencies and Python 3.12 if needed.
+
+```bash
+uvx --python 3.12 --from "https://github.com/Victor-Xiaoyu-Ye/harness-mux/archive/refs/heads/main.zip" hmux web
+```
+
+<details>
+<summary>Install with Python 3.11+ and pip instead</summary>
+
+Create a separate environment once. On macOS or Linux, use a Python 3.11+ installation.
+
+```bash
+python3 -m venv "$HOME/.venvs/hmux-gui"
+source "$HOME/.venvs/hmux-gui/bin/activate"
+python -m pip install "https://github.com/Victor-Xiaoyu-Ye/harness-mux/archive/refs/heads/main.zip"
+hmux web
+```
+
+On Windows, use Command Prompt (`cmd.exe`).
+
+```bat
+py -3 -m venv "%USERPROFILE%\.venvs\hmux-gui"
+call "%USERPROFILE%\.venvs\hmux-gui\Scripts\activate.bat"
+python -m pip install "https://github.com/Victor-Xiaoyu-Ye/harness-mux/archive/refs/heads/main.zip"
+hmux web
+```
+
+For subsequent launches, repeat the activation line in your project directory and run `hmux web`. If `web` is missing, check that you activated this environment. The upstream v1.2.0 release predates the GUI.
+
+</details>
+
+The browser opens automatically. Keep the terminal running and the launch URL private. **Try the Demo** under **Recent meetings** without calling a model. Press Ctrl+C in the terminal to stop the server.
+
+![Harness Mux GUI with Codex, Claude Code and Gemini ready for a parallel discussion](assets/diagrams/en/web-room.png)
+
+### Your first meeting
+
+1. **Choose participants.** Check **Local environment** and sign in to the [agent CLIs](docs/harnesses/README.md) you want to use. Click **Invite agent** or reuse a session from **Sessions**. You can invite the same driver twice and assign different roles, such as reviewer and tester.
+2. **Choose a discussion mode.** Use **Parallel** for independent answers. In **Roundtable**, later speakers receive excerpts of earlier replies from the same round. Click a participant to change the model, role or speaking order.
+3. **Check the project folder** and try this prompt. “Review the current changes. Identify the biggest regression risk and propose one test to catch it. Leave files unchanged.”
+4. **Follow up with @** or select **Summarize** and choose who will write the notes. Use the download button to export Markdown.
+
+> Live agents use their CLI permissions and may edit files or incur charges. Codex has full access without approval prompts. Meeting history is saved locally in plain text. See the [meeting guide](docs/usage.md#local-meeting-room) for sharing, storage and interruption details.
 
 ---
 
@@ -38,6 +84,10 @@
 - **Full-text replies, exact turn re-entry & delta summaries**: automatic `transcript_full.jsonl` recovery eliminates `<truncated ... bytes>` in App replies; non-Codex `wait`/`read` support `--turn`, `--request-id`, and `--from-now`; new `hmux recover --request-id` and `hmux digest --consumer` provide 4-state reconciliation and delta-only progress/blocker summaries locally or over `--node`.
 
 ## What It Does
+
+<p align="center">
+  <img src="assets/diagrams/en/overview-architecture.png" alt="Harness Mux architecture overview" width="100%" />
+</p>
 
 `harness-mux` connects multiple AI coding agents on one machine or across Linux / macOS / Windows hosts — **without patching host agents or running any public relay daemon**:
 
@@ -70,7 +120,7 @@
 
 ## Quick Start
 
-Run `hmux web` from your project to open a [local meeting room](docs/usage.md#local-meeting-room). Invite multiple agents, compare independent answers or let them respond in sequence, then export the discussion as Markdown. The built-in demo uses no model calls. Use `hmux ui` for the read-only terminal view.
+Use [`hmux web`](#web-gui) for local meetings, `hmux ui` for the read-only terminal view, and the CLI examples below for local and remote workflows.
 
 ### 1. Drive Any Harness Locally or Remotely (Layer 1)
 
@@ -132,6 +182,8 @@ Codex rejects `--permission-mode` with exit `2`. Tasks use full access with no a
 
 ## Install
 
+**Looking for the GUI?** Use the [GUI installation instructions](#web-gui) above. The packages below are upstream CLI releases.
+
 ### Option 1: Portable Release Bundle (Recommended, Installs Skills and Dependencies)
 
 Download `harness-mux-v1.2.0-bundle.tar.gz` (or `.zip`) from [GitHub Releases](https://github.com/xukp20/harness-mux/releases), extract it, and run:
@@ -164,6 +216,7 @@ hmux --node mac-local upgrade --format text # Push verified bundle over SSH to a
 
 | Guide | What It Covers |
 | --- | --- |
+| [Web GUI](docs/usage.md#local-meeting-room) | Local meetings, roles, discussion modes, follow-ups and Markdown export |
 | [Session organization](docs/session-organization.md) | Tags, origins, titles, message prefixes, Codex sections and reversible archives |
 | [Multi-Harness Drivers](docs/drivers.md) | Layer 1 `--harness codex\|claude\|pi\|agy\|dsh\|acp`, ACP profiles & invariants, capability matrix, `watch` vs `wait`, `schemaFallback` |
 | [Codex Layer 1 Threads](docs/codex-threads.md) | Codex `doctor`, `server`, `create/fork/resume`, `send --mode`, `--reply-to`, `defaultProviderMode`, `--external` attribution |
