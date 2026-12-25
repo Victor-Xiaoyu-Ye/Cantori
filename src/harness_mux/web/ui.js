@@ -4,12 +4,22 @@ document.documentElement.lang = zh ? 'zh-CN' : 'en'
 export const t = (cn, en) => zh ? cn : en
 export const $ = selector => document.querySelector(selector)
 export const id = () => crypto.randomUUID().replaceAll('-', '')
-export const names = {codex: 'Codex', claude: 'Claude Code', agy: 'Gemini', pi: 'Pi', dsh: 'DSH', acp: 'ACP'}
+export const names = {codex: 'Codex', claude: 'Claude Code', agy: 'Antigravity', pi: 'Pi', dsh: 'DSH', acp: 'ACP'}
 export const shortPath = path => path.split(/[\\/]/).filter(Boolean).pop() || path
 export const clock = ms => new Date(ms).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})
 
 const paths = {
-  mark: 'M6 5v14m12-14v14M6 15l6-6 6 6',
+  arrow:'M4 12h16m-6-6 6 6-6 6', back:'M20 12H4m6-6-6 6 6 6',
+  link:'M10 7l3-3a5 5 0 0 1 7 7l-3 3M7 10l-3 3a5 5 0 0 0 7 7l3-3m-6 0 9-9',
+  import:'M12 3v12m-5-5 5 5 5-5M3 14v5q0 2 2 2h14q2 0 2-2v-5',
+  lock:'M6 10h12q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2M8 10V7a4 4 0 0 1 8 0v3m-4 4v3',
+  orbit:'M12 15a3 3 0 1 1 0-6 3 3 0 0 1 0 6M9 3a9 9 0 0 0-6 7m0 4q1 6 8 7m4 0q6-2 6-9m0-3q-2-5-8-6',
+  spark:'m10 3 2.2 7.3L19 13l-6.8 2.4L10 22l-2.2-6.6L1 13l6.8-2.7zM19 2v6m-3-3h6',
+  panel:'M4 4h16q1 0 1 1v14q0 1-1 1H4q-1 0-1-1V5q0-1 1-1m11 0v16',
+  checkCircle:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M7 12l3 3 7-7',
+  alert:'M12 2 1 21h22zM12 9v5m0 3v1',
+  split:'M4 12h5q3 0 3-3V7q0-2 2-2h6m-4-3 4 3-4 3m-7 4q3 0 3 3v2q0 2 2 2h6m-4-3 4 3-4 3',
+  layers:'m12 3 10 5-10 5L2 8zm-10 9 10 5 10-5M2 16l10 5 10-5',
   menu: 'M4 3.5h16a1 1 0 0 1 1 1v15a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1M9 4v16',
   plus: 'M5 12h14M12 5v14', close:'M6 6l12 12M18 6L6 18',
   search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6',
@@ -64,9 +74,8 @@ export function icon(key, size = 18) {
 }
 
 export function avatar(key) {
-  const node = svg('svg', {viewBox:'0 0 32 32', class:'avatar', 'aria-hidden':true})
-  node.append(svg('use', {href:'/room.svg#' + key}))
-  return node
+  if (!Object.hasOwn(names, key) || key === 'acp') return el('span.avatar.acp',icon('terminal'))
+  return el('img.avatar.' + key,{alt:'', src:'/' + key + '.svg'})
 }
 
 let timer
@@ -94,6 +103,7 @@ export const copy = text => tool('copy', t('复制','Copy'), async () => {
   toast(t('已复制','Copied'))
 })
 
+export const brand = () => el('.line.wordmark',el('img',{src:'/mark.svg',alt:''}),'Harness Mux')
 export const close = () => $('dialog').close()
 export function modal(title, ...content) {
   const dialog = $('dialog')

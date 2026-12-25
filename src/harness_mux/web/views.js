@@ -1,7 +1,8 @@
 import { $, el, icon, btn, tool, t, modal, close, primary, copy, label, input, select, avatar,
   api, names, id, toast, clock, shortPath } from './ui.js'
 
-export const member = harness => ({key:id(), harness, name:names[harness], role:''})
+export const member = harness => ({key:id(), harness, name:names[harness], role:'',
+  ...(harness==='agy'?{backend:'cli'}:{})})
 const inviteTitle = t('邀请 Agent', 'Invite agent')
 const chooseTitle = t('已有会话','Existing sessions')
 const save = t('保存','Save')
@@ -62,8 +63,8 @@ export function editMember(env, room, m, change) {
     role:el('textarea', {rows:3, maxLength:1600, value:m.role,
       placeholder:t('例如，作为测试工程师，指出边界条件并给出用例。','As a test engineer, identify edge cases and propose tests.')})}
   const controls = [label(t('名称','Name'), fields.name), label(t('角色说明','Role instructions'), fields.role)]
-  if (m.session) {
-    controls.push(el('code', m.harness + ':' + m.session), el('small', m.cwd || ''))
+  if (m.session || m.origin) {
+    controls.push(el('code', m.harness + ':' + (m.session || m.origin.nativeId)), el('small', m.cwd || ''))
   } else {
     const auto = t('沿用 CLI 配置','CLI default')
     function option(key, title, choices) {
@@ -89,7 +90,7 @@ export function editMember(env, room, m, change) {
   }
   const remove = t('移出会议','Remove')
   modal(names[m.harness], ...controls, el('.bar',
-    btn('soft.danger', remove, () => {
+    room.origin && m.origin?.nativeId === room.origin.nativeId ? el('small', t('原会话','Original thread')) : btn('soft.danger', remove, () => {
       room.members = room.members.filter(item => item !== m)
       close()
       change()
@@ -237,11 +238,14 @@ export function bus() {
 
 export function guide() {
   modal(t('快速上手','Quick start'),
+    el('h3',t('从旧对话继续','Continue earlier work')),
+    el('p',t('从「接入历史」选择 Codex、Claude Code 或 Antigravity，勾选 2–8 条对话后选择「导入并编排」。每位成员各自续聊。要分享原文，请打开节选并检查草稿。Antigravity App 原会话需要项目服务，离线时可带节选新开会话。',
+      'Use Import history for Codex, Claude Code or Antigravity. Pick 2–8 threads and choose Import as team. Each agent keeps its context. Review an excerpt before sharing it. Antigravity App needs the original project sidecar to resume. Offline, open a new chat with an excerpt.')),
     el('h3',t('1　选择参会成员','1　Build a panel')),
     el('p',t('先安装并登录要用的 CLI。默认配置下，hmux 在后台调用原生驱动，无需另开窗口或配置 ACP。点击成员设置角色，也可以邀请同一款 Agent 两次。','Install and sign in to the CLIs you want to use. By default, hmux runs native drivers in the background without separate windows or ACP setup. Click a name to assign a role or invite the same agent twice.')),
     el('.bar', el('code','hmux harness doctor --format text'), copy('hmux harness doctor --format text')),
     el('h3',t('2　选择讨论方式','2　Choose how to collaborate')),
-    el('p',t('并行模式下，每位成员独立回答。圆桌模式按列表顺序发言，后面的成员会收到本轮前面成员的回复节选。点成员旁的 @ 可以单独追问。','Parallel asks everyone independently. Roundtable shares excerpts from earlier replies in the same round, in roster order. Use @ for a directed follow-up.')),
+    el('p',t('并行模式下，每位成员独立回答。圆桌模式按列表顺序发言，后面的成员会收到本轮前面成员的回复节选。点团队图中的成员或输入 @ 可以单独追问。','Parallel asks everyone independently. Roundtable shares excerpts from earlier replies in the same round, in roster order. Use @ for a directed follow-up.')),
     el('h3',t('3　整理结论','3　Capture decisions')),
     el('p',t('点击「总结」会把最近的讨论交给你选择的成员。可导出 Markdown 记录。会议以明文保存在本机 hmux 状态目录的 web 文件夹中。删除会议不影响 CLI 会话。','Summarize sends recent discussion to a participant you choose. Export as Markdown. Meetings are stored in plain text under web in your local hmux state directory. Deleting a meeting keeps CLI sessions.')),
     el('small', t('关闭页面会停止后续轮流发言，已接收的任务继续运行。需要授权时请回到原客户端。','Closing this tab stops future roundtable submissions. Accepted tasks continue. Handle approvals in the original client.')))

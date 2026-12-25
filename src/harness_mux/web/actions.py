@@ -9,6 +9,7 @@ import re
 import subprocess
 import time
 
+from . import library
 from .. import __version__
 from ..drivers.watch import extract_quiet_text
 from ..state import FileLock, atomic_json, build_hmux_subprocess_argv, read_json
@@ -77,6 +78,7 @@ def command_help():
 
 class Workspace:
     def __init__(self, args, directory):
+        self.args = args
         self.directory = directory
         self.options = ["--node=local"]
         for key in ("home", "config_file", "state_dir", "bus_dir", "binary", "app_socket", "as_agent", "sender"):
@@ -117,7 +119,7 @@ class Workspace:
             for path in self.directory.glob("*.json"):
                 record = read_json(path)
                 if record:
-                    rows.append(pick(record, "id title updated"))
+                    rows.append(library.summary(record))
             return sorted(rows, key=lambda row: row["updated"], reverse=True)
         key = field(data, "id")
         if not re.fullmatch("[a-f0-9]{32}", key):
@@ -134,15 +136,30 @@ class Workspace:
                 return {}
             if op != "save" or not isinstance(data.get("room"), dict):
                 raise ValueError("Meeting unavailable")
-            record = dict(id=key, revision=data["revision"] + 1, updated=int(time.time() * 1000),
+            if not isinstance(data["room"].get("members", []), list):
+                raise ValueError("Expected a list of meeting members")
+            record = dict(pick(record or {}, "origin"), id=key, revision=data["revision"] + 1,
+                          updated=int(time.time() * 1000),
                           title=field(data["room"], "title"), room=data["room"])
             atomic_json(path, record)
-            return pick(record, "revision updated")
+            return {**library.summary(record), "revision": record["revision"]}
 
     def dispatch(self, data):
         op = field(data, "action")
         if op in {"history", "load", "save", "delete"}:
             return self.history(op, data)
+        if op == "welcome.done":
+            return library.finish_welcome(self)
+        if op == "native.list":
+            return library.scan(field(data, "source"), self.args)
+        if op == "native.preview":
+            return library.preview(data, self.args)
+        if op == "native.link":
+            rooms = library.link(self, data.get("selections"))
+            library.finish_welcome(self)
+            return rooms
+        if op == "native.bind":
+            return library.bind(self, data)
         if op == "commands":
             return command_help()
         if op == "report":
@@ -154,7 +171,9 @@ class Workspace:
             return self.cli(*reports[report], "--format=text", text=True)
         if op == "init":
             drivers = self.cli("harness", "doctor")["drivers"]
-            return {"version": __version__, "cwd": str(Path.cwd()),
+            if cli := drivers.get("agy", {}).get("backends", {}).get("cli"):
+                drivers["agy"]["installed"] = cli["installed"]
+            return {"version": __version__, "cwd": str(Path.cwd()), "welcomed": library.welcomed(self),
                     "drivers": {k: pick(v, "installed installedProfiles capabilities") for k, v in drivers.items()}}
         if op == "sessions":
             result = self.cli("list", "--harness=all", "--limit=100")
@@ -174,6 +193,11 @@ class Workspace:
             if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", sid) or sid == "last":
                 raise ValueError("Expected a local session ID")
             args.append(f"--session={sid}")
+            if harness == "codex":
+                if op == "send":
+                    args.append("--mode=start")  # Do not steer a turn running in another client.
+                if provider := field(data, "provider", optional=True):
+                    args.append(f"--provider={provider}")
         if op == "read":
             turn = field(data, "turn", optional=True)
             if not turn:
@@ -191,7 +215,9 @@ class Workspace:
             cwd = Path(field(data, "cwd", 4096)).expanduser().resolve()
             if not cwd.is_dir():
                 raise ValueError("Working directory does not exist")
-            args.extend([f"--cwd={cwd}", "--title=" + field(data, "title")])
+            if harness != "agy" or data.get("backend", "cli") != "app":
+                args.append(f"--cwd={cwd}")
+            args.append("--title=" + field(data, "title"))
             for flag in ("model", "effort", "provider", "permission-mode", "agent", "backend"):
                 if value := field(data, flag, optional=True):
                     args.append(f"--{flag}={value}")

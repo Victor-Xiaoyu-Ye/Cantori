@@ -1,0 +1,109 @@
+import { api, avatar, btn, clock, close, el, icon, modal, names, t, tool } from './ui.js'
+import {availability} from './welcome.js'
+
+const records = new WeakMap()
+const selected = new WeakMap()
+const pending = t('正在读取会话…','Reading conversation…')
+
+export function blocked(env, m) {
+  if (!m.origin) return ''
+  const cached = records.get(m)
+  return cached?.error || (cached?.data ? availability(env,cached.data) : pending)
+}
+
+// Keep the native text out of the serialized room and its Markdown export.
+function readOriginal(m, ready) {
+  const state = {}
+  records.set(m, state)
+  state.promise = api('native.preview',m.origin).then(result=>{ state.data = result })
+    .catch(e=>{ state.error = e.message }).finally(()=>{ delete state.promise; ready() })
+}
+
+export function contextPanel(env, room, reply, transfer, update) {
+  const people = room.members.filter(m=>m.origin)
+  const panel = el('.original')
+  if (!people.length) return panel
+  const tabs = el('.thread-tabs')
+  const timeline = el('.transcript')
+  const firstSend = room.messages[0]?.time
+  let current = selected.get(room)
+  if (!people.includes(current)) current = people[0]
+  const at = ms => new Date(ms).toLocaleDateString(document.documentElement.lang,
+    {month:'short',day:'numeric'}) + '  ' + clock(ms)
+
+  function draw(scroll = false) {
+    if (!panel.isConnected && scroll) return
+    const m = current
+    const record = records.get(m)?.data
+    const reason = blocked(env,m)
+    tabs.replaceChildren(...people.map(p=>btn('thread'+(p===m?'.active':''),p.originTitle,()=>{
+      current=p
+      selected.set(room,p)
+      draw(true)
+    },avatar(p.harness),el('span.cut',p.name),
+    blocked(env,p) && records.get(p)?.data ? icon('alert',14) : null)))
+    const source = names[m.harness] + (record?.backend ? ' ' + record.backend.toUpperCase() : '')
+    const rows = (record?.messages || []).filter(item=>!firstSend || !item.time || item.time < firstSend)
+    const details = el('details.history-block',{open:!firstSend},
+      el('summary',el('span.cut',{title:m.originTitle},m.originTitle),
+        el('small',record ? source + ' · ' + rows.length : source)))
+    const notice = el('.context-tools.bar')
+    const status = reason || t('沿用原会话上下文','Resume with original context')
+    notice.append(el('.line',icon(reason?'alert':'link',14),status))
+    if (rows.length) {
+      const label = room.members.length>1 ? t('分享节选…','Share excerpt…') : t('带节选新开会话','New chat with excerpt')
+      notice.append(btn('soft',label,()=>transfer(m,rows),icon('split',15),label))
+    }
+    if (record) {
+      if (record.truncated) details.append(el('small',t('仅显示最近的可用节选','Showing recent excerpts')))
+      if (!rows.length) details.append(el('small',t('未找到可预览文本','No text available to preview')))
+      for (const msg of rows) {
+        if (msg.role==='user') details.append(el('.question',el('.bubble',msg.text)))
+        else details.append(el('.answer',avatar(m.harness),el('.grow',
+          el('.line',el('strong',m.name),msg.time ? el('small',at(msg.time)) : null),reply(msg.text))))
+      }
+    }
+    const retry = t('刷新原会话','Refresh original conversation')
+    const header = el('.bar.context-head',el('.line',icon('history',16),t('原对话','History'),tabs),
+      tool('round',retry,()=>{ readOriginal(m,ready); draw(); update() }))
+    const foot = people.length>1 ? t('成员分别保留自己的对话上下文。','Each participant keeps its own context.') : ''
+    timeline.replaceChildren(details,notice,foot ? el('small.context-note',foot) : null)
+    panel.replaceChildren(header,timeline)
+    if (scroll) {
+      const stream = panel.closest('.stream')
+      if (stream && !firstSend) stream.scrollTop = stream.scrollHeight
+    }
+  }
+  function ready() {
+    // A rerender can replace this panel while the same request is pending.
+    if (!panel.isConnected) return
+    draw(true)
+    update()
+  }
+  for (const m of people) {
+    if (!records.has(m)) readOriginal(m,ready)
+    else if (records.get(m).promise) records.get(m).promise.then(ready)
+  }
+  draw()
+  return panel
+}
+
+export function excerptDialog(env, m, rows, create, team) {
+  const title = team ? t('检查节选','Review excerpt') : t('带节选新开会话','New chat with excerpt')
+  const sample = rows.slice(-6).map(msg=>
+    (msg.role==='user'?t('你','You'):m.name)+'\n'+msg.text.slice(0,1800)).join('\n\n')
+  const editor = el('textarea',{rows:8,maxLength:20000,value:sample})
+  const available = Object.keys(names).filter(key=>key!=='acp' && env.drivers[key]?.installed)
+  const use = key=>{
+    if (!editor.value.trim()) return
+    close()
+    return create(key,t('以下是之前的对话节选，供参考。','Previous conversation for reference.') +
+      '\n\n' + editor.value.trim() + '\n\n' + t('请接着处理：','Continue with: '))
+  }
+  const add = t('将节选加入当前会议草稿','Add excerpt to this meeting draft')
+  modal(title,el('p', team ? t('可将节选加入本轮草稿，或选择一个 Agent 新开会话。发送前请检查内容。','Add to your current draft or choose an agent for a new chat. Review before sending.') : t('检查要带走的内容，选择一个 Agent 打开草稿。你可以再邀请其他成员，确认后才会发送。',
+    'Review the excerpt and choose a new agent. You can invite others before sending the draft.')),
+    editor, team ? btn('secondary',add,()=>use(''),icon('layers'),add) : null,
+    available.length ? null : el('p.notice',t('未检测到可用的 CLI','No available CLI detected')),
+    ...available.map(key=>btn('row',names[key],()=>use(key),avatar(key),el('span.grow',names[key]),icon('arrow'))))
+}

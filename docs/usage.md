@@ -14,9 +14,31 @@ Set `HMUX_NODE=<name>` to target a default remote SSH node (`--node local` overr
 
 Start `hmux web` in a trusted project directory. This opens a browser and keeps the server in the foreground until you press Ctrl+C. Use `hmux web --no-open` to open the printed link yourself, or `--port 8765` to select a loopback port. The page includes a static demo and a quick start guide.
 
+Install and sign in to the [drivers](drivers.md) you want to use. By default, hmux runs the native CLIs in the background. You can leave their other windows closed. No ACP setup is required.
+
+### Bring in existing conversations
+
+1. On first launch, choose **Codex**, **Claude Code**, **Antigravity** or any combination, then click **Choose conversations**. You can skip this step and reopen **Import history** from the sidebar at any time.
+2. Search by title or project directory. Click a title to preview recent messages, then check the conversations you want to bring in. **Import selected** adds a separate entry for each conversation. Importing the same conversation again keeps its existing entry.
+3. To work across conversations, select **2–8** and click **Import as team**. For example, invite a Codex implementation thread and a Claude Code review thread into a roundtable. Check each participant's working directory before sending.
+
+- **Continue the original conversation** to keep its native context. Your next message goes to that same session.
+- **Start a new chat with an excerpt** when the original session is unavailable or you want a fresh start. Only the text you send carries over to the new chat. Review the draft and remove anything you don't want to share with the recipients.
+
+Discovery, previews and imports run locally without calling a model or changing the original conversations. hmux saves references, titles and directory information. It reads recent excerpts on demand, so keep the original files. The picker lists up to 250 recent conversations per source and shows up to 12 recent messages per preview. Some entries have no readable transcript.
+
+| Source | Local history and requirements for resuming |
+| --- | --- |
+| Codex | `~/.codex/sessions` (`CODEX_HOME` or `hmux --home PATH web` changes the home directory). The original project directory must exist. |
+| Claude Code | `~/.claude/projects` (or the `projects` directory under `CLAUDE_CONFIG_DIR`). The original project directory must exist. |
+| Antigravity CLI | `~/.gemini/antigravity-cli`. The `agy` CLI resumes the conversation. Check the directory carefully when the original path is missing, as hmux then uses its launch directory. |
+| Antigravity App | `~/.gemini/antigravity`. You can preview local transcripts with the App closed. To continue the original session, run the [App sidecar](harnesses/gemini.md#5-native-antigravity-app-conversations) in the original project and check it with `hmux agy-app doctor`. |
+
+### Run a meeting
+
 ![Choosing participants in the meeting room](../assets/diagrams/en/web-room.png)
 
-1. Check **Local environment**. Detection only checks for installed executables. Configure and sign in to the [drivers](drivers.md) you intend to use.
+1. Check **Local environment**. Detection only checks for installed executables, so verify your sign-in separately.
 2. Check the working directory and invite up to eight participants. Click a name to edit its role, model settings or speaking order. You can invite the same driver twice. **Sessions** shows up to 100 recent local sessions. Reusing an existing session retains its context and directory. A fork starts when you send the first message.
 3. **Parallel** asks each participant independently. **Roundtable** sends each participant up to 3,000 characters of each earlier successful reply in that round. Each agent keeps its own session across rounds. Use **@** to address one participant. **Summarize** sends excerpts of the latest 16 questions and successful replies, including directed exchanges, to your chosen participant.
 4. Use Enter to send and Shift+Enter for a newline. Review permissions before sending. Agents can edit files concurrently and incur charges. Codex runs with full access without approval prompts. Handle approval and input requests in the original client.

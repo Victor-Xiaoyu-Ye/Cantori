@@ -2,7 +2,7 @@
 
 # Harness Mux · GUI + CLI
 
-**在本地会议室里，邀请 Codex、Claude Code、Gemini 等编程 Agent 一起讨论。**
+**把 Codex、Claude Code 和 Antigravity 的旧对话带进同一间会议室，接着上次的工作继续。**
 
 本仓库基于 <a href="https://github.com/xukp20/harness-mux">xukp20/harness-mux</a>，新增浏览器图形界面，保留原有 <code>hmux</code> 命令行功能。
 
@@ -65,7 +65,17 @@ hmux web
 
 请保持终端运行，勿分享启动链接。想先体验界面，可以点击左侧「最近会议」中标有「示例」的会议，全程不会调用模型。退出时在终端按 Ctrl+C。
 
-![Harness Mux 图形界面，已选择 Codex、Claude Code 和 Gemini 进行并行讨论](assets/diagrams/zh-CN/web-room.png)
+### 从上次的对话继续
+
+![首次打开时选择 Codex、Claude Code 和 Antigravity 历史来源](assets/diagrams/zh-CN/web-history.png)
+
+1. **选择来源。** 首次打开时勾选想接入的工具，按标题或项目搜索，点开预览，再勾选具体对话。也可以先跳过，以后从侧栏的「接入历史」进入。
+2. **各自续聊，或一起开会。** 点击「导入所选」，每条对话都会出现在侧栏。选中 **2–8 条**后点击「导入并编排」，即可组成团队。每位成员保留自己的原会话上下文。点右侧图中的成员可以单独追问，点中心回到全员讨论。
+3. **核对目录和接收方，再发送。** 例如，让 Codex 检查实现，Claude Code 查找遗漏的边界条件，Antigravity 评估性能风险。需要让其他成员看到某段原文时，点「分享节选」编辑后加入会议草稿。
+
+扫描与导入都在本机完成，不调用模型。工作区保存引用、标题和项目信息，请保留原始文件，以便预览和续聊。**Antigravity App** 要续接原对话，需要原项目的 [sidecar 服务](docs/zh-CN/harnesses/gemini.md#5-antigravity-app-原生会话)。离线时可以检查节选，带到新 CLI 对话或加入会议草稿。**Antigravity CLI** 可通过 `agy` 直接续聊。
+
+![从三条历史对话组成团队，图中为示例数据](assets/diagrams/zh-CN/web-room.png)
 
 ### 开第一场会议
 
@@ -218,7 +228,7 @@ hmux --node mac-local upgrade --format text # 本机校验后经 SSH 推送升�
 
 | 专题文档 | 核心内容 |
 | --- | --- |
-| [GUI 版会议室](docs/zh-CN/usage.md#本地会议室) | 本地会议、角色分工、讨论模式、指定追问和 Markdown 导出 |
+| [GUI 版会议室](docs/zh-CN/usage.md#本地会议室) | 导入本地对话、角色分工、讨论模式、指定追问和 Markdown 导出 |
 | [会话组织与外部归属](docs/zh-CN/session-organization.md) | 标签、来源、标题、正文前缀、Codex 分区与可撤销归档 |
 | [多 Harness 驱动指南](docs/zh-CN/drivers.md) | Layer 1 `--harness codex\|claude\|pi\|agy\|dsh\|acp`、ACP 协议配置与红线、能力矩阵、`watch` 与 `wait`、`schemaFallback` |
 | [Codex 第 1 层线程参考](docs/zh-CN/codex-threads.md) | Codex `doctor`、`server`、`create/fork/resume`、`send --mode`、`--reply-to`、`defaultProviderMode`、`--external` 署名 |

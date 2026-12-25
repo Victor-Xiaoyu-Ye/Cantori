@@ -2,7 +2,7 @@
 
 # Harness Mux · GUI + CLI
 
-**Bring Codex, Claude Code, Gemini and other coding agents into one local meeting room.**
+**Continue your Codex, Claude Code and Antigravity conversations together in one local workspace.**
 
 This fork adds a browser GUI to <a href="https://github.com/xukp20/harness-mux">xukp20/harness-mux</a> and keeps the original <code>hmux</code> CLI.
 
@@ -65,7 +65,17 @@ For subsequent launches, repeat the activation line in your project directory an
 
 The browser opens automatically. Keep the terminal running and the launch URL private. **Try the Demo** under **Recent meetings** without calling a model. Press Ctrl+C in the terminal to stop the server.
 
-![Harness Mux GUI with Codex, Claude Code and Gemini ready for a parallel discussion](assets/diagrams/en/web-room.png)
+### Bring your conversations into hmux
+
+![First launch with Codex, Claude Code and Antigravity history sources](assets/diagrams/en/web-history.png)
+
+1. **Choose sources** on first launch, or use **Import history** in the sidebar at any time. Search by title or project, preview a thread and tick the conversations you want. You can skip this step.
+2. **Import selected** to keep each thread in the sidebar. To work with them together, select **2–8** and click **Import as team**. Each member keeps its original context. Click an agent in the diagram for a direct question, or the center for everyone.
+3. **Check the working directories and recipients** before sending. For example, ask Codex to review the implementation, Claude Code to check edge cases and Antigravity to look for performance risks. Use **Share excerpt** to include specific earlier messages in the team draft.
+
+Discovery and import run locally without model calls. The workspace saves references, titles and project information. Keep the original files for previews and native continuation. For **Antigravity App**, resuming the actual thread requires the original project's [sidecar](docs/harnesses/gemini.md#5-native-antigravity-app-conversations). Offline, review an excerpt and start a new CLI chat or add it to your meeting draft. **Antigravity CLI** can resume directly with `agy`.
+
+![A team built from three conversations with example data](assets/diagrams/en/web-room.png)
 
 ### Your first meeting
 
@@ -218,7 +228,7 @@ hmux --node mac-local upgrade --format text # Push verified bundle over SSH to a
 
 | Guide | What It Covers |
 | --- | --- |
-| [Web GUI](docs/usage.md#local-meeting-room) | Local meetings, roles, discussion modes, follow-ups and Markdown export |
+| [Web GUI](docs/usage.md#local-meeting-room) | Import local conversations, assign roles, run discussions and export notes |
 | [Session organization](docs/session-organization.md) | Tags, origins, titles, message prefixes, Codex sections and reversible archives |
 | [Multi-Harness Drivers](docs/drivers.md) | Layer 1 `--harness codex\|claude\|pi\|agy\|dsh\|acp`, ACP profiles & invariants, capability matrix, `watch` vs `wait`, `schemaFallback` |
 | [Codex Layer 1 Threads](docs/codex-threads.md) | Codex `doctor`, `server`, `create/fork/resume`, `send --mode`, `--reply-to`, `defaultProviderMode`, `--external` attribution |

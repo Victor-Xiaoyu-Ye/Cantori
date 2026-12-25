@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 from typing import Any
 
+from ..harnesses.base import home_path
 from .base import DriverCapabilities
 from .detached import DetachedCliDriver, native_title
 
@@ -66,7 +67,7 @@ class ClaudeDriver(DetachedCliDriver):
         return candidates
 
     def native_storage_root(self) -> str | None:
-        return str((Path.home() / ".claude").resolve())
+        return str(home_path("CLAUDE_CONFIG_DIR", ".claude").resolve())
 
     def build_cli_args(
         self,
