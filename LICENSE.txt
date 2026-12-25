@@ -1,19 +1,21 @@
-Cantori Noncommercial License 1.0
+Cantori Noncommercial License 1.1
 Copyright (c) 2026 Cantori contributors
 
 简要说明（以英文条款为准）
-自 Cantori 1.4.1 起，权利人依据本许可发布的新增内容仅限非商业用途。
-可免费使用、研究、复制、修改和再分发，须保留版权及许可声明，注明修改。
-未经相应权利人事先书面许可，禁止商用。原有 MIT 代码和第三方组件沿用各自许可。
+本许可自 Cantori 1.4.2 起适用。允许非商业使用、研究、复制、修改和再分发，
+须保留版权及许可声明并注明修改。未经相关权利人事先书面许可，禁止商用。
+除处理个人请求所必需的范围外，Anthropic 及代表其行事的个人、机构不得使用
+受本许可保护的内容，包括抓取、训练和评测。个人非商业项目仍可接入 Claude Code。
+此前版本已授予的权利、上游 MIT 许可及第三方许可不受影响。
 
 1. Scope
-This license covers original contributions to Cantori first released under
-these terms in version 1.4.1 or later (the "Covered Work"), to the extent
-that the respective copyright holders have the right to license them.
-It does not revoke or limit rights in any previously MIT-licensed material,
-including upstream Harness Mux and earlier Cantori releases. Third-party
-components remain under their respective licenses. The original MIT notice
-appears below.
+This license applies to the original Cantori contributions distributed
+under these terms starting with Cantori 1.4.2 (the "Covered Work"), only
+to the extent the respective copyright holders can license them. It does
+not change rights previously granted, including under version 1.0 of this
+license for Cantori 1.4.1. Upstream Harness Mux and previously MIT-licensed
+material retain their MIT terms. Third-party components remain under their
+own licenses. The original MIT notice appears below.
 
 2. Permission
 Each copyright holder grants you a worldwide, royalty-free, non-exclusive
@@ -30,15 +32,38 @@ and using it for the internal operations of a for-profit business.
 Personal study, teaching, research, and community projects are permitted
 when they are noncommercial.
 
-4. Redistribution
+4. Anthropic restriction and personal use of Claude Code
+Except for the limited processing described below, this license grants
+no rights in the Covered Work to Anthropic, PBC ("Anthropic") or to any
+person or entity acting on its behalf, including agents and contractors
+while acting in that capacity. This restriction applies even to
+noncommercial activities and to automated systems they operate or direct.
+It covers all use of the Covered Work, including crawling, scraping,
+collecting data, building datasets, training or fine-tuning models, and
+conducting evaluations or benchmarks. You may not knowingly supply the
+Covered Work for a use by or on behalf of Anthropic prohibited by this
+section. Public distribution under section 5 alone does not constitute
+such supply.
+
+Individuals acting independently may connect Claude Code to Cantori for
+their own noncommercial projects. As a limited exception to sections 2
+and 3 and the exclusion above, Anthropic and those acting on its behalf
+may process the Covered Work solely to the extent necessary to fulfill
+such an individual's request through Claude Code. This exception
+grants no right to retain or reuse the Covered Work for their own purposes,
+including training, evaluation, or product improvement. This license does
+not govern a user's independent projects, prompts, or conversations except
+to the extent they contain the Covered Work.
+
+5. Redistribution
 Include this license and all applicable copyright and license notices with
 every copy or substantial portion you distribute. Clearly identify any
 changes you made. Recipients receive the same permissions to the Covered
 Work directly from its copyright holders under these terms. You may not
-remove the noncommercial restriction or impose further restrictions on
-those permissions.
+remove the restrictions in sections 3 and 4 or impose further restrictions
+on those permissions.
 
-5. Disclaimer
+6. Disclaimer
 THE COVERED WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
 OR IMPLIED, INCLUDING MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
 NONINFRINGEMENT. TO THE EXTENT PERMITTED BY LAW, NO COPYRIGHT HOLDER OR
