@@ -1,4 +1,4 @@
-name: Harness Mux Release Packages
+name: Cantori Release Packages
 
 on:
   release:
@@ -106,7 +106,7 @@ jobs:
           python3 -m build --outdir dist
 
           # Build clean portable bundle (tar.gz for Linux/macOS + zip for Windows)
-          STAGE="build_bundle/harness-mux-${TAG}"
+          STAGE="build_bundle/cantori-${TAG}"
           mkdir -p "$STAGE"
           python3 - "$STAGE" <<'PY'
           import importlib.util, pathlib, sys
@@ -115,13 +115,13 @@ jobs:
           spec.loader.exec_module(mod)
           mod.copy_source(pathlib.Path(".").resolve(), pathlib.Path(sys.argv[1]).resolve())
           PY
-          tar -C build_bundle -czf "dist/harness-mux-${TAG}-bundle.tar.gz" "harness-mux-${TAG}"
-          (cd build_bundle && zip -qr "../dist/harness-mux-${TAG}-bundle.zip" "harness-mux-${TAG}")
+          tar -C build_bundle -czf "dist/cantori-${TAG}-bundle.tar.gz" "cantori-${TAG}"
+          (cd build_bundle && zip -qr "../dist/cantori-${TAG}-bundle.zip" "cantori-${TAG}")
 
           (
             cd dist
-            sha256sum harness_mux-*.whl harness_mux-*.tar.gz \
-              "harness-mux-${TAG}-bundle.tar.gz" "harness-mux-${TAG}-bundle.zip" \
+            sha256sum cantori-*.whl cantori-[0-9]*.tar.gz \
+              "cantori-${TAG}-bundle.tar.gz" "cantori-${TAG}-bundle.zip" \
               > SHA256SUMS.txt
           )
           ls -lh dist/
@@ -132,7 +132,19 @@ jobs:
           TAG: ${{ needs.resolve.outputs.tag }}
           REPO: ${{ github.repository }}
         run: |
+          # Keep a verified set already uploaded while the release was a draft.
+          if [ "${{ github.event_name }}" = release ]; then
+            existing="$(gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name')"
+            complete=true
+            for file in dist/*; do
+              grep -Fxq "$(basename "$file")" <<< "$existing" || complete=false
+            done
+            if [ "$complete" = true ]; then
+              echo "Release already includes the CLI packages."
+              exit 0
+            fi
+          fi
           gh release upload "$TAG" --repo "$REPO" --clobber \
-            dist/harness_mux-*.whl dist/harness_mux-*.tar.gz \
-            "dist/harness-mux-${TAG}-bundle.tar.gz" "dist/harness-mux-${TAG}-bundle.zip" \
+            dist/cantori-*.whl dist/cantori-[0-9]*.tar.gz \
+            "dist/cantori-${TAG}-bundle.tar.gz" "dist/cantori-${TAG}-bundle.zip" \
             dist/SHA256SUMS.txt
