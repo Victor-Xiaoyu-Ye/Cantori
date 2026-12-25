@@ -3,10 +3,12 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+using Microsoft.Win32;
 
 internal sealed class MainWindow : Form
 {
@@ -61,10 +63,45 @@ internal sealed class MainWindow : Form
         Controls.Add(new Label {
             Text = T("Starting Harness Mux…", "正在启动 Harness Mux…"),
             TextAlign = ContentAlignment.MiddleCenter, Dock = DockStyle.Fill,
-            BackColor = Color.White, ForeColor = Color.DimGray, Font = SystemFonts.MessageBoxFont
+            Font = SystemFonts.MessageBoxFont
         });
         FormClosed += (_, e) => closing = true;
         Shown += Start;
+    }
+
+    [DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        ApplySystemColors();
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        const int WM_SETTINGCHANGE = 0x001A, WM_THEMECHANGED = 0x031A, WM_SYSCOLORCHANGE = 0x0015;
+        base.WndProc(ref m);
+        if (!closing && IsHandleCreated &&
+            (m.Msg == WM_SETTINGCHANGE || m.Msg == WM_THEMECHANGED || m.Msg == WM_SYSCOLORCHANGE))
+            ApplySystemColors();
+    }
+
+    void ApplySystemColors()
+    {
+        const string personalize = @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+        bool contrast = SystemInformation.HighContrast;
+        bool dark = false;
+        try { dark = !contrast && Equals(Registry.GetValue(personalize, "AppsUseLightTheme", 1), 0); }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
+                                   ex is System.Security.SecurityException) { }
+        BackColor = contrast ? SystemColors.Window : dark ? Color.FromArgb(9, 13, 20) : Color.FromArgb(249, 251, 253);
+        ForeColor = contrast ? SystemColors.WindowText : dark ? Color.FromArgb(238, 243, 251) : Color.FromArgb(23, 33, 44);
+        // WebView2's default Auto profile already tracks prefers-color-scheme in the page.
+        browser.DefaultBackgroundColor = BackColor;
+        const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+        int enabled = dark ? 1 : 0;
+        DwmSetWindowAttribute(Handle, DWMWA_USE_IMMERSIVE_DARK_MODE, ref enabled, sizeof(int));
     }
 
     async void Start(object sender, EventArgs args)

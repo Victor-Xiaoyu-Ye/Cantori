@@ -79,7 +79,8 @@ export function contextPanel(env, room, reply, transfer, update, assignProject) 
     const header = el('.bar.context-head',el('.line',icon('history',16),t('原对话','History'),tabs),
       tool('round',retry,()=>{ expanded=true; readOriginal(m,ready); draw(); update() }))
     const foot = people.length>1 ? t('成员分别保留自己的对话上下文。','Each participant keeps its own context.') : ''
-    timeline.replaceChildren(details,notice,foot ? el('small.context-note',foot) : null)
+    timeline.replaceChildren(details, notice)
+    if (foot) timeline.append(el('small.context-note',foot))
     panel.replaceChildren(header,timeline)
     if (scroll) {
       const stream = panel.closest('.stream')

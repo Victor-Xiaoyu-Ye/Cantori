@@ -6,6 +6,7 @@ import {welcome, inProject} from './welcome.js'
 import {field} from './flow.js'
 import {blocked, contextPanel, excerptDialog} from './context.js'
 import {checkUpdates, updateButton} from './updates.js'
+import {applyTheme, themePicker} from './theme.js'
 
 const newTitle = t('新会议','New meeting')
 const addTitle = t('邀请 Agent','Invite agent')
@@ -284,7 +285,6 @@ function settings() {
 function header() {
   const demo = room.id === 'example'
   const lang = t('EN','中文')
-  const dark = document.body.classList.contains('dark')
   const switchLanguage = async () => {
     if (busy) return toast(t('请先结束当前发言','Finish the current round first'))
     sessionStorage.languageDraft = JSON.stringify({draft, target, setup:room.title ? null : room})
@@ -318,10 +318,7 @@ function header() {
       await refreshHistory()
     }) : '',
     el('.line.utilities', btn('lang', lang, switchLanguage, lang),
-      tool(dark ? 'sun' : 'moon', t('切换外观','Toggle appearance'), () => {
-        sessionStorage.theme = document.body.classList.toggle('dark') ? 'dark' : 'light'
-        render()
-      }),tool('panel',t('团队面板','Team panel'),()=>document.body.classList.toggle(
+      themePicker(), tool('panel',t('团队面板','Team panel'),()=>document.body.classList.toggle(
         matchMedia('(max-width:1050px)').matches?'team-open':'team-closed'))))
 }
 
@@ -754,8 +751,8 @@ async function runRound(text, summary, members) {
 }
 
 async function start() {
-  document.body.classList.toggle('dark', sessionStorage.theme !== 'light')
   env = await api('init')
+  applyTheme(env.theme)
   if (env.desktop) window.hmuxCheckUpdates = ()=>checkUpdates(env)
   const current = sessionStorage.current ?? env.lastRoom
   historyRows = await api('history')

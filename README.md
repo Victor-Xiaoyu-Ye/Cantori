@@ -11,7 +11,7 @@ This fork adds Windows and macOS desktop apps and a browser GUI to <a href="http
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/version-1.3.1-blue?style=flat-square" alt="Version 1.3.1" />
+  <img src="https://img.shields.io/badge/version-1.3.2-blue?style=flat-square" alt="Version 1.3.2" />
   <img src="https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square" alt="Python 3.11+" />
   <img src="https://img.shields.io/badge/harnesses-Codex%20%7C%20Claude%20%7C%20Antigravity%20%7C%20DSH%20%7C%20Pi%20%7C%20OpenCode%20%7C%20Gemini%20CLI%20%7C%20ACP-0f766e?style=flat-square" alt="Codex, Claude, Antigravity, DSH, Pi, OpenCode, Gemini CLI, ACP" />
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-1f2937?style=flat-square" alt="Linux, macOS, Windows" />
@@ -39,6 +39,7 @@ The desktop app bundles Python and hmux. Install and sign in to the agent CLIs y
 - **Windows 10 22H2 / 11 x64**. Run the per-user installer and open Harness Mux from Start. Requires .NET Framework 4.8 and [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). This build was cross-compiled and has not been run on a Windows machine.
 - **macOS 13 or later**. Check the chip in About This Mac. Open the corresponding DMG and drag Harness Mux into Applications.
 - **Code signing**. The Mac app is ad hoc signed and lacks Apple notarization. The Windows installer has no publisher signature. Your OS may warn or block installation. Check the [release page](https://github.com/Victor-Xiaoyu-Ye/harness-mux/releases/latest) and SHA-256 checksums. On managed devices, the browser version below is also available.
+- **Appearance**. Desktop and browser windows follow the system theme by default. Open the appearance menu at the top right to choose **Use system setting**, **Light** or **Dark**. The app remembers your choice for this local profile.
 - **Updates**. Select **Check for updates** on the welcome page or sidebar. The app checks this fork’s stable releases on demand, downloads the matching package and verifies its SHA-256. Select **Show installer**, finish your work and quit the app. Run the installer on Windows or replace the app on Mac. Meetings and CLI history live outside the app directory and survive upgrades.
 - **Mac v1.3.0 users**. Download the DMG above once to upgrade. Version 1.3.1 fixes in-app downloads on macOS.
 

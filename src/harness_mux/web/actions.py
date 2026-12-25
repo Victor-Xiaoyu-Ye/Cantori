@@ -157,6 +157,8 @@ class Workspace:
             return library.remember(self, data.get("id"))
         if op == "workspace.follow":
             return library.follow(self, data.get("sources"))
+        if op == "workspace.theme":
+            return library.set_theme(self, data.get("theme"))
         if op == "welcome.done":
             return library.finish_welcome(self)
         if op == "native.list":

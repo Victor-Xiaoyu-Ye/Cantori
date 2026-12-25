@@ -1,6 +1,7 @@
 import { $, api, avatar, brand, btn, el, icon, input, names, agentName, shortPath, t, tool } from './ui.js'
 import { field } from './flow.js'
 import { updateButton } from './updates.js'
+import { themePicker } from './theme.js'
 
 export const projectKey = (env, path) => {
   if (!path) return ''
@@ -51,12 +52,7 @@ export function welcome(env, existing, finish, first = false) {
   const lang = t('EN','中文')
   const top = el('.welcome-top.bar', brand(),el('.line',updateButton(env,'soft'),
     btn('lang',lang,()=>{sessionStorage.language = t('en','zh'); location.reload()},lang),
-    tool(document.body.classList.contains('dark') ? 'sun' : 'moon',t('切换外观','Toggle appearance'),()=>{
-      sessionStorage.theme = document.body.classList.toggle('dark') ? 'dark' : 'light'
-      top.querySelector('.tool').replaceChildren(icon(document.body.classList.contains('dark') ? 'sun' : 'moon'))
-      const art = overlay.querySelector('.field-art')
-      if (art) art.replaceWith(field())
-    })))
+    themePicker()))
   const message = el('.warning',{role:'alert'})
   overlay.append(top,content,message)
 

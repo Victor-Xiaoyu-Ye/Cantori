@@ -40,7 +40,7 @@ export function field(compact = false) {
     }
     let seed = 97
     const rnd = () => (seed = (seed*16807)%2147483647)/2147483647
-    const dark = document.body.classList.contains('dark')
+    const dark = document.documentElement.classList.contains('dark')
     const ctx = base.getContext('2d')
     ctx.globalCompositeOperation = dark ? 'lighter' : 'source-over'
     color = dark ? colors : ['42,111,209','0,154,133','104,83,219','28,104,162']
@@ -121,5 +121,6 @@ export function field(compact = false) {
   }
   const observer = new ResizeObserver(resize)
   observer.observe(view)
+  view.addEventListener('palettechange', resize)
   return el('.field-art',view,el('img.nucleus',{src:'/mark.svg',alt:''}))
 }

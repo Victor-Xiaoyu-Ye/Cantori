@@ -55,6 +55,48 @@ def test_discovery_is_opt_in_and_profile_scoped(workspace, monkeypatch, tmp_path
     assert api(dict(action="workspace.follow", sources=[])) == []
 
 
+def test_theme_follows_profile_across_restarts_and_folders(workspace, tmp_path, monkeypatch):
+    api = workspace.dispatch
+    assert api({"action": "init"})["theme"] == "system"
+    assert api({"action": "workspace.theme", "theme": "dark"}) == "dark"
+    monkeypatch.chdir(tmp_path)
+    reopened = Workspace(workspace.args, workspace.directory)
+    assert reopened.dispatch({"action": "init"})["theme"] == "dark"
+    with monkeypatch.context() as other:
+        other.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "other"))
+        second = Workspace(workspace.args, workspace.directory).dispatch
+        assert second({"action": "init"})["theme"] == "system"
+        assert second({"action": "workspace.theme", "theme": "light"}) == "light"
+        assert second({"action": "init"})["theme"] == "light"
+    assert Workspace(workspace.args, workspace.directory).dispatch({"action": "init"})["theme"] == "dark"
+    assert api({"action": "workspace.theme", "theme": "system"}) == "system"
+    assert reopened.dispatch({"action": "init"})["theme"] == "system"
+
+
+def test_invalid_theme_never_replaces_saved_choice(workspace):
+    api = workspace.dispatch
+    api({"action": "workspace.theme", "theme": "light"})
+    for value in (None, True, 1, [], {}, "", "Dark", "dark ", "auto", "../system"):
+        with pytest.raises(ValueError):
+            api({"action": "workspace.theme", "theme": value})
+    with pytest.raises(ValueError):
+        api({"action": "workspace.theme"})
+    assert api({"action": "init"})["theme"] == "light"
+
+
+def test_damaged_theme_defaults_without_losing_other_preferences(workspace):
+    api = workspace.dispatch
+    api({"action": "workspace.follow", "sources": ["claude"]})
+    api({"action": "welcome.done"})
+    path = workspace.directory / "preferences" / workspace.profile / "theme.json"
+    for payload in (b"{", b"\xff", b"null", b"[]", b"{}", b'{"theme": []}', b'{"theme": "unknown"}'):
+        path.write_bytes(payload)
+        info = api({"action": "init"})
+        assert info["theme"] == "system" and info["followed"] == ["claude"] and info["welcomed"]
+    api({"action": "workspace.theme", "theme": "dark"})
+    assert api({"action": "init"})["theme"] == "dark"
+
+
 def test_last_room_follows_launch_folder_not_port(workspace, tmp_path, monkeypatch):
     api = workspace.dispatch
     rooms = {}

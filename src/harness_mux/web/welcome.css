@@ -1,7 +1,7 @@
 /* First launch and the conversation browser */
 .wordmark { font-weight:650; font-size:16px; letter-spacing:-.5px }
 .wordmark img { width:26px }
-body:not(.dark) :is(.nucleus,.wordmark img,.hub img) { filter:brightness(.63) saturate(170%) }
+:root:not(.dark) :is(.nucleus,.wordmark img,.hub img) { filter:brightness(.63) saturate(170%) }
 .field-art { width:100%; height:clamp(172px,28vh,310px); position:relative; display:grid; place-items:center; pointer-events:none }
 .flow,.flow canvas { position:absolute; inset:0; width:100%; height:100% }
 .flow { mask-image:linear-gradient(90deg,transparent,black 20%,black 80%,transparent) }

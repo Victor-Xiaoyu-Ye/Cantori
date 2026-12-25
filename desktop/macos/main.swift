@@ -67,8 +67,7 @@ private final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelega
         window.isReleasedWhenClosed = false
         window.isRestorable = false
         window.contentMinSize = NSSize(width: 780, height: 540)
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.backgroundColor = NSColor(srgbRed: 9/255, green: 13/255, blue: 20/255, alpha: 1)
+        window.backgroundColor = .windowBackgroundColor
         window.center()
 
         let view = window.contentView!
@@ -93,7 +92,7 @@ private final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelega
         NSLayoutConstraint.activate([splash.centerXAnchor.constraint(equalTo: view.centerXAnchor),
                                      splash.centerYAnchor.constraint(equalTo: view.centerYAnchor)])
         colorObserver = page.observe(\.underPageBackgroundColor) { [weak self] _, _ in
-            DispatchQueue.main.async { self?.matchAppearance() }
+            DispatchQueue.main.async { self?.syncWindowBackground() }
         }
         if !smoke {
             window.makeKeyAndOrderFront(nil)
@@ -102,10 +101,12 @@ private final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelega
         launch()
     }
 
-    private func matchAppearance() {
-        guard ready, let color = page.underPageBackgroundColor.usingColorSpace(.sRGB), color.alphaComponent > 0 else { return }
-        window.backgroundColor = color
-        window.appearance = NSAppearance(named: color.brightnessComponent < 0.5 ? .darkAqua : .aqua)
+    private func syncWindowBackground() {
+        // Only tint the transparent title bar. WebKit derives prefers-color-scheme
+        // from the inherited appearance, even while the page has a manual theme.
+        guard ready else { return }
+        let color = page.underPageBackgroundColor ?? .windowBackgroundColor
+        window.backgroundColor = color.alphaComponent == 1 ? color : .windowBackgroundColor
     }
 
     private func launch() {
@@ -283,7 +284,7 @@ private final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelega
                 self.splash.isHidden = true
                 self.page.alphaValue = 1
                 self.window.makeFirstResponder(self.page)
-                self.matchAppearance()
+                self.syncWindowBackground()
             } else {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self.checkReady() }
             }

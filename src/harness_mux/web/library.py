@@ -184,9 +184,17 @@ def _preferences(workspace):
     return workspace.directory / "preferences" / workspace.profile
 
 
+def _read_preference(workspace, name):
+    # A damaged preference should not prevent the rest of the workspace loading.
+    try:
+        record = read_json(_preferences(workspace) / name, {})
+    except (OSError, ValueError, RecursionError):
+        return {}
+    return record if isinstance(record, dict) else {}
+
+
 def welcomed(workspace):
-    path = _preferences(workspace) / "welcome.json"
-    return bool(read_json(path, {}).get("done"))
+    return _read_preference(workspace, "welcome.json").get("done") is True
 
 
 def finish_welcome(workspace):
@@ -194,11 +202,23 @@ def finish_welcome(workspace):
     return {}
 
 
+_THEMES = ("system", "light", "dark")
+
+
+def set_theme(workspace, theme):
+    if theme not in _THEMES:
+        raise ValueError("Choose system, light or dark")
+    atomic_json(_preferences(workspace) / "theme.json", {"theme": theme})
+    return theme
+
+
 def preferences(workspace):
-    choices = read_json(_preferences(workspace) / "sources.json", {}).get("sources", [])
+    choices = _read_preference(workspace, "sources.json").get("sources", [])
+    theme = _read_preference(workspace, "theme.json").get("theme")
     # No transcripts or draft content. The key is always the server's launch directory.
-    last = read_json(_preferences(workspace) / (_key([Path.cwd()]) + ".json"), {}).get("id")
-    return {"lastRoom": last, "followed": [s for s in NAMES if isinstance(choices, list) and s != "acp" and s in choices]}
+    last = _read_preference(workspace, _key([Path.cwd()]) + ".json").get("id")
+    return {"lastRoom": last, "theme": theme if theme in _THEMES else "system",
+            "followed": [s for s in NAMES if isinstance(choices, list) and s != "acp" and s in choices]}
 
 
 def follow(workspace, sources):
