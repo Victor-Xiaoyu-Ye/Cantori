@@ -4,6 +4,10 @@
 
 Release history for [Harness Mux](https://github.com/xukp20/harness-mux), formerly `codex-provider-runtime`.
 
+## [1.3.1] - 2026-12-25
+
+- Fixed a failure when macOS saved verified updates. Mac v1.3.0 users should download the DMG from GitHub once to upgrade.
+
 ## [1.3.0] - 2026-12-25
 
 - This fork ships its first Windows and macOS desktop apps, with a private local window, bundled Python, native folder picker and on-demand updates.

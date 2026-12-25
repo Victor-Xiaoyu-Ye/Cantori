@@ -94,8 +94,18 @@ def _internet_origin(path, url):
     # Preserve the OS's normal checks for downloaded files. Installation always
     # requires the user to open the verified package outside the running app.
     if sys.platform == "darwin":
-        marker = f"0081;{int(time.time()):x};Harness Mux;"
-        os.setxattr(path, "com.apple.quarantine", marker.encode())
+        # CPython only exposes os.setxattr on Linux. Use Darwin's six-argument
+        # setxattr directly so the packaged app needs no developer tools.
+        import ctypes
+
+        marker = f"0081;{int(time.time()):x};Harness Mux;".encode("ascii")
+        write_attr = ctypes.CDLL(None, use_errno=True).setxattr
+        write_attr.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p,
+                               ctypes.c_size_t, ctypes.c_uint32, ctypes.c_int)
+        write_attr.restype = ctypes.c_int
+        if write_attr(os.fsencode(path), b"com.apple.quarantine", marker, len(marker), 0, 0):
+            error = ctypes.get_errno()
+            raise OSError(error, os.strerror(error), path)
     elif os.name == "nt":
         Path(str(path) + ":Zone.Identifier").write_bytes(
             f"[ZoneTransfer]\r\nZoneId=3\r\nHostUrl={url}\r\n".encode("ascii")

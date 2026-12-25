@@ -11,7 +11,7 @@
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/version-1.3.0-blue?style=flat-square" alt="Version 1.3.0" />
+  <img src="https://img.shields.io/badge/version-1.3.1-blue?style=flat-square" alt="Version 1.3.1" />
   <img src="https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square" alt="Python 3.11+" />
   <img src="https://img.shields.io/badge/harnesses-Codex%20%7C%20Claude%20%7C%20Antigravity%20%7C%20DSH%20%7C%20Pi%20%7C%20OpenCode%20%7C%20Gemini%20CLI%20%7C%20ACP-0f766e?style=flat-square" alt="Codex, Claude, Antigravity, DSH, Pi, OpenCode, Gemini CLI, ACP" />
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-1f2937?style=flat-square" alt="Linux, macOS, Windows" />
@@ -38,8 +38,9 @@
 
 - **Windows 10 22H2 / 11 x64** 运行安装程序，安装到当前用户并从开始菜单打开。需要 .NET Framework 4.8 和 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。本版为跨平台编译，未在 Windows 实机运行。
 - **macOS 13 或更高版本** 根据「关于本机」中的芯片选择安装包。打开 DMG，将 Harness Mux 拖入「应用程序」。
-- **首次发布** 使用 Mac 本地临时签名，未经 Apple 公证。Windows 安装包没有发布者签名。系统可能提示或阻止打开。请核对[发布页](https://github.com/Victor-Xiaoyu-Ye/harness-mux/releases/latest)及 SHA-256 校验值，受限设备可以使用下方浏览器版。
-- **检查更新** 在首次启动页面或侧栏点击「检查更新」。应用按需查询本仓库的稳定版，下载对应安装包并校验 SHA-256。点击「显示安装包」，结束工作后退出应用，再运行 Windows 安装程序或替换 Mac 应用。升级会保留保存在应用目录之外的会议记录和 CLI 历史。
+- **应用签名** 使用 Mac 本地临时签名，未经 Apple 公证。Windows 安装包没有发布者签名。系统可能提示或阻止打开。请核对[发布页](https://github.com/Victor-Xiaoyu-Ye/harness-mux/releases/latest)及 SHA-256 校验值，受限设备可以使用下方浏览器版。
+- **检查更新** 在首次启动页面或侧栏点击「检查更新」。应用按需查询本仓库的稳定版，下载对应安装包并校验 SHA-256。点击「显示安装包」，结束工作后退出应用，再运行 Windows 安装程序或替换 Mac 应用。会议记录和 CLI 历史存放在应用目录之外，升级后会保留。
+- **Mac v1.3.0 用户** 请直接使用上方 DMG 链接升级一次。v1.3.1 已修复应用内下载问题。
 
 [桌面版构建和发布说明](https://github.com/Victor-Xiaoyu-Ye/harness-mux/blob/main/desktop/README.md)
 

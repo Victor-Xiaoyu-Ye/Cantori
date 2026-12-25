@@ -5,6 +5,8 @@ import hashlib
 from io import BytesIO
 import json
 from pathlib import Path
+import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -50,6 +52,28 @@ def test_bad_download_is_never_saved(monkeypatch, tmp_path, data):
     monkeypatch.setattr(d, "_open", lambda url: BytesIO(data))
     update = d.latest([release()], "win-x64", "0.9.0")
     with pytest.raises(ValueError):
+        d.download(update, tmp_path, lambda n: None)
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="requires macOS extended attributes")
+def test_mac_download_retains_quarantine_after_rename(monkeypatch, tmp_path):
+    monkeypatch.setattr(d, "_open", lambda url: BytesIO(BODY))
+    update = d.latest([release(target="mac-arm64")], "mac-arm64", "0.9.0")
+    path = d.download(update, tmp_path / "用户 下载", lambda n: None)
+    assert path.read_bytes() == BODY
+    marker = subprocess.check_output(["/usr/bin/xattr", "-p", "com.apple.quarantine", str(path)])
+    assert marker.startswith(b"0081;") and b";Harness Mux;" in marker
+
+
+def test_marker_failure_removes_partial_download(monkeypatch, tmp_path):
+    def cannot_mark(path, url):
+        raise OSError("cannot write origin")
+
+    monkeypatch.setattr(d, "_open", lambda url: BytesIO(BODY))
+    monkeypatch.setattr(d, "_internet_origin", cannot_mark)
+    update = d.latest([release()], "win-x64", "0.9.0")
+    with pytest.raises(OSError):
         d.download(update, tmp_path, lambda n: None)
     assert list(tmp_path.iterdir()) == []
 

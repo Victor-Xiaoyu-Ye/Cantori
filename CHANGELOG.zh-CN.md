@@ -4,6 +4,10 @@
 
 [Harness Mux](https://github.com/xukp20/harness-mux)（原名 `codex-provider-runtime`）的版本变更记录。
 
+## [1.3.1] - 2026-12-25
+
+- 修复 macOS 校验更新包后无法保存文件的问题。Mac v1.3.0 用户请通过 GitHub 下载 DMG 升级一次。
+
 ## [1.3.0] - 2026-12-25
 
 - 这个 Fork 首次提供 macOS 和 Windows 桌面版，内置 Python、独立窗口、原生目录选择和按需检查更新。
