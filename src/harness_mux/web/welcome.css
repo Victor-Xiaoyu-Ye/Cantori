@@ -16,9 +16,9 @@ body:not(.dark) :is(.nucleus,.wordmark img,.hub img) { filter:brightness(.63) sa
 .intro { margin:auto; width:min(1100px,100%); text-align:center; padding-bottom:15px }
 .intro h1 { margin:16px auto 10px; letter-spacing:-1.25px; font-size:clamp(32px,3.3vw,46px); font-weight:600 }
 .intro p { font-size:16px; color:var(--muted); text-wrap:balance }
-.sources { display:grid; grid-template-columns:repeat(5,1fr); gap:12px; width:min(100%,958px); margin:32px auto 8px }
+.sources { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:10px; width:100%; margin:32px auto 8px }
 .source {
-  display:block; padding:20px 21px 18px; border:1px solid var(--line); border-radius:18px;
+  display:block; padding:19px 16px 17px; border:1px solid var(--line); border-radius:18px;
   background:var(--card); position:relative; isolation:isolate; overflow:hidden;
   --tone:var(--green);
 }
@@ -26,6 +26,8 @@ body:not(.dark) :is(.nucleus,.wordmark img,.hub img) { filter:brightness(.63) sa
 .source.agy { --tone:#9b8bff }
 .source.dsh { --tone:#608cff }
 .source.pi { --tone:#bbbdda }
+.source.opencode { --tone:#acb1ba }
+.source.gemini-cli { --tone:#7194ff }
 .source::before {
   content:""; z-index:-1; position:absolute; inset:0;
   background:radial-gradient(ellipse at 3% 0%,color-mix(in srgb,var(--tone) 16%,transparent),transparent 80%);
@@ -36,7 +38,7 @@ body:not(.dark) :is(.nucleus,.wordmark img,.hub img) { filter:brightness(.63) sa
 .source:disabled { opacity:.6 }
 .source .bar { align-items:flex-start; margin-bottom:24px }
 .source .avatar { width:34px; height:34px }
-.source strong { font-size:17px; letter-spacing:-.35px }
+.source strong { font-size:16px; letter-spacing:-.35px }
 .source small { margin-top:4px; font-size:13px }
 .tick { display:grid; place-items:center; width:18px; height:18px; border:1.5px solid var(--stroke); border-radius:6px; color:var(--reverse) }
 .checked .tick { background:var(--key); border-color:var(--key) }
@@ -55,7 +57,7 @@ body:not(.dark) :is(.nucleus,.wordmark img,.hub img) { filter:brightness(.63) sa
 .pick-search { margin:0 6px; padding-left:11px; border:1px solid var(--line); border-radius:10px; color:var(--muted); background:var(--paper) }
 .pick-search input { padding-left:0; border:none; color:var(--ink); background:transparent; outline:0 }
 .pick-search:focus-within { border-color:var(--focus) }
-.pick-tabs { display:flex; flex-wrap:nowrap; overflow:auto; margin:10px 6px 6px; gap:3px }
+.pick-tabs { display:flex; flex-wrap:wrap; flex:none; margin:10px 6px 6px; gap:3px }
 .pick-tabs .filter { flex:none; padding:6px 8px }
 .filter { font-size:12px; padding:6px 10px; border-radius:8px; color:var(--muted) }
 .filter.active,.pick-item.current { background:var(--tint); color:var(--green) }
@@ -85,6 +87,12 @@ body:not(.dark) :is(.nucleus,.wordmark img,.hub img) { filter:brightness(.63) sa
 .secondary { background:var(--hover); border:1px solid var(--line); padding:8px 14px; justify-content:center }
 .pick-actions button { min-height:42px; white-space:nowrap }
 
+@media(min-width:721px) and (max-width:1040px) {
+  .sources { display:flex; justify-content:center; flex-wrap:wrap; max-width:760px; margin-top:21px }
+  .source { width:calc(25% - 8px); padding:13px 15px }
+  .source .bar { margin-bottom:10px }
+  .field-art { height:clamp(130px,20vh,210px) }
+}
 @media(max-width:900px) {
   .pick-grid { grid-template-columns:50% 50% }
   .date { display:none }
@@ -101,10 +109,10 @@ body:not(.dark) :is(.nucleus,.wordmark img,.hub img) { filter:brightness(.63) sa
   .intro p { font-size:14px; padding:0 8px }
   .field-art { height:clamp(146px,22vh,210px) }
   .sources { grid-template-columns:1fr; gap:7px; margin:20px auto 8px; max-width:400px }
-  .source { display:grid; grid-template-columns:37px 1fr; column-gap:10px; padding:8px 17px; border-radius:14px; align-items:center }
-  .source .bar { grid-row:span 2; margin:0 }
+  .source { display:grid; grid-template-columns:28px auto 1fr; gap:10px; padding:8px 50px 8px 15px; border-radius:14px; align-items:center }
+  .source .bar { margin:0 }
   .source strong { font-size:15px }
-  .source small { font-size:12px; margin:0 }
+  .source small { font-size:12px; margin:0; text-align:right }
   .source .avatar { width:28px; height:28px }
   .source .tick { position:absolute; right:18px; top:calc(50% - 9px) }
   .intro-actions { flex-wrap:wrap; gap:5px }
@@ -174,7 +182,6 @@ body:not(.dark) :is(.nucleus,.wordmark img,.hub img) { filter:brightness(.63) sa
   .intro h1 { margin-top:6px }
   .privacy { margin-top:10px }
   .source-tools { margin:0 auto 8px }
-  .source small { margin:0 }
   .origins { padding:14px; gap:12px }
   .origins h2 { font-size:17px }
   .origins .bar > * { flex-shrink:0 }

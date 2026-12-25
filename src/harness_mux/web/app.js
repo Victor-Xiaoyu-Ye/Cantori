@@ -245,7 +245,7 @@ function sidebar() {
     nav('book', t('快速上手','Quick start'), guide),
     el('.foot', btn('nav', settingsTitle, settings, icon('monitor'), el('.grow', settingsTitle,
       el('small', (Object.entries(env.drivers).filter(([key,d])=>key!=='acp' && d.installed).length +
-        env.profiles.filter(p=>p.installed).length) + t(' 个可用 Agent',' agents detected'))),
+        env.profiles.filter(p=>p.installed && !env.drivers[p.name]?.installed).length) + t(' 个可用 Agent',' agents detected'))),
     icon('sliders', 16))))
   aside.querySelector('.recents').scrollTop = scroll
 }
@@ -417,6 +417,36 @@ function chooseTarget() {
     ...room.members.map(m => btn('row', m.name, () => choose(m.key), avatar(m.harness,m.agent), m.name)))
 }
 
+function assignProject(m) {
+  if (!room.members.includes(m) || busy) return
+  const title = t('确认原项目','Locate original project')
+  const folder = input('/path/to/project', m.cwd || '', 4096)
+  const error = el('small.notice',{role:'alert'})
+  const verify = primary(t('验证并关联','Verify and link'),async()=>{
+    verify.disabled = true
+    error.textContent = ''
+    try {
+      const {cwd} = await api('native.project',{...m.origin,project:folder.value.trim()})
+      if (!verify.isConnected || !$('dialog').open || !room.members.includes(m) || busy) return
+      m.cwd = cwd
+      if (sameOrigin(room.origin,m.origin)) {
+        room.cwd = cwd
+        delete room.unassigned
+      }
+      confirmed = false
+      await persist()
+      if (verify.isConnected) close()
+      render()
+    } catch(e) {
+      error.textContent = e.message
+    } finally { verify.disabled=false }
+  })
+  folder.onkeydown = e=>{ if(e.key==='Enter') verify.click() }
+  modal(title,el('p',t('Gemini CLI 只记录了项目指纹。输入原项目的完整路径，校验一致后才能在原会话继续。',
+    'Gemini CLI saved a project hash. Enter the full path to the original project. Only a matching folder can resume this chat.')),
+    folder,error,el('.bar',el('small',t('验证不会向 Agent 发送消息','Verification sends no messages')),verify))
+}
+
 function workdir() {
   const path = input('/path/to/project', room.cwd, 4096)
   modal(t('工作目录','Working directory'), label(t('新建会话的本地目录','Local directory for new sessions'), path),
@@ -498,7 +528,7 @@ function render() {
     desk.replaceChildren(el('.landing',field(true),
       el('h1',t('今天想讨论什么？','What’s on the agenda?')), folder,composer(true), templates()))
   } else {
-    desk.replaceChildren(el('.stream',contextPanel(env,room,reply,transfer,indicators),el('.messages')), demo ?
+    desk.replaceChildren(el('.stream',contextPanel(env,room,reply,transfer,indicators,assignProject),el('.messages')), demo ?
       el('.demo.bar', t('示例会议 · 未调用模型','Demo meeting · no model calls'),primary(newTitle,()=>openRoom())) :
       el('.bottom',composer(false)))
   }
@@ -646,7 +676,7 @@ async function deliver(m, text, context) {
     const message = [m.role, context && t('以下是讨论记录节选，仅供参考：','Discussion excerpts for reference:') + '\n' + context,
       text].filter(Boolean).join('\n\n')
     if (m.origin && !m.session) {
-      const binding = await api('native.bind',m.origin)
+      const binding = await api('native.bind',{...m.origin,project:m.cwd || ''})
       if (!binding.session || binding.harness !== m.harness) throw new Error('Invalid native binding')
       Object.assign(m,binding)
       await persist()

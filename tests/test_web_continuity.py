@@ -36,7 +36,7 @@ def test_discovery_is_opt_in_and_profile_scoped(workspace, monkeypatch, tmp_path
     initial = api({"action": "init"})
     assert initial["followed"] == [] and initial["lastRoom"] is None
     assert initial["profiles"] == [{"name":"custom","installed":True}]
-    assert set(initial["sources"]) == {"pi", "dsh", "agy", "codex", "claude", "acp"}
+    assert set(initial["sources"]) == {"pi", "dsh", "agy", "codex", "claude", "opencode", "gemini-cli", "acp"}
     assert initial["sources"]["pi"] == [str(tmp_path / "PI_CODING_AGENT_SESSION_DIR" / "测试 用户")]
     assert initial["sources"]["dsh"] == [str(tmp_path / "DSH_HOME" / "测试 用户" / "sessions")]
     assert initial["sources"]["claude"] == [str(tmp_path / "CLAUDE_CONFIG_DIR" / "测试 用户" / "projects")]
@@ -130,3 +130,40 @@ def test_optional_profile_reuses_only_registered_hmux_sessions(workspace, tmp_pa
     for updates in ({"ephemeral":True},{"nativeSessionId":None},{"harness":"pi"}):
         save(**updates)
         assert api(dict(action="native.list",source="acp")) == []
+
+
+def test_native_profile_upgrade_and_cli_home_overrides(workspace, monkeypatch, tmp_path):
+    for key in ("GEMINI_CLI_HOME", "XDG_DATA_HOME", "OPENCODE_DB", "SANDBOX"):
+        monkeypatch.delenv(key, raising=False)
+    current = Workspace(workspace.args, workspace.directory)
+    before = ("codex", "claude", "agy", "dsh", "pi")
+    assert current.profile == library._key([Path.home(), *(p for s in before for p in current.sources[s])])
+    current.dispatch(dict(action="workspace.follow", sources=["opencode", "gemini-cli"]))
+    for key in ("GEMINI_CLI_HOME", "XDG_DATA_HOME", "OPENCODE_DB"):
+        monkeypatch.setenv(key, str(tmp_path / "second"))
+        other = Workspace(workspace.args, workspace.directory)
+        assert other.profile != current.profile
+        assert not other.dispatch(dict(action="init"))["followed"]
+        monkeypatch.chdir(tmp_path)
+        assert Workspace(workspace.args, workspace.directory).profile == other.profile
+        monkeypatch.delenv(key)
+    assert Workspace(workspace.args, workspace.directory).dispatch(dict(action="init"))["followed"] == [
+        "opencode", "gemini-cli"
+    ]
+
+
+@pytest.mark.parametrize("name", ["opencode", "gemini-cli"])
+def test_native_cli_only_doctor(workspace, monkeypatch, tmp_path, name):
+    from harness_mux.harnesses import commands
+    binary = tmp_path / "custom-cli"
+    binary.touch()
+    monkeypatch.setenv("HMUX_" + name.upper().replace("-", "_") + "_BINARY", str(binary))
+    args = cli.parser().parse_args([
+        "--state-dir", str(tmp_path / "state"), "--config-file", workspace.args.config_file,
+        "--bus-dir", str(tmp_path / "bus"), "harness", "doctor", name, "--format", "text",
+    ])
+    result = commands.run(args)
+    assert list(result["drivers"]) == [name]
+    assert result["drivers"][name]["installed"]
+    assert f"{name}  installed=True" in commands.format_text(result)
+    assert "transport=detached-cli" in commands.format_text(result)

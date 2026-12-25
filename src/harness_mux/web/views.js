@@ -33,7 +33,7 @@ export function invite(env, room, change) {
   const more = el('details.more-agents')
   function choice(key, agent) {
     const driver = env.drivers[key]
-    const name = agent ? agentName(agent) : names[key]
+    const name = agent ? agentName(agent) + (Object.hasOwn(names,agent) ? ' · ACP' : '') : names[key]
     const installed = agent ? driver.installedProfiles?.includes(agent) : driver.installed
     const count = room.members.filter(m=>m.harness===key && (!agent || m.agent===agent)).length
     const hint = !installed ? (agent ? t('未检测到','Not detected') : t('未检测到 · 检查安装或配置','Not detected · check setup')) :
@@ -249,8 +249,8 @@ export function bus() {
 export function guide() {
   modal(t('快速上手','Quick start'),
     el('h3',t('从旧对话继续','Continue earlier work')),
-    el('p',t('从「接入历史」选择 Codex、Claude Code、Antigravity、DSH 或 Pi，勾选 2–8 条对话后选择「导入并编排」。选择项目后，点「项目内各选最新」即可为每款可续聊的原生工具选中最近一条记录。要分享原文，请打开节选并检查草稿。Antigravity App 原会话需要项目服务，离线时可带节选新开会话。',
-      'Use Import history for Codex, Claude Code, Antigravity, DSH or Pi. Pick 2–8 threads and choose Import as team. Latest per agent selects each available native tool’s most recent chat in the project. Review an excerpt before sharing it. Antigravity App needs the original project sidecar to resume. Offline, open a new chat with an excerpt.')),
+    el('p',t('从「接入历史」选择 Codex、Claude Code、Antigravity、DSH、Pi、OpenCode 或 Gemini CLI，勾选 2–8 条对话后选择「导入并编排」。选择项目后，点「项目内各选最新」即可为每款可续聊的原生工具选中最近一条记录。要分享原文，请打开节选并检查草稿。Antigravity App 原会话需要项目服务，离线时可带节选新开会话。',
+      'Use Import history for Codex, Claude Code, Antigravity, DSH, Pi, OpenCode or Gemini CLI. Pick 2–8 threads and choose Import as team. Latest per agent selects each available native tool’s most recent chat in the project. Review an excerpt before sharing it. Antigravity App needs the original project sidecar to resume. Offline, open a new chat with an excerpt.')),
     el('h3',t('1　选择参会成员','1　Build a panel')),
     el('p',t('先安装并登录要用的 CLI。默认配置下，hmux 在后台调用原生驱动，无需另开窗口或配置 ACP。点击成员设置角色，也可以邀请同一款 Agent 两次。','Install and sign in to the CLIs you want to use. By default, hmux runs native drivers in the background without separate windows or ACP setup. Click a name to assign a role or invite the same agent twice.')),
     el('.bar', el('code','hmux harness doctor --format text'), copy('hmux harness doctor --format text')),

@@ -166,8 +166,10 @@ class Workspace:
             rooms = library.link(self, data.get("selections"))
             library.finish_welcome(self)
             return rooms
+        if op == "native.project":
+            return library.project(data, self.args, field(data, "project", 4096))
         if op == "native.bind":
-            return library.bind(self, data)
+            return library.bind(self, data, project=field(data, "project", 4096, optional=True) or None)
         if op == "commands":
             return command_help()
         if op == "report":
@@ -196,7 +198,7 @@ class Workspace:
         if op not in {"create", "read", "send", "fork", "interrupt"}:
             raise ValueError("Unknown action")
         harness = field(data, "harness")
-        if harness not in {"codex", "claude", "pi", "agy", "dsh", "acp"}:
+        if harness not in library.NAMES:
             raise ValueError("Unknown harness")
         args = [op, f"--harness={harness}"]
         if op != "create":

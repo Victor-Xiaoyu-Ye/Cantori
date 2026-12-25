@@ -8,7 +8,10 @@ const pending = t('正在读取会话…','Reading conversation…')
 export function blocked(env, m) {
   if (!m.origin) return ''
   const cached = records.get(m)
-  return cached?.error || (cached?.data ? availability(env,cached.data) : pending)
+  if (cached?.error) return cached.error
+  if (!cached?.data) return pending
+  const data = cached.data
+  return availability(env,data.needsProject && m.cwd ? {...data,cwd:m.cwd} : data)
 }
 
 // Keep the native text out of the serialized room and its Markdown export.
@@ -19,7 +22,7 @@ function readOriginal(m, ready) {
     .catch(e=>{ state.error = e.message }).finally(()=>{ delete state.promise; ready() })
 }
 
-export function contextPanel(env, room, reply, transfer, update) {
+export function contextPanel(env, room, reply, transfer, update, assignProject) {
   const people = room.members.filter(m=>m.origin)
   const panel = el('.original')
   if (!people.length) return panel
@@ -43,7 +46,7 @@ export function contextPanel(env, room, reply, transfer, update) {
       draw(true)
     },avatar(p.harness,p.agent),el('span.cut',p.name),
     blocked(env,p) && records.get(p)?.data ? icon('alert',14) : null)))
-    const source = sourceLabel({source:m.harness,agent:m.agent}) + (record?.backend ? ' ' + record.backend.toUpperCase() : '')
+    const source = sourceLabel({source:m.harness,agent:m.agent}) + (m.harness==='agy' && record?.backend ? ' ' + record.backend.toUpperCase() : '')
     // Native turns can also arrive from another client after the first meeting.
     // Keep the complete preview in its own foldout, separate from the meeting log.
     const rows = record?.messages || []
@@ -54,6 +57,10 @@ export function contextPanel(env, room, reply, transfer, update) {
     const notice = el('.context-tools.bar')
     const status = reason || t('沿用原会话上下文','Resume with original context')
     notice.append(el('.line',icon(reason?'alert':'link',14),status))
+    if (record?.needsProject && !m.session) {
+      const locate = m.cwd ? t('更改目录','Change folder') : t('确认原项目','Locate original project')
+      notice.append(btn('soft',locate,()=>assignProject(m),icon('folder',15),locate))
+    }
     if (rows.length) {
       const label = room.members.length>1 ? t('分享节选…','Share excerpt…') : t('带节选新开会话','New chat with excerpt')
       notice.append(btn('soft',label,()=>transfer(m,rows),icon('split',15),label))

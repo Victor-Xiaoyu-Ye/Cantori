@@ -1469,6 +1469,10 @@ def run_driver_worker(spec_path: Path) -> dict[str, Any]:
     native_id_from_fallback = initial_sess.get("nativeSessionIdSource") == "fallback"
     exit_code: int | None = None
     saw_terminal_frame = False
+    # The native CLIs identify each stream explicitly. Generic JSON fallback
+    # could misread an unrelated tool's id/text as the resumed conversation.
+    strict_stream = harness in {"opencode", "gemini-cli"}
+    verified_stream = False
 
     def _finish_receipt(state: str, err: str | None = None) -> bool:
         return _try_update_receipt(
@@ -1663,6 +1667,8 @@ def run_driver_worker(spec_path: Path) -> dict[str, Any]:
                         continue
                     parsed = _parse_frame_for_harness(harness, line)
                     if not parsed:
+                        if strict_stream:
+                            continue
                         fb_id, fb_text, is_json = _extract_generic_json_fallback(line)
                         if fb_id:
                             _record_native_id(fb_id, from_fallback=True)
@@ -1677,7 +1683,14 @@ def run_driver_worker(spec_path: Path) -> dict[str, Any]:
                             raw_plain_bytes += len(clipped.encode("utf-8", errors="ignore"))
                         continue
                     if parsed.get("nativeSessionId"):
-                        _record_native_id(str(parsed["nativeSessionId"]), from_fallback=False)
+                        candidate = str(parsed["nativeSessionId"])
+                        if strict_stream and discovered_native_id and candidate != discovered_native_id:
+                            raise ValueError(f"{harness} returned a different native session ID")
+                        _record_native_id(candidate, from_fallback=False)
+                        verified_stream = True
+                    if strict_stream and saw_terminal_frame and final_status != "completed":
+                        # A trailing result cannot override an explicit protocol error.
+                        continue
                     kind = parsed.get("kind")
                     text = parsed.get("text")
                     if kind in {"assistant_delta", "assistant_message", "tool_event", "system_event"}:
@@ -1719,7 +1732,10 @@ def run_driver_worker(spec_path: Path) -> dict[str, Any]:
                 stderr_thread.join(timeout=2.0)
 
                 if not saw_terminal_frame:
-                    if exit_code == 0:
+                    if exit_code == 0 and strict_stream:
+                        final_status = "failed"
+                        final_error = f"{harness} did not confirm completion of this turn"
+                    elif exit_code == 0:
                         final_status = "completed"
                     elif exit_code in (-signal.SIGTERM, -signal.SIGKILL, 130, 143):
                         final_status = "interrupted"
@@ -1729,6 +1745,9 @@ def run_driver_worker(spec_path: Path) -> dict[str, Any]:
                 elif final_status == "completed" and exit_code != 0:
                     final_status = "failed"
                     final_error = f"{harness} exited with non-zero code {exit_code}"
+                elif strict_stream and final_status == "completed" and not verified_stream:
+                    final_status = "failed"
+                    final_error = f"{harness} did not confirm its native session ID"
 
     except TimeoutError:
         final_status = "failed"
@@ -1745,7 +1764,8 @@ def run_driver_worker(spec_path: Path) -> dict[str, Any]:
         job.close()
 
     schema_fallback = False
-    preview_text = (final_result_text or "\n".join(ch for ch in last_text_chunks if ch)).strip()
+    separator = "" if harness == "gemini-cli" else "\n"
+    preview_text = (final_result_text or separator.join(ch for ch in last_text_chunks if ch)).strip()
     if not preview_text and fallback_json_texts:
         preview_text = "\n".join(ch for ch in fallback_json_texts if ch).strip()
         schema_fallback = bool(preview_text)

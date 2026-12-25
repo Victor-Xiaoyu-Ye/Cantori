@@ -160,7 +160,7 @@ def parser():
         if manifest:
             group.add_argument("--manifest", metavar="PATH", help="Restore a cleanup manifest on the target node")
         q.add_argument("--provider")
-        q.add_argument("--harness", help="Target Layer 1 harness (codex [default], claude, pi, agy, dsh, acp)")
+        q.add_argument("--harness", help="Target Layer 1 harness (codex [default], claude, pi, agy, dsh, opencode, gemini-cli, acp)")
 
     def exact_target(q):
         group = q.add_mutually_exclusive_group(required=True)
@@ -207,7 +207,7 @@ def parser():
         q = commands.add_parser(name)
         q.add_argument("--name", required=name == "find")
         q.add_argument("--provider")
-        q.add_argument("--harness", help="Filter by harness (codex [default], claude, pi, agy, dsh, acp, or 'all' for list)")
+        q.add_argument("--harness", help="Filter by harness (codex [default], claude, pi, agy, dsh, opencode, gemini-cli, acp, or 'all' for list)")
         q.add_argument("--archived", action="store_true")
         if name == "list":
             tags(q)
@@ -256,7 +256,7 @@ def parser():
             q.add_argument("--backend", choices=("cli", "app"), help="Antigravity backend for a new agy session")
             q.add_argument("--app-project", help="Antigravity App project name or UUID (requires --harness agy --backend app)")
             q.add_argument("--provider")
-            q.add_argument("--harness", help="Target Layer 1 harness (codex [default], claude, pi, agy, dsh, acp)")
+            q.add_argument("--harness", help="Target Layer 1 harness (codex [default], claude, pi, agy, dsh, opencode, gemini-cli, acp)")
             acp_v1.add_parser(q)
             q.add_argument("--agent", help="ACP agent profile name (used with --harness acp, e.g. cursor, opencode, copilot, gemini-cli, qwen, droid)")
             q.add_argument("--ephemeral", action="store_true", help="Purge overlay state automatically once turn finishes")

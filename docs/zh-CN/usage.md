@@ -18,7 +18,7 @@ hmux [-V|--version] [--config-file PATH] [--home PATH] [--state-dir PATH] [--bus
 
 ### 接入已有对话
 
-1. 首次打开时，勾选 **Codex**、**Claude Code**、**Antigravity**、**DSH**、**Pi** 中的一个或多个来源，点击「选择对话」。也可以先跳过，随时从侧栏的「接入历史」重新打开。
+1. 首次打开时，勾选 **Codex**、**Claude Code**、**Antigravity**、**DSH**、**Pi**、**OpenCode**、**Gemini CLI** 中的一个或多个来源，点击「选择对话」。也可以先跳过，随时从侧栏的「接入历史」重新打开。
 2. 按标题或项目目录搜索。点击标题预览最近的消息，再勾选要接入的对话。点击「导入所选」，每条对话会单独出现在工作区，重复导入会保留已有条目。
 3. 选中 **2–8 条**对话，点击「导入并编排」即可组队。例如，把负责实现的 Codex 对话和负责审查的 Claude Code 对话拉进同一场圆桌讨论。发送前请逐一核对成员的工作目录。
 
@@ -35,7 +35,11 @@ hmux [-V|--version] [--config-file PATH] [--home PATH] [--state-dir PATH] [--bus
 | Antigravity App | 位于 `~/.gemini/antigravity`，关闭 App 也可预览本机记录。要在原会话续聊，需在原项目中运行 [App sidecar](harnesses/gemini.md#5-antigravity-app-原生会话)，可用 `hmux agy-app doctor` 检查。 |
 | DSH | 扫描 `~/.dsh/sessions` 或 `DSH_HOME` 下的 `sessions`。支持默认 JSONL 和 Zstandard 压缩文件，续聊使用原生会话 ID。自定义预设可预览，不直接交给 headless 驱动。自定义 SQLite 后端暂不支持。 |
 | Pi | 默认目录为 `~/.pi/agent/sessions`。支持 `PI_CODING_AGENT_DIR`、`PI_CODING_AGENT_SESSION_DIR` 和用户设置中的 `sessionDir`。预览当前分支，续聊时核对原文件、会话 ID、项目和创建时间。 |
-| 可选 ACP | 在「更多 Agent 与历史来源」勾选已有的 hmux ACP 会话，预览只展示保存的回复节选。支持 Cursor、OpenCode、GitHub Copilot、Gemini CLI、Qwen Code、Factory Droid 及自定义配置。只支持单轮的工具可带节选另开对话。 |
+| OpenCode | 直接读取 `~/.local/share/opencode/opencode.db` 中的原生会话，支持 `XDG_DATA_HOME` 和新版 CLI 的 `OPENCODE_DB`。续聊使用 `opencode run --session ses_…`。只有旧版 `storage` JSON 存档时可预览和分享节选，请先用 OpenCode 恢复原会话。 |
+| Gemini CLI | 扫描 `~/.gemini/tmp/*/chats/session-*`，支持 JSONL 和不超过 8 MiB 的旧版 JSON。`GEMINI_CLI_HOME` 替换用户主目录。通过 `projects.json`、`.project_root` 或项目指纹确认原路径。若缺少映射，导入后点「确认原项目」，输入完整路径并验证。续聊使用 `gemini --resume UUID`。 |
+| 可选 ACP | 「更多 Agent 与历史来源」可勾选已有 hmux ACP 会话。仅展示已保存的回复节选，能否续聊取决于工具。OpenCode 和 Gemini CLI 的原生历史无需此选项。 |
+
+首次使用 hmux 时也能读取上述原生会话。请在原账号、原设备上启动，保留原项目和本机历史。若原会话不可用，hmux 会提示原因，不会自动改用 ACP 或另开空白会话。
 
 ### 按项目继续
 
@@ -76,7 +80,7 @@ hmux [-V|--version] [--config-file PATH] [--home PATH] [--state-dir PATH] [--bus
 | 需要做什么 | 阅读文档 |
 | --- | --- |
 | Codex 线程（`doctor`、`server`、`models`、`read --last`、`archive/unarchive/compact`、`create/fork/resume`、`send --mode`、`--service-tier fast`、`--effort persistent`、`--reply-to`、`--external`） | [codex-threads.md](codex-threads.md) |
-| 非 Codex 与 ACP 驱动（`--harness claude\|pi\|agy\|dsh\|acp`、`--ephemeral`、只读 `watch`） | [drivers.md](drivers.md) |
+| 非 Codex 与 ACP 驱动（`--harness claude\|pi\|agy\|dsh\|opencode\|gemini-cli\|acp`、`--ephemeral`、只读 `watch`） | [drivers.md](drivers.md) |
 | 离线拉取式邮箱（`mail send/check/list/read/ack`） | [mail.md](mail.md) |
 | 在线门铃（`inbox`）与单/多目标 `wait`（游标租约、标记、退出码 `0`–`130`） | [inbox-wait.md](inbox-wait.md) |
 | 多节点 SSH 路由（`node add/inventory`、共享文件系统 `busDir`） | [multi-node.md](multi-node.md) |

@@ -1,4 +1,4 @@
-"""Layer 1 multi-harness SessionDriver package (`codex`, `claude`, `pi`, `agy`, `dsh`, `acp`)."""
+"""Layer 1 multi-harness SessionDriver package (`codex`, `claude`, `pi`, `agy`, `dsh`, `opencode`, `gemini-cli`, `acp`)."""
 from __future__ import annotations
 
 from .acp import AcpDriver, run_acp_worker
@@ -20,6 +20,8 @@ from .base import (
 from .claude import ClaudeDriver
 from .codex import CodexDriver
 from .dsh import DshDriver
+from .gemini_cli import GeminiCliDriver
+from .opencode import OpenCodeDriver
 from .pi import PiDriver
 from .registry import DriverRegistry, parse_harness_frame
 from .runner import (
@@ -51,6 +53,8 @@ __all__ = [
     "DriverDeliveryUnknownError",
     "DriverRegistry",
     "DshDriver",
+    "GeminiCliDriver",
+    "OpenCodeDriver",
     "HarnessNotInstalledError",
     "PiDriver",
     "SESSION_SCHEMA_VERSION",

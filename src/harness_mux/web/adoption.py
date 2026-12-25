@@ -38,7 +38,8 @@ def adopt(workspace, record):
 def adopt_detached(workspace, *, harness, native_id, root, cwd, title, extra=None):
     """Bind a trusted native history item to a single detached CLI session."""
     store = SessionOverlayStore(workspace.directory.parent)
-    label = {"agy": "Antigravity", "claude": "Claude", "dsh": "DSH", "pi": "Pi"}[harness]
+    from .library import NAMES
+    label = "Claude" if harness == "claude" else NAMES[harness]
     root, cwd = Path(root).resolve(), Path(cwd).resolve()
     # Serialize lookup + creation across browser tabs and web servers. Keep this
     # separate from the worker's nonblocking native-session lock so a repeated
@@ -46,6 +47,11 @@ def adopt_detached(workspace, *, harness, native_id, root, cwd, title, extra=Non
     with FileLock(workspace.directory / f"{harness}-adoption.lock"):
         matches = [row for row in store.list_sessions(harness)
                    if row.get("nativeSessionId") == native_id and row.get("backend", "cli") == "cli"]
+        # A copied OpenCode database or Gemini home can contain the same ID
+        # as the original. Keep a separate overlay per verified storage root.
+        if harness in {"opencode", "gemini-cli"}:
+            matches = [row for row in matches if row.get("nativeStorageRoot")
+                       and Path(row["nativeStorageRoot"]).resolve() == root]
         if len(matches) > 1:
             raise ValueError(f"Multiple {label} sessions match. Select the exact one from Sessions.")
         if matches:

@@ -142,8 +142,9 @@ class DetachedCliDriver:
                 if found:
                     return found, searched
 
-        which_hit = shutil.which(self.name)
-        searched.append(f"PATH:{self.name}")
+        binary_name = getattr(self, "binary_name", self.name)
+        which_hit = shutil.which(binary_name)
+        searched.append(f"PATH:{binary_name}")
         if which_hit:
             return which_hit, searched
 
@@ -198,6 +199,9 @@ class DetachedCliDriver:
 
     def native_storage_root(self) -> str | None:
         return None
+
+    def validate_session(self, session: dict[str, Any]) -> None:
+        """Check driver-specific continuity constraints before reserving a send."""
 
     def session_fields(self) -> dict:
         return {}
@@ -446,6 +450,7 @@ class DetachedCliDriver:
         if session is None:
             raise ConfigUsageError(f"Unknown session '{session_id}' for harness '{self.name}'")
 
+        self.validate_session(session)
         eff_provider = provider if provider is not None else session.get("provider")
         eff_model = model if model is not None else session.get("model")
         eff_effort = effort if effort is not None else session.get("effort")

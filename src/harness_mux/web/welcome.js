@@ -13,6 +13,7 @@ const date = ms => ms ? new Date(ms).toLocaleDateString(document.documentElement
   {year:'numeric',month:'short',day:'numeric'}) : '—'
 
 export function availability(env, record) {
+  if (record.reason==='legacy') return t('旧版 OpenCode 记录只供预览','Legacy OpenCode history is preview only')
   if (record.reason==='preset') return t('原会话使用自定义 DSH 预设','Custom DSH preset')
   if (record.reason==='profile') return t('当前配置与原会话不匹配','Original profile unavailable')
   if (record.reason==='project') return t('原项目无法确定','Could not identify the original project')
@@ -22,6 +23,7 @@ export function availability(env, record) {
     return t('需要连接原项目的 Antigravity App 服务','Connect the original Antigravity App project')
   if (record.reason === 'cli' || (!record.backend && !env.drivers[record.source]?.installed))
     return t('未检测到对应 CLI','CLI not detected')
+  if (record.needsProject && !record.cwd) return t('需要确认原项目目录','Locate the original project folder')
   if (record.missingCwd) return t('原项目目录不可用','Original project folder unavailable')
   if (record.resumeAvailable === false)
     return t('原会话暂不可续聊','Original session unavailable')
@@ -29,7 +31,7 @@ export function availability(env, record) {
 }
 
 function providerName(row) {
-  return sourceLabel(row) + (row.backend === 'app' ? ' App' : row.backend === 'cli' ? ' CLI' : '')
+  return sourceLabel(row) + (row.backend === 'app' ? ' App' : row.backend === 'cli' && row.source==='agy' ? ' CLI' : '')
 }
 
 export function welcome(env, existing, finish, first = false) {
@@ -319,7 +321,8 @@ export function welcome(env, existing, finish, first = false) {
       detail.replaceChildren(el('.sample-heading',
         el('.line',avatar(target.source,target.agent),providerName(target), el('small',date(target.updated))),
         el('h2',target.title), el('small.cut',{title:target.cwd||''},target.projectName || (target.cwdFallback?t('使用启动目录','Using launch directory'):shortPath(target.cwd||'')) || t('原项目','Original project')),
-        reason ? el('.notice',reason+' · '+t('可用节选新建对话','Start a new chat with an excerpt')) : null),
+        reason ? el('.notice',reason+' · '+(target.needsProject ? t('导入后可验证目录','Verify it after importing') :
+          t('可用节选新建对话','Start a new chat with an excerpt'))) : null),
         body)
       try {
         const record = await api('native.preview',{source:target.source,nativeId:target.nativeId})

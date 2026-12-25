@@ -12,6 +12,10 @@ from ..config import resolve_state_dir
 from ..drivers import DriverRegistry
 
 
+# Direct CLI drivers don't need a skill installer.
+_CLI_ONLY = ("opencode", "gemini-cli")
+
+
 def add_parsers(commands):
     group = commands.add_parser("harness", help="Inspect and configure host integrations")
     subcommands = group.add_subparsers(dest="harness_command", required=True)
@@ -19,7 +23,7 @@ def add_parsers(commands):
         command = subcommands.add_parser(name)
         command.add_argument("--format", choices=("json", "text"), default="json")
         if name == "doctor":
-            command.add_argument("harness_name", choices=ADAPTERS, nargs="?")
+            command.add_argument("harness_name", choices=(*ADAPTERS, *_CLI_ONLY), nargs="?")
         if name == "setup":
             command.add_argument("harness_name", choices=ADAPTERS)
             command.add_argument("--home", dest="harness_home", type=Path)
@@ -57,6 +61,9 @@ def run(args) -> dict:
             bus_dir=str(bus),
             config_path=args.config_file,
         )
+        if name in _CLI_ONLY:
+            result["drivers"] = {name: drv_registry.get(name).probe(include_version=False)}
+            return result
         result["drivers"] = drv_registry.probe_all(include_version=False)
     for adapter in (ADAPTERS[name],) if name is not None else ADAPTERS.values():
         home = adapter.home()
@@ -97,6 +104,11 @@ def format_text(result: dict) -> str:
                 f"binary={drv.get('binary') or '(missing)'} transport={caps.get('transport')} "
                 f"fork={caps.get('supportsFork')} multiProvider={caps.get('supportsMultiProvider')}"
             )
+    for key in _CLI_ONLY:
+        drv = result.get("drivers", {}).get(key)
+        if drv:
+            lines.append(f"{key}  installed={bool(drv.get('installed'))}  "
+                         f"binary={drv.get('binary') or '(missing)'}  transport=detached-cli")
     acp_drv = (result.get("drivers") or {}).get("acp")
     if isinstance(acp_drv, dict):
         installed_profs = acp_drv.get("installedProfiles") or []

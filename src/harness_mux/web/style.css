@@ -184,6 +184,8 @@ pre { padding:12px; background:var(--side); border-radius:10px; max-height:32vh;
 .members { display:flex; flex-direction:column; gap:3px; align-items:stretch; margin:-6px -6px }
 .member { font-size:13px; gap:12px; padding:11px 8px; border-radius:11px }
 .member > svg { opacity:.45 }
+.members:has(.member:nth-child(7)) .member { padding-block:6px }
+.team-rail:has(.member:nth-child(7)) { gap:10px }
 .member .avatar { width:27px; height:27px }
 .member small { margin-top:3px; font-size:12px; line-height:1.45 }
 .member small[data-state=pending] { color:var(--green) }
@@ -231,6 +233,10 @@ pre { padding:12px; background:var(--side); border-radius:10px; max-height:32vh;
 .thread-tabs { display:flex; gap:4px; margin-left:6px; overflow-x:auto; min-width:0; padding:3px }
 .thread { flex:none; gap:7px; padding:6px 11px; font-size:13px; max-width:170px }
 .thread .avatar { width:17px; height:17px }
+.thread-tabs:has(.thread:nth-child(7)) .thread { padding-inline:6px; gap:5px }
+@media(max-width:1330px) {
+  .thread-tabs:has(.thread:nth-child(6)) .thread:not(.active) .cut { display:none }
+}
 .thread.active { background:var(--tint); color:var(--green) }
 .thread svg { color:var(--warn) }
 .history-block { border:none }

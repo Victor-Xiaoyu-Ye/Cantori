@@ -2,14 +2,14 @@
 
 [English](../drivers.md) | **简体中文**
 
-`hmux` 将所有受支持的 CLI Agent 运行时（`codex`、`claude`、`pi`、`agy`、`dsh` 与通用 `acp`）统一为平等的第 1 层 `SessionDriver`，复用同一套 CLI 与 RPC 接口（`create`、`send`、`list`、`read`、`status`、`watch`、`interrupt`、`fork`、`wait`），同时保持 Codex `app-server` 与非 Codex 独立 CLI/ACP 会话完全解耦。
+`hmux` 将所有受支持的 CLI Agent 运行时（`codex`、`claude`、`pi`、`agy`、`dsh`、`opencode`、`gemini-cli` 与通用 `acp`）统一为平等的第 1 层 `SessionDriver`，复用同一套 CLI 与 RPC 接口（`create`、`send`、`list`、`read`、`status`、`watch`、`interrupt`、`fork`、`wait`），同时保持 Codex `app-server` 与非 Codex 独立 CLI/ACP 会话完全解耦。
 
 App 原生会话入口见 [Antigravity App Sidecar](harnesses/gemini.md#agy-app)。`agy` 可选 `--backend app` 或 `--backend cli`，下表列出 CLI 能力。
 
 ## 架构与单一事实源（SSOT）
 
 - **`codex`（省略 `--harness` 时的默认行为）**：直接实时读取 `codex app-server`（hmux 的 `sessionId` 取自 `thread.id`）。Codex 专属参数见 [codex-threads.md](codex-threads.md)。
-- **非 Codex 与 ACP 驱动（`claude`、`pi`、`agy`、`dsh`、`acp`）**：
+- **非 Codex 与 ACP 驱动（`claude`、`pi`、`agy`、`dsh`、`opencode`、`gemini-cli`、`acp`）**：
   - 本地与跨机 SSH `driver.*` RPC 均**零 Codex 依赖**。
   - 每轮任务经独立 `_driver-run` 后台执行器运行（`0600` 临时 prompt 文件读后即删、二进制 UTF-8 LF `stdin`、独立 `stderr.log`）。
   - 节点本地 `<stateDir>/sessions/<harness>/<sessionId>/` 仅保存轻量运行态覆盖层（`session.json`、`events.jsonl`、`stderr.log`），原生历史由各 CLI 自身管理并通过 `nativeSessionId` 续接。
@@ -24,13 +24,28 @@ App 原生会话入口见 [Antigravity App Sidecar](harnesses/gemini.md#agy-app)
 | `pi` | 独立 CLI（`--mode json`） | 支持 | 支持 | 支持 | 不支持 | `HMUX_PI_BINARY` / `drivers.pi.binary` |
 | `agy`（`gemini`） | 独立 CLI（`stream-json`） | 不支持 | 不支持 | 支持 | 支持 | `HMUX_AGY_BINARY` / `drivers.agy.binary` |
 | `dsh` | 独立 CLI（`--json -`） | 不支持 | 不支持 | 不支持 | 支持 | `HMUX_DSH_BINARY` / `drivers.dsh.binary` |
+| `opencode` | 原生 CLI（`run --format json`） | 不支持 | 不支持 | 不支持 | 不支持 | `HMUX_OPENCODE_BINARY` / `drivers.opencode.binary` |
+| `gemini-cli` | 原生 CLI（`--output-format stream-json`） | 不支持 | 不支持 | 不支持 | 不支持 | `HMUX_GEMINI_CLI_BINARY` / `drivers.gemini-cli.binary` |
 | `acp` | 纯标准库 ACP stdio（`--agent <profile>`） | 不支持 | 不支持 | 不支持 | 支持 | `drivers.acp.profiles.<name>` |
 
-- **抗漂移兜底**：独立驱动仅依赖 4 个最小稳定信号（退出码、会话 ID、回复正文、终态错误/权限状态），并带浅层通用 JSON 与有界纯文本兜底（`schemaFallback: true`）。
+- **会话校验**。OpenCode 和 Gemini CLI 要求原生会话 ID 和明确的完成事件。响应中的 ID 不匹配时，本轮标记为失败，原绑定保持不变。其他独立 CLI 驱动可用有界的通用输出解析（`schemaFallback: true`）。
 - **快速失败**：目标二进制缺失（`HarnessNotInstalledError`）或调用不支持能力（`UnsupportedCapabilityError`，如对 `claude` 传 `--provider` 或对非 Codex 用 `--reply-to`）均退出 `2`。
 - **归属规则**：直接运行 `hmux create --harness ...` 无需身份参数；若开启全局 `--external`，写入必须显式带 `--as <NAME>` 或 `--sender`（读取无需）。
-- 六种 Harness 均支持[标题、标签与来源](session-organization.md)。Claude（非 `--resume`）和 Pi 首启透传 `--name`。ACP 仅在声明能力时对新会话发送 `session/set_title`。AGY 与 DSH 仅保存覆盖层标题。非 Codex 后续 `rename --session HARNESS:ID` 只改覆盖层。
+- 所有 Harness 均支持[标题、标签与来源](session-organization.md)。Claude（非 `--resume`）和 Pi 首启透传 `--name`。ACP 仅在声明能力时对新会话发送 `session/set_title`。AGY、DSH、OpenCode 和 Gemini CLI 仅保存覆盖层标题。非 Codex 后续 `rename --session HARNESS:ID` 只改覆盖层。
 - **省略分叉消息也可能产生费用。** Claude/Pi 会自动提交 `Continue from forked context.`，Codex 只建分支。检查 `firstTurnRequested`、`implicitPrompt` 和 `forkWarning`。请求首轮不代表已推理或扣费。旧回执中这些字段为 null 时请核查。无消息 `fork` 不能加 `--wait`。
+
+## OpenCode 和 Google Gemini CLI
+
+用 `hmux web` [接入在 hmux 之外创建的历史对话](usage.md)。打开会话时可预览近期消息，发送后才会调用原生 CLI。命令行也可以直接新建会话。
+
+```bash
+hmux harness doctor opencode --format text
+hmux harness doctor gemini-cli --format text
+hmux create --harness opencode --message "检查测试覆盖率" --wait
+hmux create --harness gemini-cli --message "检查项目文档" --wait
+```
+
+继续上述会话时使用 `hmux send --session HARNESS:ID --message "继续" --wait`，将 HARNESS 和 ID 替换成创建结果里的 `harness` 和 `sessionId`。hmux 将新消息通过标准输入传给原生进程。旧别名 `--harness gemini` 仍选择 Antigravity（`agy`）。
 
 ## 日常用法与顺手快捷键
 

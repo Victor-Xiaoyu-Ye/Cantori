@@ -2,7 +2,7 @@
 
 # Harness Mux · GUI + CLI
 
-**Continue your Codex, Claude Code, Antigravity, DSH and Pi conversations together in one local workspace.**
+**Continue your Codex, Claude Code, Antigravity, DSH, Pi, OpenCode and Gemini CLI conversations together in one local workspace.**
 
 This fork adds a browser GUI to <a href="https://github.com/xukp20/harness-mux">xukp20/harness-mux</a> and keeps the original <code>hmux</code> CLI.
 
@@ -13,7 +13,7 @@ This fork adds a browser GUI to <a href="https://github.com/xukp20/harness-mux">
 <p>
   <img src="https://img.shields.io/badge/version-1.2.0-blue?style=flat-square" alt="Version 1.2.0" />
   <img src="https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square" alt="Python 3.11+" />
-  <img src="https://img.shields.io/badge/harnesses-Codex%20%7C%20Claude%20%7C%20Gemini%20%7C%20DSH%20%7C%20Pi%20%7C%20ACP-0f766e?style=flat-square" alt="Codex, Claude, Gemini, DSH, Pi, ACP" />
+  <img src="https://img.shields.io/badge/harnesses-Codex%20%7C%20Claude%20%7C%20Antigravity%20%7C%20DSH%20%7C%20Pi%20%7C%20OpenCode%20%7C%20Gemini%20CLI%20%7C%20ACP-0f766e?style=flat-square" alt="Codex, Claude, Antigravity, DSH, Pi, OpenCode, Gemini CLI, ACP" />
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-1f2937?style=flat-square" alt="Linux, macOS, Windows" />
   <img src="https://img.shields.io/badge/license-MIT-64748b?style=flat-square" alt="MIT License" />
 </p>
@@ -67,7 +67,7 @@ To update a previously cached install, replace `uvx` with `uvx --refresh` in the
 
 ### Bring your conversations into hmux
 
-![First launch with five local history sources](assets/diagrams/en/web-history.png)
+![First launch with seven local history sources](assets/diagrams/en/web-history.png)
 
 1. **Choose sources** on first launch, or use **Import history** in the sidebar at any time. Search by title or project, preview a thread and tick the conversations you want. Choose a project and use **Latest per agent** to select the most recent resumable thread for each available native tool. You can skip this step.
 2. **Import selected** to keep each thread in the sidebar. To work with them together, select **2–8** and click **Import as team**. Each member keeps its original context. Click an agent in the diagram for a direct question, or the center for everyone.
@@ -75,11 +75,13 @@ To update a previously cached install, replace `uvx` with `uvx --refresh` in the
 
 **Pick up where you left off.** Enable discovery to see unlinked chats from your launch directory when you open or return to the app. A chat is linked when you click it. Restarting in that directory reopens the last meeting, its team and discussion mode. Under **Import history → More agents and sources**, check the paths or change which native tools to watch.
 
-**More agents** are available under **Invite agent → More agents · optional ACP**. Choose Cursor, OpenCode, GitHub Copilot, Gemini CLI, Qwen Code, Factory Droid or a custom profile. History for these tools covers existing hmux ACP sessions only. Resuming requires adapter support. The five native tools need no ACP setup.
+**First time using hmux?** Select OpenCode and Gemini CLI in **Import history**, choose a conversation from each in the same project and click **Import as team**. hmux runs `opencode` and `gemini` in the background with each thread’s original ID and working directory. All seven native tools work without ACP. If Gemini CLI saved only a project hash, use **Locate original project** after import. Restore JSON-only OpenCode archives in OpenCode first. [History paths and limits](docs/usage.md)
+
+**More agents** are available under **Invite agent → More agents · optional ACP**. Choose Cursor, GitHub Copilot, Qwen Code, Factory Droid or a custom profile. Existing hmux ACP sessions retain their original connection and rely on adapter support for resuming.
 
 Discovery and import run locally without model calls. The workspace saves references, titles and project information. Keep the original files for previews and native continuation. For **Antigravity App**, resuming the actual thread requires the original project's [sidecar](docs/harnesses/gemini.md#5-native-antigravity-app-conversations). Offline, review an excerpt and start a new CLI chat or add it to your meeting draft. **Antigravity CLI** can resume directly with `agy`.
 
-![A team built from five conversations with example data](assets/diagrams/en/web-room.png)
+![A team built from seven conversations with example data](assets/diagrams/en/web-room.png)
 
 ### Your first meeting
 
@@ -107,7 +109,7 @@ Discovery and import run locally without model calls. The workspace saves refere
 
 `harness-mux` connects multiple AI coding agents on one machine or across Linux / macOS / Windows hosts — **without patching host agents or running any public relay daemon**:
 
-1. **Equal Layer 1 Multi-Harness Drivers + Universal ACP (`--harness`)**: Drive 5 zero-adapter native harnesses (`codex`, `claude`, `pi`, `agy`, `dsh`) plus any [Agent Client Protocol (ACP)](https://agentclientprotocol.com) CLI (`--harness acp --agent <profile>`) locally or over SSH through one CLI (`create`, `send`, `list --harness all`, `read`, `status`, `watch`, `interrupt`, `fork`, `wait`). Non-Codex harnesses require **zero `codex` binary**; Codex keeps its native `app-server` SSOT and lets your official subscription Codex App coexist with isolated third-party provider servers.
+1. **Equal Layer 1 Multi-Harness Drivers + Universal ACP (`--harness`)**: Drive 7 native harnesses (`codex`, `claude`, `pi`, `agy`, `dsh`, `opencode`, `gemini-cli`) plus any [Agent Client Protocol (ACP)](https://agentclientprotocol.com) CLI (`--harness acp --agent <profile>`) locally or over SSH through one CLI (`create`, `send`, `list --harness all`, `read`, `status`, `watch`, `interrupt`, `fork`, `wait`). Non-Codex harnesses require **zero `codex` binary**; Codex keeps its native `app-server` SSOT and lets your official subscription Codex App coexist with isolated third-party provider servers.
 2. **Zero-Intrusion Layer 2 Collaboration Bus (`mail` + `inbox`)**: Connect any combination of agents via **pull-only offline `mail`** (never interrupts; constant 4 files per scope) or **receiver-armed live `inbox` doorbells** (POSIX `AF_UNIX` datagram with automatic polling fallback; single-directory `busDir` isolation for sandboxes; never injects into external agent servers).
 3. **Zero-Daemon Cross-OS Multi-Node & Reverse Tunnels (`hmux node` / `hmux tunnel`)**: Route across Linux, macOS, and Windows over your existing OpenSSH config (`~/.ssh/config`, keys, `ProxyJump`). NAT-bound laptops and desktops can expose loopback-only reverse tunnels on demand via `hmux tunnel up` (with optional user-level login auto-start via `hmux tunnel autostart`).
 4. **Safe by Default & Resilient Across CLI Updates**: Read-only diagnostics (`doctor`, `harness doctor`), preview-first mutations (`--dry-run` + deterministic `planHash`), exclusive consumer wait leases, and shallow generic JSON/text fallback (`schemaFallback`) so upstream CLI format changes never silently drop output.
@@ -116,21 +118,19 @@ Discovery and import run locally without model calls. The workspace saves refere
 
 ## Supported Harnesses
 
-<p align="center">
-  <img src="assets/diagrams/en/supported-harnesses.png" alt="Supported Agent Harnesses (5 Native Drivers + Universal ACP)" width="100%" />
-</p>
-
 | Harness | Layer 1 Driver (`--harness`) | Layer 2 Bus (`mail` / `inbox`) | Verified CLI / Profiles | Setup Guide |
 | --- | --- | --- | --- | --- |
 | **Codex** | Native `app-server` SSOT + multi-provider isolation | Full (`agent-mailbox`) | `0.162.0` – `0.174.0` (earlier Win/Linux/macOS checks)<br>`0.177.3` (local Linux schema checks and isolated tests) | [docs/harnesses/codex.md](docs/harnesses/codex.md) |
 | **Claude Code** | Native detached CLI (`stream-json`, `fork`, `--permission-mode`) | Full (`agent-mailbox`) | `2.1.337` – `2.1.339` (Win/Linux/macOS) | [docs/harnesses/claude.md](docs/harnesses/claude.md) |
-| **Gemini / AGY** | App sidecar or detached CLI (`agy` `stream-json`, `--effort`, `--permission-mode`) | Full (`agent-mailbox`) | `agy 1.5.26` (Win/Linux/macOS) | [docs/harnesses/gemini.md](docs/harnesses/gemini.md) |
+| **Antigravity / AGY** | App sidecar or detached CLI (`agy` `stream-json`, `--effort`, `--permission-mode`) | Full (`agent-mailbox`) | `agy 1.5.26` (Win/Linux/macOS) | [docs/harnesses/gemini.md](docs/harnesses/gemini.md) |
 | **DSH** | Native detached CLI (`--profile headless --json`, `--permission-mode`) | Full (`agent-mailbox`) | `0.2.2-rc.5` (Win/Linux/macOS) | [docs/harnesses/dsh.md](docs/harnesses/dsh.md) |
 | **Pi** | Native detached CLI (`--mode json`, `--provider`, `--effort`, `fork`) | Full (`agent-mailbox`) | `0.73.0`, `1.8.0` (Win/Linux/macOS) | [docs/harnesses/pi.md](docs/harnesses/pi.md) |
+| **OpenCode** | Native `opencode run --format json --session` | `hmux` CLI | `1.19.6` (macOS, local mock model) | [Native drivers](docs/drivers.md) |
+| **Gemini CLI** | Native `gemini --output-format stream-json --resume` | `hmux` CLI | `0.74.1` (macOS, local mock model) | [Native drivers](docs/drivers.md) |
 | **ACP (Universal)** | Pure-stdlib ACP JSON-RPC 2.0 over stdio (`--harness acp --agent <profile>`) | Full (`hmux` CLI) | Built-in: `cursor`, `opencode`, `copilot`, `gemini-cli`, `qwen`, `droid` + custom `config.json` | [docs/drivers.md](docs/drivers.md) |
 | **Shell / CI** | — | Full (`hmux` CLI) | Any POSIX / PowerShell | [docs/harnesses/README.md](docs/harnesses/README.md) |
 
-> Run `hmux harness doctor --format text` for a read-only check across all 5 native harnesses plus local ACP profile availability (zero subprocess spawns), or `hmux harness setup <name>` to preview guided setup with automatic backup and `--revert`. Verified versions are manual pre-release smoke baselines, not hard locks.
+> `hmux harness doctor --format text` checks all seven native drivers and optional ACP profiles. OpenCode and Gemini CLI use their own signed-in tools without `hmux harness setup`. Choose `--harness gemini-cli` for Google Gemini CLI. The older `--harness gemini` alias still selects Antigravity (`agy`).
 
 ---
 

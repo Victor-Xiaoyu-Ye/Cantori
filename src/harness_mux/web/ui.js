@@ -4,7 +4,8 @@ document.documentElement.lang = zh ? 'zh-CN' : 'en'
 export const t = (cn, en) => zh ? cn : en
 export const $ = selector => document.querySelector(selector)
 export const id = () => crypto.randomUUID().replaceAll('-', '')
-export const names = {codex: 'Codex', claude: 'Claude Code', agy: 'Antigravity', pi: 'Pi', dsh: 'DSH', acp: 'ACP'}
+export const names = {codex: 'Codex', claude: 'Claude Code', agy: 'Antigravity', dsh: 'DSH', pi: 'Pi',
+  opencode: 'OpenCode', 'gemini-cli': 'Gemini CLI', acp: 'ACP'}
 const profiles = new Map([['cursor','Cursor'],['opencode','OpenCode'],['copilot','GitHub Copilot'],
   ['gemini-cli','Gemini CLI'],['qwen','Qwen Code'],['droid','Factory Droid']])
 export const agentName = key => profiles.get(key) || key || 'ACP'

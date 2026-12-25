@@ -2,14 +2,14 @@
 
 **English** | [简体中文](zh-CN/drivers.md)
 
-`hmux` treats every supported CLI agent runtime (`codex`, `claude`, `pi`, `agy`, `dsh`, and universal `acp`) as an equal Layer 1 `SessionDriver` behind one unified CLI & RPC surface (`create`, `send`, `list`, `read`, `status`, `watch`, `interrupt`, `fork`, `wait`), while keeping Codex's `app-server` and non-Codex detached CLI/ACP sessions cleanly decoupled.
+`hmux` treats every supported CLI agent runtime (`codex`, `claude`, `pi`, `agy`, `dsh`, `opencode`, `gemini-cli`, and universal `acp`) as an equal Layer 1 `SessionDriver` behind one unified CLI & RPC surface (`create`, `send`, `list`, `read`, `status`, `watch`, `interrupt`, `fork`, `wait`), while keeping Codex's `app-server` and non-Codex detached CLI/ACP sessions cleanly decoupled.
 
 For App-native conversations, see [Antigravity App sidecar](harnesses/gemini.md#agy-app). The `agy` driver accepts `--backend app` or `--backend cli`. The table below describes CLI capabilities.
 
 ## Architecture & Single Source of Truth (SSOT)
 
 - **`codex` (default when `--harness` is omitted)**: reads live directly from `codex app-server` (hmux takes `sessionId` from `thread.id`). For Codex-specific controls, see [codex-threads.md](codex-threads.md).
-- **Non-Codex & ACP drivers (`claude`, `pi`, `agy`, `dsh`, `acp`)**:
+- **Non-Codex & ACP drivers (`claude`, `pi`, `agy`, `dsh`, `opencode`, `gemini-cli`, `acp`)**:
   - Require **no `codex` binary** locally or over remote SSH `driver.*` RPCs.
   - Each turn runs via a detached `_driver-run` worker (`0600` temp prompt file read & immediately unlinked, binary UTF-8 LF `stdin`, isolated `stderr.log`).
   - Lightweight node-local overlay under `<stateDir>/sessions/<harness>/<sessionId>/` (`session.json`, normalized `events.jsonl`, `stderr.log`); native history stays in each harness's storage and resumes via `nativeSessionId`.
@@ -24,13 +24,28 @@ For App-native conversations, see [Antigravity App sidecar](harnesses/gemini.md#
 | `pi` | detached CLI (`--mode json`) | Yes | Yes | Yes | No | `HMUX_PI_BINARY` / `drivers.pi.binary` |
 | `agy` (`gemini`) | detached CLI (`stream-json`) | No | No | Yes | Yes | `HMUX_AGY_BINARY` / `drivers.agy.binary` |
 | `dsh` | detached CLI (`--json -`) | No | No | No | Yes | `HMUX_DSH_BINARY` / `drivers.dsh.binary` |
+| `opencode` | Native CLI (`run --format json`) | No | No | No | No | `HMUX_OPENCODE_BINARY` / `drivers.opencode.binary` |
+| `gemini-cli` | Native CLI (`--output-format stream-json`) | No | No | No | No | `HMUX_GEMINI_CLI_BINARY` / `drivers.gemini-cli.binary` |
 | `acp` | pure-stdlib ACP stdio (`--agent <profile>`) | No | No | No | Yes | `drivers.acp.profiles.<name>` |
 
-- **Resilience**: detached drivers rely on 4 minimal signals (exit code, session ID, assistant text, terminal error/permission state) with bounded stdout fallback (`schemaFallback: true`).
+- **Session identity**. OpenCode and Gemini CLI require the native ID and a completion event. A mismatched ID fails the turn and preserves the original binding. Other detached CLIs can use bounded output fallback (`schemaFallback: true`).
 - **Fail-fast**: explicitly targeting a missing binary (`HarnessNotInstalledError`) or unsupported capability (`UnsupportedCapabilityError`, e.g. `--provider` on `claude` or `--reply-to` on non-Codex drivers) exits `2`.
 - **Attribution**: plain `hmux create --harness ...` works directly; when global `--external` is passed, writes require explicit `--as <NAME>` or `--sender` (reads require neither).
-- [Titles, tags and origins](session-organization.md) work across all six harnesses. Claude (without `--resume`) and Pi pass `--name` on first launch. ACP sends `session/set_title` on creation only when advertised. AGY and DSH keep titles in the overlay. Later `rename --session HARNESS:ID` changes only the non-Codex overlay.
+- [Titles, tags and origins](session-organization.md) work across all harnesses. Claude (without `--resume`) and Pi pass `--name` on first launch. ACP sends `session/set_title` on creation only when advertised. AGY, DSH, OpenCode and Gemini CLI keep titles in the overlay. Later `rename --session HARNESS:ID` changes only the non-Codex overlay.
 - **A fork without a message can incur charges.** Claude/Pi automatically submit `Continue from forked context.` Codex creates only a branch. Check `firstTurnRequested`, `implicitPrompt` and `forkWarning`. A requested turn proves neither inference nor billing. Verify older receipts with null fields. A message-free `fork` rejects `--wait`.
+
+## OpenCode and Google Gemini CLI
+
+Use `hmux web` to [link conversations started outside hmux](usage.md). Previewing reads local history. Sending a message runs the corresponding native CLI. To start new sessions from a terminal, run the following commands.
+
+```bash
+hmux harness doctor opencode --format text
+hmux harness doctor gemini-cli --format text
+hmux create --harness opencode --message "Review test coverage" --wait
+hmux create --harness gemini-cli --message "Review the project docs" --wait
+```
+
+Continue with `hmux send --session HARNESS:ID --message "Continue" --wait` using the returned `harness` and `sessionId`. hmux sends the new message to the native process via stdin. The older `--harness gemini` alias still selects Antigravity (`agy`).
 
 ## Everyday Usage & CLI Ergonomics
 

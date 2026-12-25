@@ -18,7 +18,7 @@ Install and sign in to the [drivers](drivers.md) you want to use. By default, hm
 
 ### Bring in existing conversations
 
-1. On first launch, choose any combination of **Codex**, **Claude Code**, **Antigravity**, **DSH** and **Pi**, then click **Choose conversations**. You can skip this step and reopen **Import history** from the sidebar at any time.
+1. On first launch, choose any combination of **Codex**, **Claude Code**, **Antigravity**, **DSH**, **Pi**, **OpenCode** and **Gemini CLI**, then click **Choose conversations**. You can skip this step and reopen **Import history** from the sidebar at any time.
 2. Search by title or project directory. Click a title to preview recent messages, then check the conversations you want to bring in. **Import selected** adds a separate entry for each conversation. Importing the same conversation again keeps its existing entry.
 3. To work across conversations, select **2–8** and click **Import as team**. For example, invite a Codex implementation thread and a Claude Code review thread into a roundtable. Check each participant's working directory before sending.
 
@@ -35,7 +35,11 @@ Discovery, previews and imports run locally without calling a model or changing 
 | Antigravity App | `~/.gemini/antigravity`. You can preview local transcripts with the App closed. To continue the original session, run the [App sidecar](harnesses/gemini.md#5-native-antigravity-app-conversations) in the original project and check it with `hmux agy-app doctor`. |
 | DSH | Uses `~/.dsh/sessions` or `sessions` under `DSH_HOME`. Supports plain and Zstandard-compressed JSONL files and native session IDs. Custom presets are preview only. Custom SQLite backends are unsupported. |
 | Pi | Defaults to `~/.pi/agent/sessions`. Honors `PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR` and the user’s `sessionDir` setting. Previews the active branch and verifies the original file, ID, project and creation time before resuming. |
-| Optional ACP | Under **More agents and sources**, include existing hmux ACP sessions. Previews contain stored answer excerpts only. Supports Cursor, OpenCode, GitHub Copilot, Gemini CLI, Qwen Code, Factory Droid and custom profiles. Use excerpts for single-turn tools. |
+| OpenCode | Reads native sessions in `~/.local/share/opencode/opencode.db`. Honors `XDG_DATA_HOME` and, with a compatible CLI, `OPENCODE_DB`. Resumes via `opencode run --session ses_…`. If you only have legacy `storage` JSON archives, preview or share excerpts here and restore the thread in OpenCode first. |
+| Gemini CLI | Reads `~/.gemini/tmp/*/chats/session-*` (JSONL or legacy JSON up to 8 MiB). `GEMINI_CLI_HOME` overrides the user home. Uses `projects.json`, `.project_root` or the project hash to verify the folder. If the mapping is missing, click **Locate original project** after import and verify the full path. Resumes via `gemini --resume UUID`. |
+| Optional ACP | Under **More agents and sources**, include existing hmux ACP sessions. Previews show stored answer excerpts. Resuming depends on the adapter. Native OpenCode and Gemini CLI history works with this option off. |
+
+No previous hmux usage is required. Start with the original account and device and keep the project and local history available. If a thread cannot resume, hmux explains why and never silently switches to ACP or creates an empty session.
 
 ### Continue by project
 
@@ -76,7 +80,7 @@ Exit `7` means `delivery_unknown`. Keep the request ID and inspect the receipt. 
 | If you need... | Read |
 | --- | --- |
 | Codex threads (`doctor`, `server`, `models`, `read --last`, `archive/unarchive/compact`, `create/fork/resume`, `send --mode`, `--service-tier fast`, `--effort persistent`, `--reply-to`, `--external`) | [codex-threads.md](codex-threads.md) |
-| Non-Codex & ACP drivers (`--harness claude\|pi\|agy\|dsh\|acp`, `--ephemeral`, `watch`) | [drivers.md](drivers.md) |
+| Non-Codex & ACP drivers (`--harness claude\|pi\|agy\|dsh\|opencode\|gemini-cli\|acp`, `--ephemeral`, `watch`) | [drivers.md](drivers.md) |
 | Offline pull-only mailbox (`mail send/check/list/read/ack`) | [mail.md](mail.md) |
 | Online doorbells (`inbox`) & single/multi-target `wait` (leases, markers, exit codes `0`–`130`) | [inbox-wait.md](inbox-wait.md) |
 | Multi-node SSH routing (`node add/inventory`, shared-FS `busDir`) | [multi-node.md](multi-node.md) |

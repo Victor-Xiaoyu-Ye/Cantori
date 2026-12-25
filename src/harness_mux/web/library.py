@@ -11,13 +11,14 @@ import uuid
 from ..state import FileLock, atomic_json, read_json
 
 NAMES = {"codex": "Codex", "claude": "Claude Code", "agy": "Antigravity",
-         "dsh": "DSH", "pi": "Pi", "acp": "ACP"}
+         "dsh": "DSH", "pi": "Pi", "opencode": "OpenCode", "gemini-cli": "Gemini CLI", "acp": "ACP"}
 
 
 def adapter(source):
     # A fixed dispatch table, never a user-supplied module or executable.
-    from . import acp_history, antigravity, dsh_history, pi_history
-    return {"agy": antigravity, "dsh": dsh_history, "pi": pi_history, "acp": acp_history}[source]
+    from . import acp_history, antigravity, dsh_history, gemini_history, opencode_history, pi_history
+    return {"agy": antigravity, "dsh": dsh_history, "pi": pi_history, "opencode": opencode_history,
+            "gemini-cli": gemini_history, "acp": acp_history}[source]
 
 
 def roots(source, args):
@@ -34,7 +35,17 @@ def _key(paths):
 
 def profile(paths):
     # Keep selected sources and last-room pointers separate when a user switches CLI homes.
-    return _key([Path.home(), *(p for s in NAMES if s != "acp" for p in paths[s])])
+    # Preserve the profile key used before OpenCode and Gemini CLI were added.
+    # A nonstandard root, however, must never reuse another account's rooms.
+    home = Path.home()
+    prior = ("codex", "claude", "agy", "dsh", "pi")
+    identity = [home, *(p for s in prior for p in paths[s])]
+    data = home / ".local" / "share" / "opencode"
+    for source, defaults in (("opencode", [data / "opencode.db", data / "storage"]),
+                             ("gemini-cli", [home / ".gemini" / "tmp"])):
+        if _key(paths[source]) != _key(defaults):
+            identity.append(home / f"{source}-{_key(paths[source])}")
+    return _key(identity)
 
 
 def locations(args):
@@ -80,12 +91,22 @@ def preview(ref, args):
     return record
 
 
-def bind(workspace, ref):
-    """Resolve again against the local store at send time. No client-supplied paths."""
+def project(ref, args, cwd):
+    """Verify an unmapped Gemini project against the original conversation hash."""
+    record = preview(ref, args)
+    if record["source"] != "gemini-cli" or not record.get("needsProject"):
+        raise ValueError("This conversation does not require a project")
+    return {"cwd": str(adapter("gemini-cli").resolve_project(record, cwd))}
+
+
+def bind(workspace, ref, *, project=None):
+    """Resolve again at send time. Never trust client-supplied metadata."""
     record = preview(ref, workspace.args)
     if record["source"] in ("codex", "claude"):
         from . import adoption
         return adoption.adopt(workspace, record)
+    if record["source"] == "gemini-cli" and record.get("needsProject"):
+        return adapter("gemini-cli").adopt(workspace, record, cwd=project)
     return adapter(record["source"]).adopt(workspace, record)
 
 
@@ -94,8 +115,9 @@ def room_id(source, native, scope=""):
 
 
 def link(workspace, selections):
-    if not isinstance(selections, list) or not 1 <= len(selections) <= 1500:
-        raise ValueError("Choose 1–1500 conversations")
+    limit = 250 * len(NAMES)
+    if not isinstance(selections, list) or not 1 <= len(selections) <= limit:
+        raise ValueError(f"Choose 1–{limit} conversations")
     groups = defaultdict(set)
     totals = defaultdict(int)
     for item in selections:

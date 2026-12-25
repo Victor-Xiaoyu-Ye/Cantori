@@ -2,7 +2,7 @@
 
 # Harness Mux · GUI + CLI
 
-**把 Codex、Claude Code、Antigravity、DSH 和 Pi 的旧对话拉进同一场会议，接着上次的工作继续。**
+**把 Codex、Claude Code、Antigravity、DSH、Pi、OpenCode 和 Gemini CLI 的旧对话拉进同一场会议，接着上次的工作继续。**
 
 本仓库基于 <a href="https://github.com/xukp20/harness-mux">xukp20/harness-mux</a>，新增浏览器图形界面，保留原有 <code>hmux</code> 命令行功能。
 
@@ -13,7 +13,7 @@
 <p>
   <img src="https://img.shields.io/badge/version-1.2.0-blue?style=flat-square" alt="Version 1.2.0" />
   <img src="https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square" alt="Python 3.11+" />
-  <img src="https://img.shields.io/badge/harnesses-Codex%20%7C%20Claude%20%7C%20Gemini%20%7C%20DSH%20%7C%20Pi%20%7C%20ACP-0f766e?style=flat-square" alt="Codex, Claude, Gemini, DSH, Pi, ACP" />
+  <img src="https://img.shields.io/badge/harnesses-Codex%20%7C%20Claude%20%7C%20Antigravity%20%7C%20DSH%20%7C%20Pi%20%7C%20OpenCode%20%7C%20Gemini%20CLI%20%7C%20ACP-0f766e?style=flat-square" alt="Codex, Claude, Antigravity, DSH, Pi, OpenCode, Gemini CLI, ACP" />
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-1f2937?style=flat-square" alt="Linux, macOS, Windows" />
   <img src="https://img.shields.io/badge/license-MIT-64748b?style=flat-square" alt="MIT License" />
 </p>
@@ -67,7 +67,7 @@ hmux web
 
 ### 从上次的对话继续
 
-![首次打开时选择五种本机历史来源](assets/diagrams/zh-CN/web-history.png)
+![首次打开时选择七种本机历史来源](assets/diagrams/zh-CN/web-history.png)
 
 1. **选择来源。** 首次打开时，界面会读取当前用户的本地工具配置。勾选来源，按标题或项目搜索，点开预览，再勾选具体对话。选择项目后点「项目内各选最新」，可以一次选中每款可用原生工具的最近一条可续聊记录。也可以先跳过，以后从侧栏的「接入历史」进入。
 2. **各自续聊，或一起开会。** 点击「导入所选」，每条对话都会出现在侧栏。选中 **2–8 条**后点击「导入并编排」，即可组成团队。每位成员保留自己的原会话上下文。点右侧图中的成员可以单独追问，点中心回到全员讨论。
@@ -75,11 +75,13 @@ hmux web
 
 **下次接着工作。** 勾选自动发现后，从项目目录启动或切回窗口，侧栏的「项目动态」会列出该目录新发现的对话，点开才保存引用。重新启动时会恢复这个目录上次打开的会议、成员和讨论方式。进入「接入历史」→「更多 Agent 与历史来源」可核对扫描目录、开关自动发现。
 
-**还可以邀请哪些 Agent？** 在「邀请 Agent」中展开「更多 Agent · 可选 ACP」，可查看 Cursor、OpenCode、GitHub Copilot、Gemini CLI、Qwen Code、Factory Droid 和自定义配置。这里的历史接入只覆盖已有的 hmux ACP 会话。是否能续聊取决于工具的恢复能力。五款原生工具都无需配置 ACP。
+**第一次用 hmux 也能继续旧对话。** 在「接入历史」中选择 OpenCode 和 Gemini CLI，选中同一项目里的两条对话，点「导入并编排」。hmux 在后台调用 `opencode` 和 `gemini`，沿用各自的原会话 ID 和项目目录。七款原生工具都无需配置 ACP。Gemini CLI 若只留下项目指纹，导入后点「确认原项目」并输入原路径。旧版 OpenCode 如果只剩 JSON 归档，需先在 OpenCode 中恢复。[查看历史位置和限制](docs/zh-CN/usage.md)
+
+**其他工具。** 在「邀请 Agent」中展开「更多 Agent · 可选 ACP」，可以添加 Cursor、GitHub Copilot、Qwen Code、Factory Droid 和自定义配置。已有的 hmux ACP 会话仍沿用原连接，恢复能力取决于对应工具。
 
 扫描与导入都在本机完成，不调用模型。工作区保存引用、标题和项目信息，请保留原始文件，以便预览和续聊。**Antigravity App** 要续接原对话，需要原项目的 [sidecar 服务](docs/zh-CN/harnesses/gemini.md#5-antigravity-app-原生会话)。离线时可以检查节选，带到新 CLI 对话或加入会议草稿。**Antigravity CLI** 可通过 `agy` 直接续聊。
 
-![从五条历史对话组成团队，图中为示例数据](assets/diagrams/zh-CN/web-room.png)
+![从七条历史对话组成团队，图中为示例数据](assets/diagrams/zh-CN/web-room.png)
 
 ### 开第一场会议
 
@@ -107,7 +109,7 @@ hmux web
 
 `harness-mux` 将单机或跨 Linux / macOS / Windows 的异构 AI 编码 Agent 串成一个协作网络——**不修改宿主一行代码，也无需部署常驻公网中继守护进程**：
 
-1. **平等的第 1 层多 Harness 调度 + 通用 ACP（`--harness`）**：通过同一套 CLI（`create`、`send`、`list --harness all`、`read`、`status`、`watch`、`interrupt`、`fork`、`wait`）在本地或跨 SSH 驱动 5 款零适配器原生驱动（`codex`、`claude`、`pi`、`agy`、`dsh`），以及任意兼容 [Agent Client Protocol (ACP)](https://agentclientprotocol.com) 的工具（`--harness acp --agent <profile>`）。非 Codex 驱动**完全不依赖 `codex` 二进制**；Codex 继续直连原生 `app-server` 单一事实源，并允许官方订阅 Codex App 与后台第三方 Provider 隔离共存互通。
+1. **平等的第 1 层多 Harness 调度 + 通用 ACP（`--harness`）**：通过同一套 CLI（`create`、`send`、`list --harness all`、`read`、`status`、`watch`、`interrupt`、`fork`、`wait`）在本地或跨 SSH 驱动 7 款原生工具（`codex`、`claude`、`pi`、`agy`、`dsh`、`opencode`、`gemini-cli`），以及任意兼容 [Agent Client Protocol (ACP)](https://agentclientprotocol.com) 的工具（`--harness acp --agent <profile>`）。非 Codex 驱动**完全不依赖 `codex` 二进制**；Codex 继续直连原生 `app-server` 单一事实源，并允许官方订阅 Codex App 与后台第三方 Provider 隔离共存互通。
 2. **零侵入的第 2 层对等协作总线（`mail` + `inbox`）**：任意 Agent 组合皆可使用**离线拉取式邮箱 `mail`**（从不打断，单 scope 恒定 4 文件）或**接收方自声明 `inbox` 门铃唤醒**（POSIX `AF_UNIX` 数据报零轮询，Windows / 沙箱自动平滑降级；单目录 `busDir` 沙箱隔离；绝不向外部 Agent server 反向注入）。
 3. **零守护进程跨机互通 + 按需反向隧道（`hmux node` / `hmux tunnel`）**：直接复用现有 OpenSSH 配置（`~/.ssh/config`、密钥、`ProxyJump`）跨三端通信。处于 NAT 后的工作站或笔记本可通过 `hmux tunnel up` 按需建立纯回环反向隧道（还支持免 root/管理员权限的 `hmux tunnel autostart` 登录自动重连）。
 4. **默认安全与版本抗漂移**：只读体检（`doctor`、`harness doctor`）、预览审批门禁（`--dry-run` + 确定性 `planHash`）、独占消费租约锁，以及浅层通用 JSON/文本兜底（`schemaFallback`），从容应对上游 CLI 格式升级。
@@ -116,21 +118,19 @@ hmux web
 
 ## 已接入的 Harness
 
-<p align="center">
-  <img src="assets/diagrams/zh-CN/supported-harnesses.png" alt="已接入的 Agent Harness 列表（5 原生驱动 + 通用 ACP 桥接）" width="100%" />
-</p>
-
 | Harness | Layer 1 驱动（`--harness`） | Layer 2 总线（`mail` / `inbox`） | 已实测版本 / 内置 Profile | 独立配置手册 |
 | --- | --- | --- | --- | --- |
 | **Codex** | 原生 `app-server` 单一事实源 + 多 Provider 隔离 | 完整支持（`agent-mailbox`） | `0.162.0` – `0.174.0`（三平台历史验证）<br>`0.177.3`（Linux 本机协议核对与隔离测试） | [docs/zh-CN/harnesses/codex.md](docs/zh-CN/harnesses/codex.md) |
 | **Claude Code** | 原生后台 CLI（`stream-json`、`fork`、`--permission-mode`） | 完整支持（`agent-mailbox`） | `2.1.337` – `2.1.339`（Win/Linux/macOS） | [docs/zh-CN/harnesses/claude.md](docs/zh-CN/harnesses/claude.md) |
-| **Gemini / AGY** | App Sidecar 或后台 CLI（`agy` `stream-json`、`--effort`、`--permission-mode`） | 完整支持（`agent-mailbox`） | `agy 1.5.26`（Win/Linux/macOS） | [docs/zh-CN/harnesses/gemini.md](docs/zh-CN/harnesses/gemini.md) |
+| **Antigravity / AGY** | App Sidecar 或后台 CLI（`agy` `stream-json`、`--effort`、`--permission-mode`） | 完整支持（`agent-mailbox`） | `agy 1.5.26`（Win/Linux/macOS） | [docs/zh-CN/harnesses/gemini.md](docs/zh-CN/harnesses/gemini.md) |
 | **DSH** | 原生后台 CLI（`--profile headless --json`、`--permission-mode`） | 完整支持（`agent-mailbox`） | `0.2.2-rc.5`（Win/Linux/macOS） | [docs/zh-CN/harnesses/dsh.md](docs/zh-CN/harnesses/dsh.md) |
 | **Pi** | 原生后台 CLI（`--mode json`、`--provider`、`--effort`、`fork`） | 完整支持（`agent-mailbox`） | `0.73.0`、`1.8.0`（Win/Linux/macOS） | [docs/zh-CN/harnesses/pi.md](docs/zh-CN/harnesses/pi.md) |
+| **OpenCode** | 原生 `opencode run --format json --session` | `hmux` CLI | `1.19.6`（macOS，本地模拟模型） | [原生驱动](docs/zh-CN/drivers.md) |
+| **Gemini CLI** | 原生 `gemini --output-format stream-json --resume` | `hmux` CLI | `0.74.1`（macOS，本地模拟模型） | [原生驱动](docs/zh-CN/drivers.md) |
 | **ACP（通用协议）** | 纯标准库 ACP JSON-RPC 2.0 over stdio（`--harness acp --agent <profile>`） | 完整支持（`hmux` CLI） | 内置 `cursor`、`opencode`、`copilot`、`gemini-cli`、`qwen`、`droid` + 自定义 `config.json` | [docs/zh-CN/drivers.md](docs/zh-CN/drivers.md) |
 | **Shell / CI** | — | 完整支持（`hmux` CLI） | 任意 POSIX / PowerShell | [docs/zh-CN/harnesses/README.md](docs/zh-CN/harnesses/README.md) |
 
-> 执行 `hmux harness doctor --format text` 可对五款原生宿主与本机 ACP Profile 进行纯只读体检（不拉起任何子进程）；执行 `hmux harness setup <name>` 可预览配置变更并带自动备份与 `--revert` 回滚。“已实测版本参考”为发版前实机冒烟基线，并非硬性版本锁。
+> `hmux harness doctor --format text` 检查七个原生驱动和可选的 ACP 配置。OpenCode 和 Gemini CLI 直接使用各自已登录的 CLI，无需运行 `hmux harness setup`。终端中使用 `--harness gemini-cli` 选择 Google Gemini CLI。旧参数 `--harness gemini` 仍指向 Antigravity（`agy`）。
 
 ---
 
