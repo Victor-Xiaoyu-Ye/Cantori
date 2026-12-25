@@ -19,6 +19,9 @@ hmux = "harness_mux.cli:main"
 where = ["src"]
 include = ["harness_mux", "harness_mux.*"]
 
+[tool.setuptools.package-data]
+"harness_mux.web" = ["*.html", "*.css", "*.js", "*.svg"]
+
 [tool.setuptools.data-files]
 "share/harness-mux" = ["README.md", "README.zh-CN.md", "CHANGELOG.md", "CHANGELOG.zh-CN.md", "CONTRIBUTING.md", "CONTRIBUTING.zh-CN.md", "LICENSE"]
 "share/harness-mux/skills/agent-mailbox" = ["skills/agent-mailbox/SKILL.md"]
@@ -30,8 +33,8 @@ include = ["harness_mux", "harness_mux.*"]
 "share/harness-mux/docs/harnesses" = ["docs/harnesses/README.md", "docs/harnesses/claude.md", "docs/harnesses/codex.md", "docs/harnesses/dsh.md", "docs/harnesses/gemini.md", "docs/harnesses/pi.md"]
 "share/harness-mux/docs/zh-CN" = ["docs/zh-CN/acp-v1.md", "docs/zh-CN/architecture.md", "docs/zh-CN/codex-queue.md", "docs/zh-CN/codex-threads.md", "docs/zh-CN/drivers.md", "docs/zh-CN/handoff.md", "docs/zh-CN/history-search.md", "docs/zh-CN/inbox-wait.md", "docs/zh-CN/mail.md", "docs/zh-CN/messaging.md", "docs/zh-CN/multi-node.md", "docs/zh-CN/ops-and-config.md", "docs/zh-CN/session-organization.md", "docs/zh-CN/snapshot-ui.md", "docs/zh-CN/tunnel.md", "docs/zh-CN/usage.md", "docs/zh-CN/windows.md"]
 "share/harness-mux/docs/zh-CN/harnesses" = ["docs/zh-CN/harnesses/README.md", "docs/zh-CN/harnesses/claude.md", "docs/zh-CN/harnesses/codex.md", "docs/zh-CN/harnesses/dsh.md", "docs/zh-CN/harnesses/gemini.md", "docs/zh-CN/harnesses/pi.md"]
-"share/harness-mux/assets/diagrams/en" = ["assets/diagrams/en/multi-node-topology.png", "assets/diagrams/en/multi-provider-isolation.png", "assets/diagrams/en/overview-architecture.png", "assets/diagrams/en/supported-harnesses.png", "assets/diagrams/en/wakeup-and-messaging.png"]
-"share/harness-mux/assets/diagrams/zh-CN" = ["assets/diagrams/zh-CN/multi-node-topology.png", "assets/diagrams/zh-CN/multi-provider-isolation.png", "assets/diagrams/zh-CN/overview-architecture.png", "assets/diagrams/zh-CN/supported-harnesses.png", "assets/diagrams/zh-CN/wakeup-and-messaging.png"]
+"share/harness-mux/assets/diagrams/en" = ["assets/diagrams/en/multi-node-topology.png", "assets/diagrams/en/multi-provider-isolation.png", "assets/diagrams/en/overview-architecture.png", "assets/diagrams/en/supported-harnesses.png", "assets/diagrams/en/wakeup-and-messaging.png", "assets/diagrams/en/web-room.png"]
+"share/harness-mux/assets/diagrams/zh-CN" = ["assets/diagrams/zh-CN/multi-node-topology.png", "assets/diagrams/zh-CN/multi-provider-isolation.png", "assets/diagrams/zh-CN/overview-architecture.png", "assets/diagrams/zh-CN/supported-harnesses.png", "assets/diagrams/zh-CN/wakeup-and-messaging.png", "assets/diagrams/zh-CN/web-room.png"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

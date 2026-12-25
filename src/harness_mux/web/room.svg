@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 54" shape-rendering="crispEdges">
+  <defs>
+    <g id="bot">
+      <path fill="#282633" d="M14 1h4v4h-1v3h7v2h3v3h3v9h-3v2h-3v2h2v4h-7v-3h-6v3H6v-4h2v-2H5v-2H2v-9h3v-3h3V8h7V5h-1z"/>
+      <path fill="var(--shade,#8570cb)" d="M9 10h14v2h2v10h-2v2H9v-2H7V12h2zM4 15h1v5H4zm23 0h1v5h-1z"/>
+      <path fill="var(--base,#bca5fc)" d="M9 10h14v2h1v9H8v-9h1zm1 11h12v2H10zM8 26h3v2H8zm13 0h3v2h-3z"/>
+      <path fill="var(--light,#ebe3ff)" d="M9 11h11v1H9zm-1 1h2v2H8zm7-10h2v2h-2z"/>
+      <path fill="#282633" d="M10 15h2v-1h9v1h1v5h-1v1H11v-1h-1z"/>
+      <path fill="white" d="M13 16h2v3h-2zm5 0h2v3h-2z"/>
+      <path fill="#fd978f" d="M8 20h2v1H8zm14 0h2v1h-2z"/>
+    </g>
+    <g id="cat">
+      <path fill="#30292a" d="M5 5h4v2h3v2h8V7h3V5h4v14h2v-3h2v6h-2v2h-4v2h1v4h-7v-3h-6v3H6v-4h1v-2H5v-2H3V11h2z"/>
+      <path fill="var(--shade,#e47a45)" d="M7 7h1v2h3v2h10V9h3V7h1v15h-2v2H8v-2H7v-2H5v-7h2zm1 19h3v2H8zm13 0h3v2h-3z"/>
+      <path fill="var(--base,#ffab72)" d="M7 7h1v2h3v2h10V9h3V7h1v13h-2v2H7v-2H6v-7h1z"/>
+      <path fill="var(--light,#ffe1b9)" d="M8 12h12v1H8zm-1 1h2v2H7zm0-5h1v2H7zm16 1h1v2h-1z"/>
+      <path fill="#30292a" d="M11 15h2v4h-2zm9 0h2v4h-2zm-6 4h1v1h1v-1h1v1h1v-1h1v2h-5z"/>
+      <path fill="#f77954" d="M8 19h3v1H8zm14 0h3v1h-3z"/>
+    </g>
+    <g id="frog">
+      <path fill="#222d2b" d="M7 5h6v2h2v3h3V7h2V5h6v2h2v5h1v10h-2v2h-2v2h2v4h-8v-3h-6v3H5v-4h2v-2H5v-2H3V12h2V7h2z"/>
+      <path fill="var(--shade,#51ad93)" d="M7 7h6v5h7V7h6v7h1v6h-2v2h-2v2H9v-2H7v-2H5v-6h2zM7 26h4v2H7zm14 0h4v2h-4z"/>
+      <path fill="var(--base,#84debf)" d="M7 7h6v5h7V7h6v13h-3v2H8v-2H6v-6h1zm0 19h4v1H7zm14 0h4v1h-4z"/>
+      <path fill="var(--light,#d2f8df)" d="M8 8h4v1H8zm13 0h4v1h-4zM8 13h14v1H8z"/>
+      <path fill="#222d2b" d="M9 15h2v3H9zm10 0h2v3h-2zm-6 3h1v1h2v-1h1v2h-4z"/>
+      <path fill="#fb9083" d="M6 18h3v1H6zm15 0h3v1h-3z"/>
+    </g>
+    <g id="shine"><path d="M-1-5H1v3h1v1h3v2H2v1H1v3h-2V2h-1V1h-3v-2h3v-1h1z"/></g>
+  </defs>
+  <symbol id="codex" viewBox="0 0 32 32"><use href="#bot"/></symbol>
+  <symbol id="claude" viewBox="0 0 32 32"><use href="#cat"/></symbol>
+  <symbol id="agy" viewBox="0 0 32 32"><use href="#frog"/></symbol>
+  <symbol id="pi" viewBox="0 0 32 32"><use href="#bot" style="--base:#8bc6fa;--shade:#5098db;--light:#d4e9ff"/></symbol>
+  <symbol id="dsh" viewBox="0 0 32 32"><use href="#cat" style="--base:#f9a8c6;--shade:#cb669e;--light:#fff0f6"/></symbol>
+  <symbol id="acp" viewBox="0 0 32 32"><use href="#frog" style="--base:#ffe181;--shade:#d7a954;--light:#fff2c9"/></symbol>
+  <g fill="#88859b" opacity=".21">
+    <path d="M17 46h5v-1h26v1h5v2h-6v1H24v-1h-7zm74 0h5v-1h26v1h5v2h-6v1H98v-1h-7zM50 49h4v-2h36v2h4v2h-8v1H58v-1h-8z"/>
+  </g>
+  <use href="#cat" x="19" y="17"/><use href="#frog" x="93" y="17"/>
+  <use href="#bot" transform="translate(48 4) scale(1.5)"/>
+  <use href="#shine" fill="#ffbd45" x="14" y="21"/><use href="#shine" fill="#ffc35a" x="121" y="10"/>
+  <use href="#shine" fill="#b09afb" transform="translate(45 10) scale(.65)"/>
+  <use href="#shine" fill="#a796f2" transform="translate(134 34) scale(.7)"/>
+  <path fill="#5c545f" d="M85 6h2v5h-2zm6 4h2v2h-2v2h-2v-2h2zm4 6h-4v2h4z"/>
+  <path fill="#a6a2b4" d="M2 37h2v2H2zm28-25h2v2h-2zm103 4h2v2h-2zM8 44h5v1H8zm123 1h4v1h-4z"/>
+</svg>

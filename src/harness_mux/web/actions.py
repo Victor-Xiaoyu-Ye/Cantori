@@ -1,0 +1,222 @@
+"""Small allowlist over the installed CLI. Browser data never selects an executable or flag."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import time
+
+from .. import __version__
+from ..drivers.watch import extract_quiet_text
+from ..state import FileLock, atomic_json, build_hmux_subprocess_argv, read_json
+
+
+def field(data, key, limit=256, *, optional=False):
+    value = data.get(key, "")
+    if (not isinstance(value, str) or "\0" in value or len(value) > limit
+            or (not optional and not value.strip())):
+        raise ValueError(f"Invalid {key}")
+    return value
+
+
+def pick(data, keys):
+    return {k: data[k] for k in keys.split() if k in data}
+
+
+def turn_summary(result, target):
+    """Match the submitted turn even if another client has since used this session."""
+    if "thread" in result:
+        turns = result["thread"].get("turns") or []
+        turn = next((t for t in reversed(turns) if not target or t["id"] == target), {})
+        if not turn:
+            return {"status": "unavailable" if target else "idle", "text": ""}
+        return {"turn": turn["id"], "status": turn.get("status") or "unknown",
+                "text": extract_quiet_text({"turn": turn}), "error": turn.get("error")}
+
+    session = result["session"]
+    tid = target or session.get("activeTurnId") or session.get("lastTurnId")
+    events = [e for e in result["events"] if e.get("turnId") == tid]
+    terminal = next((e for e in reversed(events) if e["kind"] in {
+        "turn_completed", "turn_failed", "turn_interrupted", "waiting_for_input",
+        "permission_denied", "delivery_unknown",
+    }), None)
+    status = "unavailable" if tid else "idle"
+    if tid and tid == session.get("activeTurnId"):
+        status = "running"
+    if terminal:
+        status = terminal.get("status") or terminal["kind"].removeprefix("turn_")
+    # A newer active turn should not hide the final answer for this one.
+    window = {"events": events, "session": {"lastTurnId": tid, "harness": session["harness"]}}
+    text = extract_quiet_text(window, last=status == "completed")
+    if status == "completed" and session["harness"] == "acp" and terminal.get("stopReason") != "end_turn":
+        status = "incomplete"
+    return {"turn": tid, "status": status, "text": text,
+            "error": (terminal or {}).get("error"), "gaps": bool(result.get("gaps"))}
+
+
+def command_help():
+    """Generate a searchable reference from the same parser as the terminal."""
+    from ..cli import parser
+
+    output = {}
+
+    def visit(p, name):
+        children = next((a.choices for a in p._actions if isinstance(a, argparse._SubParsersAction)), {})
+        if not children:
+            output[name] = p.format_help()
+        for key, child in children.items():
+            if not key.startswith("_") and key != "rpc":
+                visit(child, f"{name} {key}")
+
+    visit(parser(), "hmux")
+    return output
+
+
+class Workspace:
+    def __init__(self, args, directory):
+        self.directory = directory
+        self.options = ["--node=local"]
+        for key in ("home", "config_file", "state_dir", "bus_dir", "binary", "app_socket", "as_agent", "sender"):
+            value = getattr(args, key)
+            if value is not None:
+                flag = "as" if key == "as_agent" else key.replace("_", "-")
+                self.options.append(f"--{flag}={value}")
+        if args.external:
+            self.options.append("--external")
+
+    def cli(self, *argv, body="", text=False):
+        command = build_hmux_subprocess_argv([*self.options, *argv])
+        # Portable installs use -I, which ignores PYTHONIOENCODING on Windows.
+        command[1:1] = ["-X", "utf8", "-P"]
+        try:
+            process = subprocess.run(command,
+                                     input=body.encode(), capture_output=True, timeout=90,
+                                     env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("CLI timeout. Check the session before resending.") from None
+        if process.returncode == 4 and argv[0] == "interrupt" and process.stdout:
+            # Detached drivers report a successful interruption with exit code 4.
+            interrupted = json.loads(process.stdout)
+            if interrupted.get("interrupted") is True:
+                return interrupted
+        if process.returncode:
+            try:
+                info = json.loads(process.stderr or process.stdout)
+            except ValueError:
+                info = {}
+            reason = info.get("error") or info.get("status") or f"hmux exited with {process.returncode}"
+            raise RuntimeError(str(reason)[:1500])
+        return process.stdout.decode() if text else json.loads(process.stdout)
+
+    def history(self, op, data):
+        if op == "history":
+            rows = []
+            for path in self.directory.glob("*.json"):
+                record = read_json(path)
+                if record:
+                    rows.append(pick(record, "id title updated"))
+            return sorted(rows, key=lambda row: row["updated"], reverse=True)
+        key = field(data, "id")
+        if not re.fullmatch("[a-f0-9]{32}", key):
+            raise ValueError("Invalid meeting ID")
+        path = self.directory / (key + ".json")
+        with FileLock(self.directory / "rooms.lock"):
+            record = read_json(path)
+            if op == "load" and record:
+                return record
+            if data.get("revision") != (record or {}).get("revision", 0):
+                raise RuntimeError("Meeting changed in another tab. Reopen it before continuing.")
+            if op == "delete" and record:
+                path.unlink()
+                return {}
+            if op != "save" or not isinstance(data.get("room"), dict):
+                raise ValueError("Meeting unavailable")
+            record = dict(id=key, revision=data["revision"] + 1, updated=int(time.time() * 1000),
+                          title=field(data["room"], "title"), room=data["room"])
+            atomic_json(path, record)
+            return pick(record, "revision updated")
+
+    def dispatch(self, data):
+        op = field(data, "action")
+        if op in {"history", "load", "save", "delete"}:
+            return self.history(op, data)
+        if op == "commands":
+            return command_help()
+        if op == "report":
+            reports = {"snapshot": ["snapshot"], "harnesses": ["harness", "doctor"],
+                       "nodes": ["node", "list"], "tunnels": ["tunnel", "list"], "models": ["models"]}
+            report = field(data, "report")
+            if report not in reports:
+                raise ValueError("Unknown report")
+            return self.cli(*reports[report], "--format=text", text=True)
+        if op == "init":
+            drivers = self.cli("harness", "doctor")["drivers"]
+            return {"version": __version__, "cwd": str(Path.cwd()),
+                    "drivers": {k: pick(v, "installed installedProfiles capabilities") for k, v in drivers.items()}}
+        if op == "sessions":
+            result = self.cli("list", "--harness=all", "--limit=100")
+            return {"sessions": [pick(row, "sessionId harness title name status provider model cwd updatedAt")
+                                 for row in result.get("sessions", [])],
+                    "warnings": result.get("harnessWarnings", {})}
+        if op in {"mail.list", "mail.read", "mail.send", "mail.ack", "inbox.list", "inbox.push", "inbox.ack"}:
+            return self.bus(op, data)
+        if op not in {"create", "read", "send", "fork", "interrupt"}:
+            raise ValueError("Unknown action")
+        harness = field(data, "harness")
+        if harness not in {"codex", "claude", "pi", "agy", "dsh", "acp"}:
+            raise ValueError("Unknown harness")
+        args = [op, f"--harness={harness}"]
+        if op != "create":
+            sid = field(data, "session")
+            if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", sid) or sid == "last":
+                raise ValueError("Expected a local session ID")
+            args.append(f"--session={sid}")
+        if op == "read":
+            turn = field(data, "turn", optional=True)
+            if not turn:
+                args.append("--last")
+            else:
+                args.append("--limit=8" if harness == "codex" else f"--turn={turn}")
+            return turn_summary(self.cli(*args), turn)
+        args.append("--request-id=" + field(data, "request"))
+        if op == "interrupt":
+            result = self.cli(*args, "--turn=" + field(data, "turn"))
+            if result.get("interrupted") is False:
+                raise RuntimeError("Turn no longer active. Refresh before interrupting.")
+            return {}
+        if op == "create":
+            cwd = Path(field(data, "cwd", 4096)).expanduser().resolve()
+            if not cwd.is_dir():
+                raise ValueError("Working directory does not exist")
+            args.extend([f"--cwd={cwd}", "--title=" + field(data, "title")])
+            for flag in ("model", "effort", "provider", "permission-mode", "agent", "backend"):
+                if value := field(data, flag, optional=True):
+                    args.append(f"--{flag}={value}")
+        result = self.cli(*args, "--message-file=-", body=field(data, "message", 100_000))
+        return pick(result, "sessionId threadId turnId status")
+
+    def bus(self, op, data):
+        bus, command = op.split(".")
+        scope = field(data, "scope")
+        actor = field(data, "actor")
+        body = ""
+        args = [bus, command, ("--scope=" if bus == "mail" else "--channel=") + scope]
+        if command != "read":
+            args.append(("--consumer=" if bus == "inbox" and command != "push" else "--as=") + actor)
+        if op == "mail.list":
+            args.append("--all")
+        if op in {"mail.ack", "mail.read", "inbox.ack"}:
+            args.append(("--id=" if bus == "mail" else "--seq=") + field(data, "id"))
+        if command in {"send", "push"}:
+            args.append("--request-id=" + field(data, "request"))
+            if bus == "mail":
+                args.extend(["--to=" + field(data, "to"), "--subject=" + field(data, "subject"),
+                             "--new", "--body-file=-"])
+                body = field(data, "body", 65536)
+            else:
+                args.extend(["--kind=" + field(data, "kind"), "--summary=" + field(data, "body", 1024)])
+        result = self.cli(*args, body=body)
+        return pick(result, "messages message cursorSeq")

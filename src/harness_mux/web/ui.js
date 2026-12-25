@@ -1,0 +1,125 @@
+// Small native DOM helpers. All variable content is inserted as plain text.
+const zh = (sessionStorage.language || navigator.language).startsWith('zh')
+document.documentElement.lang = zh ? 'zh-CN' : 'en'
+export const t = (cn, en) => zh ? cn : en
+export const $ = selector => document.querySelector(selector)
+export const id = () => crypto.randomUUID().replaceAll('-', '')
+export const names = {codex: 'Codex', claude: 'Claude Code', agy: 'Gemini', pi: 'Pi', dsh: 'DSH', acp: 'ACP'}
+export const shortPath = path => path.split(/[\\/]/).filter(Boolean).pop() || path
+export const clock = ms => new Date(ms).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})
+
+const paths = {
+  mark: 'M6 5v14m12-14v14M6 15l6-6 6 6',
+  menu: 'M4 3.5h16a1 1 0 0 1 1 1v15a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1M9 4v16',
+  plus: 'M5 12h14M12 5v14', close:'M6 6l12 12M18 6L6 18',
+  search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6',
+  chat:'M8 19l-5 2 1-5a9 9 0 1 1 4 3zM8 10h8m-8 4h5',
+  people:'M14 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0zM2 20v-1a5 5 0 0 1 5-5h5a5 5 0 0 1 5 5v1M17 5a3 3 0 0 1 0 6m2 4q3 1 3 5',
+  terminal:'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6q0-2 2-2M6 9l3 3-3 3m6 0h5',
+  book:'M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14',
+  inbox:'M3 13l3-9h12l3 9v6H3zm0 0h5l2 3h4l2-3h5',
+  sliders:'M3 7h4m4 0h10M3 17h10m4 0h4M7 5h4v4H7zm6 10h4v4h-4z',
+  folder:'M3 6q0-2 2-2h5l2 3h7q2 0 2 2v9q0 2-2 2H5q-2 0-2-2z',
+  down:'M6 9l6 6 6-6', right:'M9 6l6 6-6 6', up:'M12 20V4M5 11l7-7 7 7',
+  parallel:'M5 19V5m-3 3 3-3 3 3m4 11V5m-3 3 3-3 3 3m4 11V5m-3 3 3-3 3 3',
+  round:'M21 12a9 9 0 0 1-16 6l-2-3m0 5v-5h5M3 12a9 9 0 0 1 16-6l2 3m0-5v5h-5',
+  code:'M7 7l-5 5 5 5M17 7l5 5-5 5m-8 3 6-16',
+  plan:'M9 5H5v16h14V5h-4M9 3h6v4H9zm-1 9h8m-8 4h5',
+  idea:'M9 18c0-4-4-4-4-9a7 7 0 1 1 14 0c0 5-4 5-4 9zM10 21h4',
+  check:'M5 12l5 5L20 7', copy:'M9 9h12v12H9zm6-4V3H3v12h2',
+  trash:'M4 6h16m-14 0 1 15h10l1-15M9 6V3h6v3m-5 4v7m4-7v7',
+  download:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',
+  edit:'M4 16L16 4l4 4L8 20l-5 1zm9-9 4 4',
+  moon:'M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11z',
+  sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2',
+  monitor:'M3 4h18v13H3zM8 21h8m-4-4v4', stop:'M5 5h14v14H5z',
+  history:'M3 5v5h5M3 10a9 9 0 1 1 1 7M12 7v5l4 2',
+  wave:'M3 12h3l3-8 5 16 3-8h4', invite:'M13 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 20q0-6 7-6t7 6m3-14v6m-3-3h6',
+  branch:'M8 4a2 2 0 1 1-4 0 2 2 0 1 1 4 0M6 6v12m0-3q12 0 12-7m2-2a2 2 0 1 1-4 0 2 2 0 1 1 4 0M8 20a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+}
+
+export function el(spec, ...children) {
+  const [tag, ...classes] = spec.split('.')
+  const node = document.createElement(tag || 'div')
+  node.className = classes.join(' ')
+  for (const item of children.flat()) {
+    if (item == null || item === false) continue
+    if (typeof item === 'object' && !(item instanceof Node)) Object.assign(node, item)
+    else node.append(item)
+  }
+  return node
+}
+
+function svg(tag, attributes) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag)
+  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value)
+  return node
+}
+
+export function icon(key, size = 18) {
+  const node = svg('svg', {viewBox:'0 0 24 24', width:size, height:size, fill:'none', stroke:'currentColor',
+    'stroke-width':1.7, 'stroke-linecap':'round', 'stroke-linejoin':'round', 'aria-hidden':true})
+  node.append(svg('path', {d:paths[key]}))
+  return node
+}
+
+export function avatar(key) {
+  const node = svg('svg', {viewBox:'0 0 32 32', class:'avatar', 'aria-hidden':true})
+  node.append(svg('use', {href:'/room.svg#' + key}))
+  return node
+}
+
+let timer
+export function toast(message) {
+  clearTimeout(timer)
+  const target = $('dialog[open]') || document.body
+  target.append($('#toast'))
+  $('#toast').textContent = message
+  $('#toast').hidden = false
+  timer = setTimeout(() => $('#toast').hidden = true, 4200)
+}
+
+export function btn(cls, label, action, ...body) {
+  const b = el('button.' + cls, {type:'button', title:label, onclick:async event => {
+    try { await action(event) } catch (e) { toast(e.message) }
+  }}, ...body)
+  b.setAttribute('aria-label', label)
+  return b
+}
+
+export const tool = (key, label, action) => btn('tool', label, action, icon(key))
+export const primary = (text, action) => btn('primary', text, action, text)
+export const copy = text => tool('copy', t('复制','Copy'), async () => {
+  await navigator.clipboard.writeText(text)
+  toast(t('已复制','Copied'))
+})
+
+export const close = () => $('dialog').close()
+export function modal(title, ...content) {
+  const dialog = $('dialog')
+  document.body.append($('#toast'))
+  dialog.replaceChildren(el('.bar', el('h2', title), tool('close', t('关闭','Close'), close)), ...content.filter(item => item != null))
+  dialog.setAttribute('aria-label', title)
+  if (!dialog.open) dialog.showModal()
+  dialog.scrollTop = 0
+  dialog.querySelector('input:not([type=checkbox]), textarea')?.focus()
+}
+
+export const input = (placeholder, value = '', maxLength = 256) => el('input', {placeholder, value, maxLength})
+export const label = (name, field) => el('label.field', name, field)
+export function select(options, value) {
+  const field = el('select', Object.entries(options).map(([key, text]) => el('option', {value:key}, text)))
+  if (value != null) field.value = value
+  return field
+}
+
+const token = location.hash.slice(1) || sessionStorage.token
+if (token) sessionStorage.token = token
+history.replaceState(null, '', '/')
+export async function api(action, data = {}) {
+  const response = await fetch('/api', {method:'POST', body:JSON.stringify({...data, action}),
+    headers:{'Authorization':'Bearer ' + token, 'Content-Type':'application/json'}})
+  const result = await response.json()
+  if (!response.ok) throw new Error(result.error || response.statusText)
+  return result
+}

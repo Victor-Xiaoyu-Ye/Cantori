@@ -70,6 +70,8 @@
 
 ## Quick Start
 
+Run `hmux web` from your project to open a [local meeting room](docs/usage.md#local-meeting-room). Invite multiple agents, compare independent answers or let them respond in sequence, then export the discussion as Markdown. The built-in demo uses no model calls. Use `hmux ui` for the read-only terminal view.
+
 ### 1. Drive Any Harness Locally or Remotely (Layer 1)
 
 ```bash

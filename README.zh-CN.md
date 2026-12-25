@@ -70,6 +70,8 @@
 
 ## 快速开始
 
+在项目目录运行 `hmux web` 即可打开[本地会议室](docs/zh-CN/usage.md#本地会议室)。邀请多位 Agent 独立回答或轮流讨论，再将会议记录导出为 Markdown。内置示例不会调用模型。如需只读终端面板，请使用 `hmux ui`。
+
 ### 1. 本地或跨机驱动任意 Harness（Layer 1）
 
 ```bash

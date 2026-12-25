@@ -10,6 +10,22 @@ hmux [-V|--version] [--config-file PATH] [--home PATH] [--state-dir PATH] [--bus
 
 Set `HMUX_NODE=<name>` to target a default remote SSH node (`--node local` overrides back to local; local-only commands `config`, `tunnel`, `node`, `harness`, and `gc` ignore `HMUX_NODE`). Command results are JSON by default (pass `--format text|quiet` where supported); pass `--request-id` for idempotent writes and inspect state before retrying.
 
+## Local meeting room
+
+Start `hmux web` in a trusted project directory. This opens a browser and keeps the server in the foreground until you press Ctrl+C. Use `hmux web --no-open` to open the printed link yourself, or `--port 8765` to select a loopback port. The page includes a static demo and a quick start guide.
+
+![Choosing participants in the meeting room](../assets/diagrams/en/web-room.png)
+
+1. Check **Local environment**. Detection only checks for installed executables. Configure and sign in to the [drivers](drivers.md) you intend to use.
+2. Check the working directory and invite up to eight participants. Click a name to edit its role, model settings or speaking order. You can invite the same driver twice. **Sessions** shows up to 100 recent local sessions. Reusing an existing session retains its context and directory. A fork starts when you send the first message.
+3. **Parallel** asks each participant independently. **Roundtable** sends each participant up to 3,000 characters of each earlier successful reply in that round. Each agent keeps its own session across rounds. Use **@** to address one participant. **Summarize** sends excerpts of the latest 16 questions and successful replies, including directed exchanges, to your chosen participant.
+4. Use Enter to send and Shift+Enter for a newline. Review permissions before sending. Agents can edit files concurrently and incur charges. Codex runs with full access without approval prompts. Handle approval and input requests in the original client.
+5. Use **Stop** to interrupt the current turns and skip remaining speakers. Closing the tab stops future submissions but leaves accepted tasks running. Reopen a meeting to refresh pending replies. If delivery is uncertain, inspect the session and request ID before resending. Codex lookups check the eight most recent turns for the matching ID.
+
+The server binds only to `127.0.0.1`. Keep the launch URL private. Its token grants local operations for the lifetime of the process. Do not forward the port. The UI forces local routing even when `HMUX_NODE` is set. **Messages** supports local mail and inbox operations. Use the CLI for remote execution, tunnel changes and administrative tasks. **CLI reference** lists the installed commands.
+
+History includes prompts, roles, session IDs and replies in plain text under `<stateDir>/web`. An individual save is limited to 8 MiB. Export Markdown before deleting a meeting or starting a new one at the limit. Deleting a meeting leaves the original CLI sessions intact.
+
 ## v1.0.0 quick reference
 
 | After `hmux` | Guide |

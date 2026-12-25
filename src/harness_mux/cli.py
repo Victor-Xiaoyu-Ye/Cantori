@@ -145,6 +145,9 @@ def parser():
     agy_app.add_parser(commands)
     digest.add_parser(commands)
     ui.add_parser(commands)
+    web = commands.add_parser("web", help="Open a local multi-agent meeting room in the browser")
+    web.add_argument("--port", type=int, default=0, help="Loopback port (default: pick a free port)")
+    web.add_argument("--no-open", action="store_true", help="Print the private URL without opening a browser")
     queue_cli.add_parser(commands)
     handoff.add_parser(commands)
     history_search.add_parser(commands)
@@ -3159,6 +3162,10 @@ def main(argv=None):
     commit_callbacks = []
     delivery_checks = []
     try:
+        if args.command == "web":
+            from .web import serve
+
+            return serve(args)
         result = asyncio.run(run(args, commit_callbacks=commit_callbacks, delivery_checks=delivery_checks))
         if args.command in {"snapshot", "ui"}:
             return result
@@ -3224,7 +3231,7 @@ def main(argv=None):
         print(json.dumps({"error": str(error), "errorType": type(error).__name__}, ensure_ascii=True), file=sys.stderr)
         return 1
     except KeyboardInterrupt:
-        if args.command in {"watch", "snapshot", "ui"}:
+        if args.command in {"watch", "snapshot", "ui", "web"}:
             return 130
         print(json.dumps({"error": "Client interrupted; native task may still be running. Read before resending."}), file=sys.stderr)
         return 130
