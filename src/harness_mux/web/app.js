@@ -5,6 +5,7 @@ import { bus, commands, editMember, guide, invite, meetingSearch, member, sessio
 import {welcome, inProject} from './welcome.js'
 import {field} from './flow.js'
 import {blocked, contextPanel, excerptDialog} from './context.js'
+import {checkUpdates, updateButton} from './updates.js'
 
 const newTitle = t('新会议','New meeting')
 const addTitle = t('邀请 Agent','Invite agent')
@@ -243,7 +244,7 @@ function sidebar() {
         el('.caption.line',{title:path},icon('folder',14),el('span.cut',shortPath(path)),el('span',String(items.length))),items))),
     nav('terminal', t('命令参考','CLI reference'), commands),
     nav('book', t('快速上手','Quick start'), guide),
-    el('.foot', btn('nav', settingsTitle, settings, icon('monitor'), el('.grow', settingsTitle,
+    el('.foot', updateButton(env), btn('nav', settingsTitle, settings, icon('monitor'), el('.grow', settingsTitle,
       el('small', (Object.entries(env.drivers).filter(([key,d])=>key!=='acp' && d.installed).length +
         env.profiles.filter(p=>p.installed && !env.drivers[p.name]?.installed).length) + t(' 个可用 Agent',' agents detected'))),
     icon('sliders', 16))))
@@ -268,7 +269,7 @@ function settings() {
     output.textContent = result
   }
   reports.onchange = () => output.hidden = true
-  modal(settingsTitle, el('small', 'hmux ' + env.version + ' · ' + env.cwd),
+  modal(settingsTitle, el('small', 'hmux ' + env.version + ' · ' + env.cwd), updateButton(env,'soft'),
     ...Object.entries(names).filter(([key])=>key!=='acp').map(([key, name]) => el('.line', avatar(key), el('.grow',name),
       env.drivers[key].installed ? el('span.ok', t('已检测','Detected')) : el('small', t('未检测到','Missing')))),
     env.profiles.length ? el('details.more-agents',el('summary',t('可选 ACP 工具','Optional ACP tools')),
@@ -417,6 +418,15 @@ function chooseTarget() {
     ...room.members.map(m => btn('row', m.name, () => choose(m.key), avatar(m.harness,m.agent), m.name)))
 }
 
+function directoryPicker(field) {
+  if (!env.desktop) return null
+  const choose = t('选择文件夹…','Choose folder…')
+  return btn('soft',choose,()=>{
+    const path = window.prompt('hmux:choose-directory',field.value || env.cwd)
+    if (path) field.value=path
+  },icon('folder',16),choose)
+}
+
 function assignProject(m) {
   if (!room.members.includes(m) || busy) return
   const title = t('确认原项目','Locate original project')
@@ -438,19 +448,20 @@ function assignProject(m) {
       if (verify.isConnected) close()
       render()
     } catch(e) {
-      error.textContent = e.message
+      error.textContent = e.message.startsWith('Select the original project') ?
+        t('目录不匹配，请选择创建这条对话时的原项目目录。','Select the original folder where you started this chat.') : e.message
     } finally { verify.disabled=false }
   })
   folder.onkeydown = e=>{ if(e.key==='Enter') verify.click() }
   modal(title,el('p',t('Gemini CLI 只记录了项目指纹。输入原项目的完整路径，校验一致后才能在原会话继续。',
     'Gemini CLI saved a project hash. Enter the full path to the original project. Only a matching folder can resume this chat.')),
-    folder,error,el('.bar',el('small',t('验证不会向 Agent 发送消息','Verification sends no messages')),verify))
+    folder,directoryPicker(folder),error,el('.bar',el('small',t('验证不会向 Agent 发送消息','Verification sends no messages')),verify))
 }
 
 function workdir() {
   const path = input('/path/to/project', room.cwd, 4096)
   modal(t('工作目录','Working directory'), label(t('新建会话的本地目录','Local directory for new sessions'), path),
-    el('small',t('已有会话沿用原目录。','Existing sessions retain their original directory.')),
+    directoryPicker(path),el('small',t('已有会话沿用原目录。','Existing sessions retain their original directory.')),
     primary(t('确认','Confirm'), () => {
       if (!path.value.trim()) return
       room.cwd = path.value.trim()
@@ -745,6 +756,7 @@ async function runRound(text, summary, members) {
 async function start() {
   document.body.classList.toggle('dark', sessionStorage.theme !== 'light')
   env = await api('init')
+  if (env.desktop) window.hmuxCheckUpdates = ()=>checkUpdates(env)
   const current = sessionStorage.current ?? env.lastRoom
   historyRows = await api('history')
   const restore = records().some(r=>r.id===current) ? current : ''

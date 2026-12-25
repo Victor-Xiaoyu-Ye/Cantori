@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="body" x2="0.35" y2="1"><stop stop-color="#20334a"/><stop offset=".6" stop-color="#101b29"/><stop offset="1" stop-color="#080e19"/></linearGradient>
+    <radialGradient id="haze" cx=".27" cy=".14" r=".85"><stop stop-color="#32bdad" stop-opacity=".32"/><stop offset="1" stop-color="#32bdad" stop-opacity="0"/></radialGradient>
+    <linearGradient id="edge" x2="0" y2="1"><stop stop-color="#95c9d8" stop-opacity=".52"/><stop offset=".45" stop-color="#42637a" stop-opacity=".26"/><stop offset="1" stop-color="#29445d" stop-opacity=".56"/></linearGradient>
+    <linearGradient id="ink" x1="0" y1="0" x2=".78" y2="1"><stop stop-color="#f5ffff"/><stop offset=".47" stop-color="#a2ffe6"/><stop offset="1" stop-color="#42d4c6"/></linearGradient>
+    <path id="tile" d="M512 84C709 84 808 84 874 150S940 315 940 512 940 808 874 874 709 940 512 940 216 940 150 874 84 709 84 512 84 216 150 150 315 84 512 84Z"/>
+    <path id="mux" d="M1 15 13 5h8L9 15v20H1z M14 15 26 5h8L22 15v20h-8z M27 15 39 5v30h-7V16l-5 4z"/>
+    <filter id="shade" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="14" stdDeviation="12" flood-color="#0a0d13" flood-opacity=".32"/></filter>
+  </defs>
+  <use href="#tile" fill="url(#body)" filter="url(#shade)"/>
+  <use href="#tile" fill="url(#haze)" stroke="url(#edge)" stroke-width="7"/>
+  <g transform="translate(212 212) scale(15)">
+    <use href="#mux" y=".4" fill="#127878"/>
+    <use href="#mux" fill="url(#ink)"/>
+  </g>
+</svg>

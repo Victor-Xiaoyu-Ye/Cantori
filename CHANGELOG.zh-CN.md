@@ -4,6 +4,12 @@
 
 [Harness Mux](https://github.com/xukp20/harness-mux)（原名 `codex-provider-runtime`）的版本变更记录。
 
+## [1.3.0] - 2026-12-25
+
+- 这个 Fork 首次提供 macOS 和 Windows 桌面版，内置 Python、独立窗口、原生目录选择和按需检查更新。
+- 新增本机会议室，支持导入七款原生工具的历史、分组讨论、轮流发言、指定成员追问以及按项目重新打开工作。
+- OpenCode 和 Gemini CLI 直接通过原生 CLI 续接旧会话，已有 ACP 会话仍可选择使用。
+
 ## [1.2.0] - 2026-12-19
 
 - **Antigravity App 多项目 Sidecar、轻通知与接管已有会话**：保持默认 `hmux` sidecar 项目隔离不变，新增 `hmux agy-app projects|attach|detach` 按需挂载其他已有 App 项目，并在 `create --app-project` 或 `config set --agy-app-project` 指定目标项目；新增 `hmux agy-app notify`（不带 `--as-user`、不校验历史与 `Stop` 的同项目轻通知）与 `hmux agy-app adopt`（用户显式授权接管同项目空闲手工会话并保留完整历史）。

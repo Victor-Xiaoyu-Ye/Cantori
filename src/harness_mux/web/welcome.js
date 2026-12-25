@@ -1,5 +1,6 @@
 import { $, api, avatar, brand, btn, el, icon, input, names, agentName, shortPath, t, tool } from './ui.js'
 import { field } from './flow.js'
+import { updateButton } from './updates.js'
 
 export const projectKey = (env, path) => {
   if (!path) return ''
@@ -48,7 +49,7 @@ export function welcome(env, existing, finish, first = false) {
   let locked = false, auto = false
   const content = el('.stage')
   const lang = t('EN','中文')
-  const top = el('.welcome-top.bar', brand(),el('.line',
+  const top = el('.welcome-top.bar', brand(),el('.line',updateButton(env,'soft'),
     btn('lang',lang,()=>{sessionStorage.language = t('en','zh'); location.reload()},lang),
     tool(document.body.classList.contains('dark') ? 'sun' : 'moon',t('切换外观','Toggle appearance'),()=>{
       sessionStorage.theme = document.body.classList.toggle('dark') ? 'dark' : 'light'

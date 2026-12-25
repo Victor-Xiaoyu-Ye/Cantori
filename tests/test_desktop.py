@@ -1,0 +1,106 @@
+"""No test here needs a live release, model, code signing identity or OS GUI."""
+from __future__ import annotations
+
+import hashlib
+from io import BytesIO
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from harness_mux import __version__, cli
+from harness_mux.web import desktop as d
+from harness_mux.web.actions import Workspace
+
+
+BODY = b"fixture installer"
+DIGEST = hashlib.sha256(BODY).hexdigest()
+
+
+def release(version="2.11.0", target="win-x64", **fields):
+    item = dict(name=d.INSTALLERS[target], state="uploaded", size=len(BODY),
+                digest="sha256:" + DIGEST, browser_download_url="https://example.invalid/other-app")
+    return dict(tag_name="v" + version, assets=[item], **fields)
+
+
+@pytest.mark.parametrize("target", list(d.INSTALLERS))
+def test_highest_stable_native_package(target):
+    rows = [release("2.30.0", target, prerelease=True), release("2.12.0", target, draft=True),
+            release("2.9.0", target), release("2.11.0", target), release("2.11.0-beta", target),
+            dict(tag_name="v3.0.0", assets=[]), {"tag_name": "v3.0.0/../pkg"}, None]
+    winner = d.latest(rows, target, "2.8.0")
+    assert winner.version == "2.11.0"
+    assert winner.url == f"{d.RELEASES}/download/v2.11.0/{d.INSTALLERS[target]}"
+    assert d.latest(rows, target, "2.11.0") is None
+    assert d.latest(rows, target, "3.0.0") is None
+
+
+@pytest.mark.parametrize("change", [{"digest": None}, {"digest": "sha256:ab"}, {"size": 0},
+                                    {"size": 10**10}, {"state": "starter"}])
+def test_invalid_download_metadata(change):
+    entry = release()
+    entry["assets"][0].update(change)
+    with pytest.raises(ValueError):
+        d.latest([entry], "win-x64", "0.9.0")
+
+
+@pytest.mark.parametrize("data", [b"x" * len(BODY), BODY[:-1], BODY + b"more"])
+def test_bad_download_is_never_saved(monkeypatch, tmp_path, data):
+    monkeypatch.setattr(d, "_open", lambda url: BytesIO(data))
+    update = d.latest([release()], "win-x64", "0.9.0")
+    with pytest.raises(ValueError):
+        d.download(update, tmp_path, lambda n: None)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_release_origin_is_pinned():
+    redirect = d._ReleaseRedirect()
+    for bad in ("http://github.com/proj", "https://github.com.example.com/",
+                "https://someuser@github.com/", "file:///local/file"):
+        with pytest.raises(ValueError):
+            redirect.redirect_request(None, None, 302, "Location", {}, bad)
+
+
+def test_browser_has_no_desktop_actions(tmp_path, monkeypatch):
+    args = cli.parser().parse_args(["--state-dir", str(tmp_path), "web", "--no-open"])
+    workspace = Workspace(args, tmp_path / "web")
+    monkeypatch.setattr(workspace, "cli", lambda *args: {"drivers": {}})
+    assert "desktop" not in workspace.dispatch({"action": "init"})
+    with pytest.raises(ValueError, match="Unknown action"):
+        workspace.dispatch({"action": "desktop.check"})
+
+
+def test_no_startup_check_and_no_browser_control_over_destinations(tmp_path, monkeypatch):
+    app = d.Desktop(SimpleNamespace(dispatch=lambda payload: {"test": True}))
+    app.target = "mac-x64"
+    api = app.dispatch
+    opened, marked, urls = [], [], []
+    entry = release("999.1.0", app.target)
+
+    def fake(url):
+        urls.append(url)
+        return BytesIO(json.dumps([entry]).encode() if url == d.API else BODY)
+
+    monkeypatch.setattr(d, "_open", fake)
+    monkeypatch.setattr(d, "_internet_origin", lambda path, url: marked.append((path, url)))
+    monkeypatch.setattr(d.webbrowser, "open", lambda url: opened.append(url) or True)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    assert api(dict(action="init"))["desktop"] == {"target": "mac-x64", "version": __version__}
+    assert not urls
+    with pytest.raises(RuntimeError):
+        api(dict(action="desktop.download", version="999.1.0"))
+    info = api(dict(action="desktop.check", repo="elsewhere", target="win-x64"))
+    assert info == {"version": "999.1.0", "size": len(BODY), "sha256": DIGEST}
+    with pytest.raises(RuntimeError):
+        api(dict(action="desktop.download", version="1.0.0"))
+    result = api(dict(action="desktop.download", version="999.1.0", url="http://elsewhere", path="../outside"))
+    saved = Path(result["path"])
+    assert saved.read_bytes() == BODY
+    assert saved.name == d.INSTALLERS["mac-x64"] and saved.parent.parent == tmp_path / "Downloads"
+    assert urls == [d.API, f"{d.RELEASES}/download/v999.1.0/{saved.name}"]
+    assert marked == [(saved.with_name(saved.name + ".part"), urls[-1])]
+    assert api(dict(action="desktop.progress"))["received"] == len(BODY)
+    assert opened == []
+    api(dict(action="desktop.releases", url="https://example.invalid"))
+    assert opened == [d.RELEASES]

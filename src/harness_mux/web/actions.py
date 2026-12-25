@@ -98,6 +98,7 @@ class Workspace:
         try:
             process = subprocess.run(command,
                                      input=body.encode(), capture_output=True, timeout=90,
+                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                                      env={**os.environ, "PYTHONIOENCODING": "utf-8"})
         except subprocess.TimeoutExpired:
             raise RuntimeError("CLI timeout. Check the session before resending.") from None

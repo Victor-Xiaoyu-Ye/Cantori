@@ -4,6 +4,12 @@
 
 Release history for [Harness Mux](https://github.com/xukp20/harness-mux), formerly `codex-provider-runtime`.
 
+## [1.3.0] - 2026-12-25
+
+- This fork ships its first Windows and macOS desktop apps, with a private local window, bundled Python, native folder picker and on-demand updates.
+- Import existing conversations from seven native tools, run parallel or roundtable discussions, address individual agents and return to a project’s last meeting.
+- Resume OpenCode and Google Gemini CLI through their native commands. Existing ACP sessions remain available by explicit selection.
+
 ## [1.2.0] - 2026-12-19
 
 - **Multi-project Antigravity App sidecars, lightweight notifications & session adoption**: keep the default `hmux` sidecar isolated while optionally attaching additional App projects via `hmux agy-app projects|attach|detach`, selecting target projects via `create --app-project` or `config set --agy-app-project`. Send lightweight same-project agent notifications (without `--as-user` or history/`Stop` checks) via `hmux agy-app notify`, or explicitly adopt an idle manual App conversation with history intact via `hmux agy-app adopt`.

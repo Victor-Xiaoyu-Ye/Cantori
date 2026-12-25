@@ -271,3 +271,18 @@ pre { padding:12px; background:var(--side); border-radius:10px; max-height:32vh;
   .home .folder { margin-bottom:14px }
   .templates .chip { padding:6px 7px }
 }
+
+/* Desktop update dialog */
+.update-entry .tag { margin-left:auto; font-variant-numeric:tabular-nums }
+.release-app { gap:14px }
+.release-app strong { font-size:16px }
+.release-app small { margin-top:3px }
+.release-logo { background:linear-gradient(150deg,#204a53,#101b29 70%); padding:10px; border-radius:14px }
+.release-logo img { display:block; width:34px }
+.release-panel { display:grid; gap:7px; border-radius:12px; background:var(--side); padding:17px; border:1px solid var(--line) }
+.release-panel small { line-height:1.7; font-size:13px }
+.release-panel code { word-break:break-all }
+.release-panel progress { width:100%; accent-color:var(--green) }
+@media(max-width:520px) {
+  .welcome-top .update-entry { font-size:0; gap:0 }
+}

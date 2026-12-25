@@ -5,3 +5,4 @@ recursive-include assets *.png
 recursive-include scripts *.py
 recursive-include skills *.md
 recursive-include tests *.py
+recursive-include desktop *.py *.cs *.sh *.swift *.md *.config *.manifest *.svg *.icns *.ico

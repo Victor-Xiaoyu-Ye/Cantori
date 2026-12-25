@@ -4,14 +4,14 @@
 
 **Continue your Codex, Claude Code, Antigravity, DSH, Pi, OpenCode and Gemini CLI conversations together in one local workspace.**
 
-This fork adds a browser GUI to <a href="https://github.com/xukp20/harness-mux">xukp20/harness-mux</a> and keeps the original <code>hmux</code> CLI.
+This fork adds Windows and macOS desktop apps and a browser GUI to <a href="https://github.com/xukp20/harness-mux">xukp20/harness-mux</a> and keeps the original <code>hmux</code> CLI.
 
 <p>
   <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a>
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/version-1.2.0-blue?style=flat-square" alt="Version 1.2.0" />
+  <img src="https://img.shields.io/badge/version-1.3.0-blue?style=flat-square" alt="Version 1.3.0" />
   <img src="https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square" alt="Python 3.11+" />
   <img src="https://img.shields.io/badge/harnesses-Codex%20%7C%20Claude%20%7C%20Antigravity%20%7C%20DSH%20%7C%20Pi%20%7C%20OpenCode%20%7C%20Gemini%20CLI%20%7C%20ACP-0f766e?style=flat-square" alt="Codex, Claude, Antigravity, DSH, Pi, OpenCode, Gemini CLI, ACP" />
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-1f2937?style=flat-square" alt="Linux, macOS, Windows" />
@@ -19,7 +19,7 @@ This fork adds a browser GUI to <a href="https://github.com/xukp20/harness-mux">
 </p>
 
 <p>
-  <a href="#web-gui">Launch GUI</a> ·
+  <a href="#desktop-downloads">Desktop downloads</a> · <a href="#web-gui">Browser version</a> ·
   <a href="#your-first-meeting">First Meeting</a> ·
   <a href="#what-it-does">What It Does</a> ·
   <a href="#supported-harnesses">Harnesses</a> ·
@@ -29,6 +29,19 @@ This fork adds a browser GUI to <a href="https://github.com/xukp20/harness-mux">
 </p>
 
 </div>
+
+## Desktop downloads
+
+[Windows x64 installer](https://github.com/Victor-Xiaoyu-Ye/harness-mux/releases/latest/download/Harness-Mux-win-x64-setup.exe) · [Mac Apple Silicon](https://github.com/Victor-Xiaoyu-Ye/harness-mux/releases/latest/download/Harness-Mux-mac-arm64.dmg) · [Mac Intel](https://github.com/Victor-Xiaoyu-Ye/harness-mux/releases/latest/download/Harness-Mux-mac-x64.dmg)
+
+The desktop app bundles Python and hmux. Install and sign in to the agent CLIs you use, then open Harness Mux and choose **Import as team** to continue existing conversations. Use the folder picker to select a project for a new meeting. Linked threads keep their original directories.
+
+- **Windows 10 22H2 / 11 x64**. Run the per-user installer and open Harness Mux from Start. Requires .NET Framework 4.8 and [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). This build was cross-compiled and has not been run on a Windows machine.
+- **macOS 13 or later**. Check the chip in About This Mac. Open the corresponding DMG and drag Harness Mux into Applications.
+- **First release**. The Mac app is ad hoc signed and lacks Apple notarization. The Windows installer has no publisher signature. Your OS may warn or block installation. Check the [release page](https://github.com/Victor-Xiaoyu-Ye/harness-mux/releases/latest) and SHA-256 checksums. On managed devices, the browser version below is also available.
+- **Updates**. Select **Check for updates** on the welcome page or sidebar. The app checks this fork’s stable releases on demand, downloads the matching package and verifies its SHA-256. Select **Show installer**, finish your work and quit the app. Run the installer on Windows or replace the app on Mac. Meetings and CLI history live outside the app directory and survive upgrades.
+
+[Desktop build and release guide](https://github.com/Victor-Xiaoyu-Ye/harness-mux/blob/main/desktop/README.md)
 
 ## Web GUI
 

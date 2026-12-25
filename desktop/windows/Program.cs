@@ -1,0 +1,257 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.Globalization;
+using System.IO;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+internal sealed class MainWindow : Form
+{
+    const string Title = "Harness Mux";
+    static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;
+    static readonly string Home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+    readonly string directory;
+    readonly WebView2 browser = new WebView2 { Dock = DockStyle.Fill };
+    Process server;
+    bool closing;
+    string origin;
+
+    static string T(string en, string zh) =>
+        CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh" ? zh : en;
+
+    [STAThread]
+    static void Main(string[] args)
+    {
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        string folder = Home;
+        if (args.Length == 2 && args[0] == "--cwd")
+            folder = args[1];
+        if ((ModifierKeys & Keys.Shift) != 0)
+            folder = ChooseDirectory(null, folder);
+        if (folder == null)
+            return;
+        if (!Directory.Exists(folder))
+        {
+            MessageBox.Show(T("The project folder is unavailable.", "项目文件夹不可用。"), Title);
+            return;
+        }
+        using (var window = new MainWindow(Path.GetFullPath(folder)))
+        {
+            try { Application.Run(window); }
+            finally { window.StopServer(); }
+        }
+    }
+
+    MainWindow(string folder)
+    {
+        directory = folder;
+        Text = Title;
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        StartPosition = FormStartPosition.CenterScreen;
+        AutoScaleMode = AutoScaleMode.Dpi;
+        AutoScaleDimensions = new SizeF(96, 96);
+        MinimumSize = new Size(760, 480);
+        Size = new Size(1320, 860);
+        if (Width > Screen.PrimaryScreen.WorkingArea.Width || Height > Screen.PrimaryScreen.WorkingArea.Height)
+            WindowState = FormWindowState.Maximized;
+        Controls.Add(new Label {
+            Text = T("Starting Harness Mux…", "正在启动 Harness Mux…"),
+            TextAlign = ContentAlignment.MiddleCenter, Dock = DockStyle.Fill,
+            BackColor = Color.White, ForeColor = Color.DimGray, Font = SystemFonts.MessageBoxFont
+        });
+        FormClosed += (_, e) => closing = true;
+        Shown += Start;
+    }
+
+    async void Start(object sender, EventArgs args)
+    {
+        try
+        {
+            CoreWebView2Environment.SetLoaderDllFolderPath(Root);
+            string profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                                          "Harness Mux", "WebView2");
+            var environment = await CoreWebView2Environment.CreateAsync(null, profile);
+            if (closing) return;
+            string url = await StartServer();
+            if (closing) return;
+            Controls.Add(browser);
+            await browser.EnsureCoreWebView2Async(environment);
+            if (closing) return;
+            ConfigureBrowser(browser.CoreWebView2, environment);
+            browser.BringToFront();
+            browser.CoreWebView2.Navigate(url);
+        }
+        catch (WebView2RuntimeNotFoundException)
+        {
+            Fail(T("Install Microsoft Edge WebView2 Runtime, then reopen Harness Mux.",
+                   "请安装 Microsoft Edge WebView2 运行时，然后重新打开 Harness Mux。"));
+        }
+        catch (Exception)
+        {
+            // Exceptions from the browser or child can include the private startup URL.
+            Fail(T("Startup failed. Check the installation, project folder and Microsoft Edge WebView2 Runtime.",
+                   "启动失败。请检查安装文件、项目文件夹和 Microsoft Edge WebView2 运行时。"));
+        }
+    }
+
+    async Task<string> StartServer()
+    {
+        server = Process.Start(new ProcessStartInfo {
+            FileName = Path.Combine(Root, "runtime", "python.exe"),
+            Arguments = "-I -B -X utf8 \"" + Path.Combine(Root, "server.py") + "\"",
+            WorkingDirectory = directory, UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
+        });
+        // Keep stdin open for the window's lifetime. Drain both output streams without logging.
+        _ = server.StandardError.BaseStream.CopyToAsync(Stream.Null);
+        var first = server.StandardOutput.ReadLineAsync();
+        if (await Task.WhenAny(first, Task.Delay(30000)) != first)
+            throw new TimeoutException();
+        string url = await first;
+        _ = server.StandardOutput.BaseStream.CopyToAsync(Stream.Null);
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != "http" ||
+            uri.Host != "127.0.0.1" || uri.Port <= 0 || uri.UserInfo.Length != 0 ||
+            uri.AbsolutePath != "/" || uri.Query.Length != 0 || uri.Fragment.Length < 2)
+            throw new InvalidDataException();
+        origin = uri.GetLeftPart(UriPartial.Authority);
+        server.SynchronizingObject = this;
+        server.Exited += (_, e) => Fail(T("The local service stopped. Reopen Harness Mux to restart.",
+                                          "本地服务已停止。请重新打开 Harness Mux。"));
+        server.EnableRaisingEvents = true;
+        return url;
+    }
+
+    void StopServer()
+    {
+        if (server == null) return;
+        using (server)
+        {
+            server.EnableRaisingEvents = false;
+            try { server.StandardInput.Close(); } catch (IOException) { }
+            try
+            {
+                if (!server.WaitForExit(5000))
+                    server.Kill();
+            }
+            catch (InvalidOperationException) { } // Already exited.
+        }
+    }
+
+    void Fail(string message)
+    {
+        if (closing || IsDisposed) return;
+        closing = true;
+        MessageBox.Show(this, message, Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+        Close();
+    }
+
+    bool Local(string url, bool document = false)
+    {
+        return Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.UserInfo.Length == 0 &&
+               uri.GetLeftPart(UriPartial.Authority) == origin &&
+               (!document || (uri.AbsolutePath == "/" && uri.Query.Length == 0));
+    }
+
+    void ConfigureBrowser(CoreWebView2 core, CoreWebView2Environment environment)
+    {
+        browser.AllowExternalDrop = false;
+        core.Settings.AreHostObjectsAllowed = false;
+        core.Settings.IsWebMessageEnabled = false;
+        core.Settings.AreDevToolsEnabled = false;
+        core.Settings.AreDefaultContextMenusEnabled = false;
+        core.Settings.IsStatusBarEnabled = false;
+        core.Settings.AreDefaultScriptDialogsEnabled = false;
+        core.NavigationStarting += (_, e) => e.Cancel = !Local(e.Uri, true);
+        core.FrameNavigationStarting += (_, e) => e.Cancel = true;
+        core.NewWindowRequested += (_, e) => e.Handled = true;
+        core.LaunchingExternalUriScheme += (_, e) => e.Cancel = true;
+        core.DownloadStarting += SaveMarkdown;
+        core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
+        core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+        core.WebResourceRequested += (_, e) =>
+        {
+            if (!Local(e.Request.Uri) && !LocalBlob(e.Request.Uri))
+                e.Response = environment.CreateWebResourceResponse(null, 403, "Forbidden", "");
+        };
+        core.ScriptDialogOpening += ScriptDialog;
+    }
+
+    bool LocalBlob(string url) => url != null && url.StartsWith("blob:", StringComparison.Ordinal)
+                                 && Local(url.Substring(5));
+
+    void SaveMarkdown(object sender, CoreWebView2DownloadStartingEventArgs e)
+    {
+        e.Handled = true;
+        var download = e.DownloadOperation;
+        if (closing || !Local(browser.CoreWebView2.Source, true) || !LocalBlob(download.Uri) ||
+            !String.Equals(download.MimeType, "text/markdown", StringComparison.OrdinalIgnoreCase) ||
+            !String.Equals(Path.GetExtension(e.ResultFilePath), ".md", StringComparison.OrdinalIgnoreCase))
+        {
+            e.Cancel = true;
+            return;
+        }
+        var deferral = e.GetDeferral();
+        BeginInvoke(new Action(() =>
+        {
+            try
+            {
+                using (var picker = new SaveFileDialog {
+                    Title = T("Export Markdown", "导出 Markdown"),
+                    FileName = Path.GetFileName(e.ResultFilePath),
+                    Filter = "Markdown (*.md)|*.md", DefaultExt = "md",
+                    RestoreDirectory = true, OverwritePrompt = true
+                })
+                {
+                    if (closing || picker.ShowDialog(this) != DialogResult.OK ||
+                        !String.Equals(Path.GetExtension(picker.FileName), ".md", StringComparison.OrdinalIgnoreCase))
+                        e.Cancel = true;
+                    else
+                        e.ResultFilePath = picker.FileName;
+                }
+            }
+            finally { deferral.Complete(); }
+        }));
+    }
+
+    void ScriptDialog(object sender, CoreWebView2ScriptDialogOpeningEventArgs e)
+    {
+        if (closing || !Local(e.Uri, true) || !Local(browser.CoreWebView2.Source, true)) return;
+        // Return from the WebView2 callback before entering a modal WinForms message loop.
+        var deferral = e.GetDeferral();
+        BeginInvoke(new Action(() =>
+        {
+            try
+            {
+                if (closing) return;
+                if (e.Kind == CoreWebView2ScriptDialogKind.Prompt)
+                {
+                    if (e.Message != "hmux:choose-directory") return;
+                    string folder = ChooseDirectory(this, e.DefaultText);
+                    if (folder == null) return; // Dismissed prompt returns null.
+                    e.ResultText = folder;
+                }
+                else
+                {
+                    var buttons = e.Kind == CoreWebView2ScriptDialogKind.Alert
+                        ? MessageBoxButtons.OK : MessageBoxButtons.OKCancel;
+                    if (MessageBox.Show(this, e.Message, Title, buttons) != DialogResult.OK) return;
+                }
+                e.Accept();
+            }
+            finally { deferral.Complete(); }
+        }));
+    }
+
+    static string ChooseDirectory(IWin32Window owner, string current)
+    {
+        using (var picker = new FolderBrowserDialog {
+            Description = T("Choose a project folder", "选择项目文件夹"),
+            SelectedPath = Directory.Exists(current) ? current : Home
+        })
+            return picker.ShowDialog(owner) == DialogResult.OK ? picker.SelectedPath : null;
+    }
+}
