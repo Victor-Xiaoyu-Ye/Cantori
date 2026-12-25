@@ -1,4 +1,4 @@
-import { $, api, btn, close, el, icon, modal, primary, t, toast } from './ui.js'
+import { $, api, btn, close, el, icon, modal, primary, product, t, toast } from './ui.js'
 
 const title = t('检查更新','Check for updates')
 const names = {'mac-arm64':'macOS · Apple Silicon', 'mac-x64':'macOS · Intel', 'win-x64':'Windows · x64'}
@@ -21,7 +21,7 @@ export function checkUpdates(env) {
   const actions = el('.bar')
   modal(t('软件更新','Software update'), el('.line.release-app',
     el('.release-logo',el('img',{src:'/mark.svg',alt:''})),
-    el('.grow',el('strong','Harness Mux'),el('small',names[info.target]+'   ·   v'+info.version))),
+    el('.grow',el('strong',product),el('small',names[info.target]+'   ·   v'+info.version))),
     panel,actions)
 
   function draw() {
@@ -47,8 +47,8 @@ export function checkUpdates(env) {
       button(t('后台下载','Continue in background'),close)
     } else if (state==='ready') {
       message(t('更新包已通过校验','Download verified'),info.target==='win-x64' ?
-        t('退出 Harness Mux 后运行安装程序。会议记录会保留。','Quit Harness Mux, then run the installer. Your meetings will be preserved.') :
-        t('退出 Harness Mux，打开磁盘映像，将新版本拖入「应用程序」并替换旧版。','Quit Harness Mux. Open the disk image and drag the new app into Applications to replace the old version.'))
+        t('退出 Cantori 后运行安装程序。会议记录会保留。','Quit Cantori, then run the installer. Your meetings will be preserved.') :
+        t('退出 Cantori，打开磁盘映像，将新版本拖入「应用程序」并替换旧版。','Quit Cantori. Open the disk image and drag the new app into Applications to replace the old version.'))
       panel.append(el('code',saved))
       button(t('显示安装包','Show installer'),()=>api('desktop.reveal'))
     }

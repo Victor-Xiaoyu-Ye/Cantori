@@ -2,7 +2,13 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
-Release history for [Harness Mux](https://github.com/xukp20/harness-mux), formerly `codex-provider-runtime`.
+Release history for Cantori and the upstream [Harness Mux](https://github.com/xukp20/harness-mux) engine.
+
+## [1.4.0] - 2026-12-25
+
+- The desktop and browser apps are now Cantori, with a three-arc C mark, monochrome agent outlines and neutral system-aware themes.
+- Run `cantori` after installing this fork’s Python package. The existing `hmux` command, configuration and local histories stay in place.
+- Existing 1.3.x clients can find the new installer through the original asset names. Windows updates in place. On Mac, drag Cantori to Applications and launch it once before removing the old app.
 
 ## [1.3.2] - 2026-12-25
 

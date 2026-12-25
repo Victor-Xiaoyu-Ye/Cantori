@@ -2,7 +2,13 @@
 
 [English](CHANGELOG.md) | **简体中文**
 
-[Harness Mux](https://github.com/xukp20/harness-mux)（原名 `codex-provider-runtime`）的版本变更记录。
+Cantori 和底层 [Harness Mux](https://github.com/xukp20/harness-mux) 的版本变更记录。
+
+## [1.4.0] - 2026-12-25
+
+- 桌面应用和网页工作区更名为 Cantori（和鸣），新增三条弧线组成的 C 标志、单色 Agent 线稿和适配系统外观的中性配色。
+- 从本仓库安装 Python 包后可直接运行 `cantori`。原 `hmux` 命令、配置和历史目录继续可用。
+- 1.3.x 可通过原文件名获取兼容安装包。Mac 请将新应用拖入「应用程序」后打开，Windows 支持原位升级。
 
 ## [1.3.2] - 2026-12-25
 

@@ -2,7 +2,7 @@
 
 **English** | [简体中文](zh-CN/usage.md)
 
-Use the installed `hmux` entry point. Global options precede the command:
+Install the Cantori Python package from this fork and run `cantori` to open the local workspace. The examples below use the compatible `hmux` entry point. Global options precede the command:
 
 ```text
 hmux [-V|--version] [--config-file PATH] [--home PATH] [--state-dir PATH] [--bus-dir PATH] [--node NAME] [--binary PATH] [--app-socket PATH] [--external] [--as NAME | --sender NAME] COMMAND

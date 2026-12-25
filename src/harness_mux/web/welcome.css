@@ -1,14 +1,13 @@
 /* First launch and the conversation browser */
-.wordmark { font-weight:650; font-size:16px; letter-spacing:-.5px }
-.wordmark img { width:26px }
-:root:not(.dark) :is(.nucleus,.wordmark img,.hub img) { filter:brightness(.63) saturate(170%) }
+.wordmark { font-weight:650; font-size:19px; letter-spacing:-.65px }
+.wordmark img { width:28px }
 .field-art { width:100%; height:clamp(172px,28vh,310px); position:relative; display:grid; place-items:center; pointer-events:none }
 .flow,.flow canvas { position:absolute; inset:0; width:100%; height:100% }
 .flow { mask-image:linear-gradient(90deg,transparent,black 20%,black 80%,transparent) }
-.nucleus { position:relative; height:21%; max-width:16%; filter:drop-shadow(0 2px 18px #4df7c969) }
+.nucleus { position:relative; height:24%; max-width:16% }
 .onboarding {
   position:fixed; inset:0; z-index:6; overflow:auto; display:flex; flex-direction:column;
-  background:radial-gradient(ellipse at 50% 31%,#5376bf0c,transparent 65%),var(--paper)
+  background:radial-gradient(ellipse at 50% 31%,color-mix(in srgb,var(--ink) 3%,transparent),transparent 65%),var(--paper)
 }
 .onboarding.loading { cursor:progress; opacity:.92 }
 .welcome-top { flex:none; padding:0 32px; height:74px }
@@ -20,21 +19,10 @@
 .source {
   display:block; padding:19px 16px 17px; border:1px solid var(--line); border-radius:18px;
   background:var(--card); position:relative; isolation:isolate; overflow:hidden;
-  --tone:var(--green);
+  box-shadow:0 2px 5px #00000004;
 }
-.source.claude { --tone:#ed8b61 }
-.source.agy { --tone:#9b8bff }
-.source.dsh { --tone:#608cff }
-.source.pi { --tone:#bbbdda }
-.source.opencode { --tone:#acb1ba }
-.source.gemini-cli { --tone:#7194ff }
-.source::before {
-  content:""; z-index:-1; position:absolute; inset:0;
-  background:radial-gradient(ellipse at 3% 0%,color-mix(in srgb,var(--tone) 16%,transparent),transparent 80%);
-  opacity:0; transition:opacity .22s
-}
-.source.checked { border-color:color-mix(in srgb,var(--tone) 50%,var(--line)) }
-.source.checked::before { opacity:1 }
+.source.checked { border-color:color-mix(in srgb,var(--stroke) 60%,var(--line)) }
+.source:not(.checked) .avatar { opacity:.65 }
 .source:disabled { opacity:.6 }
 .source .bar { align-items:flex-start; margin-bottom:24px }
 .source .avatar { width:34px; height:34px }
@@ -60,9 +48,9 @@
 .pick-tabs { display:flex; flex-wrap:wrap; flex:none; margin:10px 6px 6px; gap:3px }
 .pick-tabs .filter { flex:none; padding:6px 8px }
 .filter { font-size:12px; padding:6px 10px; border-radius:8px; color:var(--muted) }
-.filter.active,.pick-item.current { background:var(--tint); color:var(--green) }
+.filter.active,.pick-item.current { background:var(--tint); color:var(--active) }
 .pick-filter { color:var(--muted); font-size:12px; margin:1px 8px 5px }
-.pick-filter .soft { padding-left:2px; color:var(--green) }
+.pick-filter .soft { padding-left:2px; color:var(--active) }
 .pick-list,.sample { overflow-y:auto; flex:1; min-height:0; overscroll-behavior:contain }
 .pick-list .muted { text-align:center; padding:22px }
 .pick-item { display:flex; align-items:stretch; border-radius:11px; margin:1px 0 }
@@ -79,7 +67,7 @@
 .sample-heading h2 { font-size:19px; margin:14px 0 5px; max-height:86px; overflow:auto }
 .sample { padding:22px 27px; mask-image:linear-gradient(transparent,black 16px,black) }
 .preview-message { margin-bottom:20px }
-.preview-message strong { font-size:13px; color:var(--green) }
+.preview-message strong { font-size:13px; color:var(--active) }
 .preview-message p { margin-top:5px; line-height:1.75 }
 .notice { font-size:12px; color:var(--warn); margin-top:8px; overflow-wrap:anywhere }
 .pick-actions small { font-size:13px }
@@ -147,7 +135,7 @@
 [hidden] { display:none !important }
 .source-tools { justify-content:center; gap:4px; margin:8px auto 18px; color:var(--muted) }
 .source-tools .tool svg { width:15px }
-.extra-selected:not(:empty) { color:var(--green) }
+.extra-selected:not(:empty) { color:var(--active) }
 .pick-project { margin:7px 7px 0; padding:0 9px; color:var(--muted) }
 .project-select { border:none; background:var(--side); padding:7px 3px; font-size:13px; color:var(--ink) }
 .pick-filter .soft.suggest { padding:4px 10px; font-size:12px; color:var(--ink); background:var(--hover) }
@@ -168,7 +156,7 @@
 .profile-list { display:flex; gap:7px 14px; flex-wrap:wrap }
 .profile { font-size:12px; gap:6px; color:var(--muted); padding:6px 9px; border-radius:7px; background:var(--side); overflow-wrap:anywhere }
 .profile .avatar { width:16px; height:16px }
-.profile.detected { background:var(--tint); color:var(--green) }
+.profile.detected { background:var(--tint); color:var(--active) }
 .discovered .caption { margin-bottom:2px; margin-top:12px }
 .discovered small { margin:6px 11px }
 .adapter-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(176px,100%),1fr)); margin:8px 0 0; gap:3px }

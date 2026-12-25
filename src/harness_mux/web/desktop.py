@@ -25,9 +25,9 @@ REPOSITORY = "Victor-Xiaoyu-Ye/harness-mux"
 RELEASES = f"https://github.com/{REPOSITORY}/releases"
 API = f"https://api.github.com/repos/{REPOSITORY}/releases?per_page=30"
 INSTALLERS = {
-    "mac-arm64": "Harness-Mux-mac-arm64.dmg",
-    "mac-x64": "Harness-Mux-mac-x64.dmg",
-    "win-x64": "Harness-Mux-win-x64-setup.exe",
+    "mac-arm64": "Cantori-mac-arm64.dmg",
+    "mac-x64": "Cantori-mac-x64.dmg",
+    "win-x64": "Cantori-win-x64-setup.exe",
 }
 _MAX = 512 * 1024 * 1024
 _HOSTS = {"api.github.com", "github.com", "release-assets.githubusercontent.com",
@@ -43,7 +43,7 @@ class _ReleaseRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def _open(url):
-    request = urllib.request.Request(url, headers={"User-Agent": "Harness-Mux-Desktop/" + __version__})
+    request = urllib.request.Request(url, headers={"User-Agent": "Cantori-Desktop/" + __version__})
     return urllib.request.build_opener(_ReleaseRedirect).open(request, timeout=25)
 
 
@@ -98,7 +98,7 @@ def _internet_origin(path, url):
         # setxattr directly so the packaged app needs no developer tools.
         import ctypes
 
-        marker = f"0081;{int(time.time()):x};Harness Mux;".encode("ascii")
+        marker = f"0081;{int(time.time()):x};Cantori;".encode("ascii")
         write_attr = ctypes.CDLL(None, use_errno=True).setxattr
         write_attr.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p,
                                ctypes.c_size_t, ctypes.c_uint32, ctypes.c_int)
@@ -114,7 +114,7 @@ def _internet_origin(path, url):
 
 def download(release, destination, progress):
     destination.mkdir(parents=True, exist_ok=True)
-    folder = Path(tempfile.mkdtemp(prefix="Harness Mux " + release.version + " ", dir=destination))
+    folder = Path(tempfile.mkdtemp(prefix="Cantori " + release.version + " ", dir=destination))
     final = folder / release.name
     temp = folder / (release.name + ".part")
     try:

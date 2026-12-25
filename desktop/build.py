@@ -18,8 +18,8 @@ import runtime
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
-APP = "Harness Mux"
-WIN_SETUP = "Harness-Mux-win-x64-setup.exe"
+APP = "Cantori"
+WIN_SETUP = f"{APP}-win-x64-setup.exe"
 
 
 def run(*args, **kwargs):
@@ -67,12 +67,31 @@ def macos(target, shell, output, scratch, interpreter, smoke):
     if smoke:
         run(app / "Contents/MacOS" / APP, "--smoke-test", timeout=75)
         run("codesign", "--verify", "--deep", "--strict", app)
-    dmg = scratch / f"Harness-Mux-{target}.dmg"
+    dmg = scratch / f"{APP}-{target}.dmg"
     run("hdiutil", "create", "-quiet", "-volname", APP, "-fs", "HFS+", "-format", "UDZO",
         "-srcfolder", root, dmg)
     run("hdiutil", "verify", "-quiet", dmg)
     shutil.copyfile(dmg, output / dmg.name)
     return output / dmg.name
+
+
+def finish(output, artifacts, *, all_targets):
+    files = list(artifacts)
+    if all_targets:
+        # The 1.3.x updater looks for the original names. Reuse the finished
+        # packages so both sets of downloads contain the exact same binaries.
+        for path in artifacts:
+            legacy = path.with_name(path.name.replace(f"{APP}-", "Harness-Mux-", 1))
+            shutil.copyfile(path, legacy)
+            files.append(legacy)
+    checksums = []
+    for path in files:
+        with path.open("rb") as f:
+            checksums.append(f"{file_digest(f, 'sha256').hexdigest()}  {path.name}\n")
+    manifest = "".join(checksums)
+    if all_targets:
+        (output / "Desktop-SHA256SUMS.txt").write_text(manifest, encoding="ascii")
+    print(manifest, end="")
 
 
 def main():
@@ -105,13 +124,7 @@ def main():
                 if not shell.exists():
                     run("bash", HERE / "macos/build.sh", shell, VERSION, env={**os.environ, "TMPDIR": stage})
                 artifacts.append(macos(target, shell, output, scratch, interpreter, not args.skip_smoke))
-    checksums = []
-    for path in artifacts:
-        with path.open("rb") as f:
-            checksums.append(f"{file_digest(f, 'sha256').hexdigest()}  {path.name}\n")
-    print("".join(checksums), end="")
-    if args.target == "all":
-        (output / "Desktop-SHA256SUMS.txt").write_text("".join(checksums), encoding="ascii")
+    finish(output, artifacts, all_targets=args.target == "all")
 
 
 if __name__ == "__main__":

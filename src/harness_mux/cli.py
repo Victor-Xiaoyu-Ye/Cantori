@@ -126,11 +126,13 @@ class UsageFailure(RuntimeFailure):
     """Invalid semantic CLI argument combination (maps to exit code 2)."""
 
 
-def parser():
+def parser(*, branded=False):
     p = argparse.ArgumentParser(
-        description="Local & multi-node agent collaboration bus (inbox/mail) and provider-isolated Codex tasks"
+        description="Cantori · local and multi-node agent collaboration powered by hmux",
+        epilog="Run cantori without arguments to open the local workspace." if branded else None,
     )
-    p.add_argument("-V", "--version", action="version", version=f"harness-mux {__version__}")
+    product = "Cantori" if branded else "harness-mux"
+    p.add_argument("-V", "--version", action="version", version=f"{product} {__version__}")
     p.add_argument("--home")
     p.add_argument("--config-file", help="Override user config file (or set HMUX_CONFIG_FILE)")
     p.add_argument("--state-dir", help="Override persistent node-local state directory (or set HMUX_STATE_DIR)")
@@ -3157,8 +3159,14 @@ async def run(args, *, commit_callbacks=None, delivery_checks=None):
     return decorate_fork_result(result, "codex", body) if command == "fork" else result
 
 
-def main(argv=None):
-    args = parser().parse_args(argv)
+def cantori(argv=None):
+    """Open the workspace by default, or run an explicit hmux command."""
+    args = sys.argv[1:] if argv is None else argv
+    return main(args or ["web"], branded=True)
+
+
+def main(argv=None, *, branded=False):
+    args = parser(branded=branded).parse_args(argv)
     commit_callbacks = []
     delivery_checks = []
     try:

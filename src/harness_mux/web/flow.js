@@ -10,7 +10,7 @@ export function field(compact = false) {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)')
   let frame, w, h, scale, particles, color
   const tau = Math.PI * 2
-  const colors = ['89,178,255', '101,255,221', '154,132,255', '185,240,255']
+  const colors = ['167,167,172', '202,202,204', '145,145,151', '220,220,222']
   function strand(side, i, t) {
     const phi = i * tau
     const x = side * (0.21 + t * (w / scale / 2 + .24))
@@ -43,7 +43,7 @@ export function field(compact = false) {
     const dark = document.documentElement.classList.contains('dark')
     const ctx = base.getContext('2d')
     ctx.globalCompositeOperation = dark ? 'lighter' : 'source-over'
-    color = dark ? colors : ['42,111,209','0,154,133','104,83,219','28,104,162']
+    color = dark ? colors : ['82,82,86','107,107,113','123,123,128','69,69,72']
     function glow(x,y,r,c,alpha) {
       const grad = ctx.createRadialGradient(x,y,0,x,y,r)
       grad.addColorStop(0,'rgba('+c+','+alpha+')')
@@ -86,7 +86,7 @@ export function field(compact = false) {
       }
     }
     const core = ctx.createRadialGradient(0,0,0,0,0,scale*.98)
-    const bg = dark ? '9,14,23' : '246,251,253'
+    const bg = getComputedStyle(document.body).backgroundColor.match(/[0-9]+/g).slice(0,3).join(',')
     core.addColorStop(0,'rgba('+bg+',1)')
     core.addColorStop(.51,'rgba('+bg+',.98)')
     core.addColorStop(1,'rgba('+bg+',0)')

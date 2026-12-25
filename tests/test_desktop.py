@@ -5,6 +5,7 @@ import hashlib
 from io import BytesIO
 import json
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -18,6 +19,11 @@ from harness_mux.web.actions import Workspace
 
 BODY = b"fixture installer"
 DIGEST = hashlib.sha256(BODY).hexdigest()
+INSTALLERS = {
+    "mac-arm64": "Cantori-mac-arm64.dmg",
+    "mac-x64": "Cantori-mac-x64.dmg",
+    "win-x64": "Cantori-win-x64-setup.exe",
+}
 
 
 def release(version="2.11.0", target="win-x64", **fields):
@@ -36,6 +42,46 @@ def test_highest_stable_native_package(target):
     assert winner.url == f"{d.RELEASES}/download/v2.11.0/{d.INSTALLERS[target]}"
     assert d.latest(rows, target, "2.11.0") is None
     assert d.latest(rows, target, "3.0.0") is None
+
+
+@pytest.mark.parametrize("target,name", INSTALLERS.items())
+def test_cantori_updates_use_new_assets_in_original_fork(target, name):
+    entry = release("1.4.0", target)
+    legacy = dict(entry["assets"][0], name=name.replace("Cantori-", "Harness-Mux-"))
+    assert d.latest([dict(entry, assets=[legacy])], target, "1.3.2") is None
+    entry["assets"].insert(0, legacy)
+    update = d.latest([entry], target, "1.3.2")
+    assert update.name == name
+    assert update.url == f"https://github.com/Victor-Xiaoyu-Ye/harness-mux/releases/download/v1.4.0/{name}"
+
+
+def test_full_build_copies_finished_installers_and_hashes_both_names(tmp_path, monkeypatch, capsys):
+    # Exercise only packaging of the release files, without downloading runtimes.
+    monkeypatch.setitem(sys.modules, "runtime", SimpleNamespace())
+    build = runpy.run_path(str(Path(__file__).resolve().parents[1] / "desktop/build.py"))
+    assert build["APP"] == "Cantori"
+    assert build["WIN_SETUP"] == INSTALLERS["win-x64"]
+    installers = [tmp_path / name for name in INSTALLERS.values()]
+    for path in installers:
+        path.write_bytes(BODY + path.name.encode("ascii"))
+
+    build["finish"](tmp_path, installers[:1], all_targets=False)
+    assert set(tmp_path.iterdir()) == set(installers)
+    capsys.readouterr()
+    build["finish"](tmp_path, installers, all_targets=True)
+    manifest = tmp_path / "Desktop-SHA256SUMS.txt"
+    lines = manifest.read_text(encoding="ascii").splitlines()
+    assert lines == capsys.readouterr().out.splitlines()
+    assert len(lines) == 6
+    expected = {manifest}
+    for path in installers:
+        legacy = path.with_name(path.name.replace("Cantori-", "Harness-Mux-"))
+        expected.update([path, legacy])
+        assert legacy.read_bytes() == path.read_bytes()
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        assert f"{digest}  {path.name}" in lines
+        assert f"{digest}  {legacy.name}" in lines
+    assert set(tmp_path.iterdir()) == expected
 
 
 @pytest.mark.parametrize("change", [{"digest": None}, {"digest": "sha256:ab"}, {"size": 0},
@@ -63,7 +109,7 @@ def test_mac_download_retains_quarantine_after_rename(monkeypatch, tmp_path):
     path = d.download(update, tmp_path / "用户 下载", lambda n: None)
     assert path.read_bytes() == BODY
     marker = subprocess.check_output(["/usr/bin/xattr", "-p", "com.apple.quarantine", str(path)])
-    assert marker.startswith(b"0081;") and b";Harness Mux;" in marker
+    assert marker.startswith(b"0081;") and b";Cantori;" in marker
 
 
 def test_marker_failure_removes_partial_download(monkeypatch, tmp_path):
@@ -121,6 +167,7 @@ def test_no_startup_check_and_no_browser_control_over_destinations(tmp_path, mon
     result = api(dict(action="desktop.download", version="999.1.0", url="http://elsewhere", path="../outside"))
     saved = Path(result["path"])
     assert saved.read_bytes() == BODY
+    assert saved.parent.name.startswith("Cantori 999.1.0 ")
     assert saved.name == d.INSTALLERS["mac-x64"] and saved.parent.parent == tmp_path / "Downloads"
     assert urls == [d.API, f"{d.RELEASES}/download/v999.1.0/{saved.name}"]
     assert marked == [(saved.with_name(saved.name + ".part"), urls[-1])]

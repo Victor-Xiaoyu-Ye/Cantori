@@ -1,6 +1,6 @@
-# Contributing to Harness Mux
+# Contributing to Cantori
 
-Report bugs and propose changes in the [Harness Mux repository](https://github.com/xukp20/harness-mux). Keep changes focused on these project invariants.
+Report Cantori issues in [this fork](https://github.com/Victor-Xiaoyu-Ye/harness-mux) and engine changes in [Harness Mux](https://github.com/xukp20/harness-mux). Keep changes focused on these project invariants.
 
 1. **Zero persistent broker daemons**: preserve the single-machine zero-daemon experience and zero host-server injection boundary.
 2. Keep single-node defaults usable. Preserve state paths and the cross-version install lock. Exercise upgrade guards in isolated installs.
@@ -19,6 +19,6 @@ python -m pytest -q tests/
 
 Use `HMUX_TEST_BINARY=/path/to/codex python -m pytest -q tests/` to include isolated native Codex and byte-proxy coverage.
 
-- Use `hmux` in examples. Verify that a clean wheel exposes only this entry point from outside the checkout.
+- Verify both entry points outside the checkout. A clean wheel provides the `cantori` launcher and the compatible `hmux` command.
 - For installer or documentation changes, check `tests/test_install.py` and keep private paths and credentials out of tracked files.
 - Keep `skills/*/SKILL.md` concise. Put detailed setup and reference material in `docs/`.

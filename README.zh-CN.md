@@ -1,22 +1,18 @@
 <div align="center">
 
-# Harness Mux · GUI + CLI
+<img src="https://raw.githubusercontent.com/Victor-Xiaoyu-Ye/harness-mux/main/desktop/assets/app.svg" alt="Cantori" width="94" />
+
+# Cantori · 和鸣
 
 **把 Codex、Claude Code、Antigravity、DSH、Pi、OpenCode 和 Gemini CLI 的旧对话拉进同一场会议，接着上次的工作继续。**
 
-本仓库基于 <a href="https://github.com/xukp20/harness-mux">xukp20/harness-mux</a>，新增 Windows、macOS 桌面应用和浏览器界面，保留原有 <code>hmux</code> 命令行功能。
+Cantori 基于 <a href="https://github.com/xukp20/harness-mux">xukp20/harness-mux</a>，新增 Windows、macOS 桌面应用和浏览器界面，保留原有 <code>hmux</code> 命令行功能。
 
 <p>
   <a href="README.md">English</a> | <strong>简体中文</strong>
 </p>
 
-<p>
-  <img src="https://img.shields.io/badge/version-1.3.2-blue?style=flat-square" alt="Version 1.3.2" />
-  <img src="https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square" alt="Python 3.11+" />
-  <img src="https://img.shields.io/badge/harnesses-Codex%20%7C%20Claude%20%7C%20Antigravity%20%7C%20DSH%20%7C%20Pi%20%7C%20OpenCode%20%7C%20Gemini%20CLI%20%7C%20ACP-0f766e?style=flat-square" alt="Codex, Claude, Antigravity, DSH, Pi, OpenCode, Gemini CLI, ACP" />
-  <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-1f2937?style=flat-square" alt="Linux, macOS, Windows" />
-  <img src="https://img.shields.io/badge/license-MIT-64748b?style=flat-square" alt="MIT License" />
-</p>
+v1.4.0　·　macOS　·　Windows　·　浏览器　·　MIT
 
 <p>
   <a href="#下载桌面版">下载桌面版</a> · <a href="#gui-版快速启动">浏览器版</a> ·
@@ -32,25 +28,27 @@
 
 ## 下载桌面版
 
-[Windows x64 安装程序](https://github.com/Victor-Xiaoyu-Ye/harness-mux/releases/latest/download/Harness-Mux-win-x64-setup.exe) · [Mac Apple Silicon](https://github.com/Victor-Xiaoyu-Ye/harness-mux/releases/latest/download/Harness-Mux-mac-arm64.dmg) · [Mac Intel](https://github.com/Victor-Xiaoyu-Ye/harness-mux/releases/latest/download/Harness-Mux-mac-x64.dmg)
+[Windows x64 安装程序](https://github.com/Victor-Xiaoyu-Ye/harness-mux/releases/latest/download/Cantori-win-x64-setup.exe) · [Mac Apple Silicon](https://github.com/Victor-Xiaoyu-Ye/harness-mux/releases/latest/download/Cantori-mac-arm64.dmg) · [Mac Intel](https://github.com/Victor-Xiaoyu-Ye/harness-mux/releases/latest/download/Cantori-mac-x64.dmg)
 
 桌面版内置 Python 和 hmux，双击即可打开独立窗口。只需在本机安装并登录想用的 Agent CLI。首次启动可勾选已有对话，直接「导入并编排」。新会议点击文件夹图标选择项目，已接入的对话沿用原目录。
 
 - **Windows 10 22H2 / 11 x64** 运行安装程序，安装到当前用户并从开始菜单打开。需要 .NET Framework 4.8 和 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。本版为跨平台编译，未在 Windows 实机运行。
-- **macOS 13 或更高版本** 根据「关于本机」中的芯片选择安装包。打开 DMG，将 Harness Mux 拖入「应用程序」。
+- **macOS 13 或更高版本** 根据「关于本机」中的芯片选择安装包。打开 DMG，将 Cantori 拖入「应用程序」。
 - **应用签名** 使用 Mac 本地临时签名，未经 Apple 公证。Windows 安装包没有发布者签名。系统可能提示或阻止打开。请核对[发布页](https://github.com/Victor-Xiaoyu-Ye/harness-mux/releases/latest)及 SHA-256 校验值，受限设备可以使用下方浏览器版。
 - **外观** 桌面版和浏览器版默认跟随系统实时切换深浅色。点击右上角的外观图标，可选择「跟随系统」「浅色」或「深色」。重启后会保留当前本机配置的选择。
 - **检查更新** 在首次启动页面或侧栏点击「检查更新」。应用按需查询本仓库的稳定版，下载对应安装包并校验 SHA-256。点击「显示安装包」，结束工作后退出应用，再运行 Windows 安装程序或替换 Mac 应用。会议记录和 CLI 历史存放在应用目录之外，升级后会保留。
-- **Mac v1.3.0 用户** 请直接使用上方 DMG 链接升级一次。v1.3.1 已修复应用内下载问题。
+- **从 Harness Mux 1.3.x 升级** 原来的会议、主题偏好和会话引用都会沿用。Windows 退出旧版后运行安装程序。Mac 请先退出旧版，把 `Cantori.app` 拖进「应用程序」并打开一次，确认记录正常后再移除旧的 `Harness Mux.app`。Mac 1.3.0 请使用上方下载链接。
 
 [桌面版构建和发布说明](https://github.com/Victor-Xiaoyu-Ye/harness-mux/blob/main/desktop/README.md)
 
 ## GUI 版快速启动
 
+从本仓库安装的 Python 包提供两个入口。`cantori` 直接打开本地工作区，`cantori web --no-open` 只打印私有访问链接。旧脚本继续使用 `hmux`，原有的用户目录、配置和会话 ID 均不变。
+
 已安装 [uv](https://docs.astral.sh/uv/) 的用户，在可信项目目录打开终端，复制下面这条命令即可启动本仓库的 GUI 版。首次运行会下载项目和依赖，如有需要还会下载 Python 3.12，请等待浏览器自动打开。
 
 ```bash
-uvx --python 3.12 --from "https://github.com/Victor-Xiaoyu-Ye/harness-mux/archive/refs/heads/main.zip" hmux web
+uvx --python 3.12 --from "https://github.com/Victor-Xiaoyu-Ye/harness-mux/archive/refs/heads/main.zip" cantori
 ```
 
 <details>
@@ -62,7 +60,7 @@ uvx --python 3.12 --from "https://github.com/Victor-Xiaoyu-Ye/harness-mux/archiv
 python3 -m venv "$HOME/.venvs/hmux-gui"
 source "$HOME/.venvs/hmux-gui/bin/activate"
 python -m pip install "https://github.com/Victor-Xiaoyu-Ye/harness-mux/archive/refs/heads/main.zip"
-hmux web
+cantori
 ```
 
 Windows 用户请打开命令提示符（`cmd.exe`）。
@@ -71,7 +69,7 @@ Windows 用户请打开命令提示符（`cmd.exe`）。
 py -3 -m venv "%USERPROFILE%\.venvs\hmux-gui"
 call "%USERPROFILE%\.venvs\hmux-gui\Scripts\activate.bat"
 python -m pip install "https://github.com/Victor-Xiaoyu-Ye/harness-mux/archive/refs/heads/main.zip"
-hmux web
+cantori
 ```
 
 下次使用时，在项目目录重新执行第二行激活命令，再运行 `hmux web`。如果提示找不到 `web` 子命令，请检查是否激活了这个环境。上游 v1.2.0 发布包尚未包含 GUI。

@@ -21,4 +21,8 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 -->
-<svg fill="currentColor" fill-rule="evenodd" height="24"  viewBox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg"><title>Pi</title><path clip-rule="evenodd" d="M1 1h16.5v11H12v5.5H6.5V23H1V1zm5.5 5.5V12H12V6.5H6.5z"></path><path d="M17.5 12H23v11h-5.5V12z"></path></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+  <title>Pi</title>
+  <path d="M2.5 21.5V2.5h14.25V12H12v4.75H7.25v4.75Z"/>
+  <path d="M7.25 7.25H12V12H7.25ZM16.75 12h4.75v9.5h-4.75Z"/>
+</svg>

@@ -1,5 +1,5 @@
 import { $, api, avatar, brand, btn, clock, close, copy, el, icon, id, input, label, modal,
-  names, primary, agentName, shortPath, t, toast, tool, select } from './ui.js'
+  names, primary, product, agentName, shortPath, t, toast, tool, select } from './ui.js'
 import { bus, commands, editMember, guide, invite, meetingSearch, member, sessions } from './views.js'
 
 import {welcome, inProject} from './welcome.js'
@@ -188,7 +188,7 @@ function inviteHistory() {
     await persist()
   }
   modal(question,el('p.muted',t('选择已接入的会话，成员将沿用自己的上下文。','Select a linked thread to keep its original context.')),
-    el('.list',rows.map(r=>btn('row',r.title,()=>add(r),avatar(r.origin.source),
+    el('.list',rows.map(r=>btn('row',r.title,()=>add(r),avatar(r.origin.source,r.origin.agent),
       el('span.grow.cut',r.title),icon('plus')))),
     btn('soft',importTitle,()=>{close(); browse()},icon('import',16),importTitle))
 }
@@ -224,7 +224,7 @@ function sidebar() {
   const title = t('搜索会议','Search meetings')
   const scroll = aside.querySelector('.recents')?.scrollTop || 0
   const row = r=>btn('nav.recent' + (r.id === room.id ? '.selected' : ''),r.title,
-    () => openRoom(r.id),r.origin ? avatar(r.origin.source) : icon(r.agents?.length>1?'layers':'chat',16),
+    () => openRoom(r.id),r.origin ? avatar(r.origin.source,r.origin.agent) : icon(r.agents?.length>1?'layers':'chat',16),
     el('span.cut',r.title),r.id==='example' ? el('span.tag',t('示例','Demo')) : null)
   const groups = new Map()
   for (const r of historyRows.filter(r=>r.origin)) {
@@ -270,7 +270,7 @@ function settings() {
     output.textContent = result
   }
   reports.onchange = () => output.hidden = true
-  modal(settingsTitle, el('small', 'hmux ' + env.version + ' · ' + env.cwd), updateButton(env,'soft'),
+  modal(settingsTitle, el('small', product + ' ' + env.version + ' · ' + env.cwd), updateButton(env,'soft'),
     ...Object.entries(names).filter(([key])=>key!=='acp').map(([key, name]) => el('.line', avatar(key), el('.grow',name),
       env.drivers[key].installed ? el('span.ok', t('已检测','Detected')) : el('small', t('未检测到','Missing')))),
     env.profiles.length ? el('details.more-agents',el('summary',t('可选 ACP 工具','Optional ACP tools')),
@@ -327,7 +327,7 @@ function exportNotes() {
     '## ' + (m.name || t('你','You')) + (m.to ? ' → ' + m.to : ''),
     m.text || '', m.status && m.status !== 'completed' ? '[' + m.status + '] ' + (m.error || '') : ''
   ])]
-  const a = el('a', {download:'hmux-' + room.id + '.md',
+  const a = el('a', {download:'Cantori-' + room.id + '.md',
     href:URL.createObjectURL(new Blob([lines.join('\n\n')], {type:'text/markdown'}))})
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 2000)

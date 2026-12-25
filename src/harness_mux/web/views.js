@@ -167,7 +167,7 @@ export async function sessions(env, room, change) {
               !active && !full && env.drivers[r.harness]?.capabilities.supportsFork ?
                 btn('soft', fork, () => attach(true), icon('branch'), fork) : null,
               !active && !full && !duplicate ? primary(t('加入会议','Invite'), () => attach(false)) : null))
-        }, avatar(r.harness), el('.grow', el('strong.cut', title), el('small.cut', r.sessionId)),
+        }, avatar(r.harness,r.agent), el('.grow', el('strong.cut', title), el('small.cut', r.sessionId)),
         el('small', status(r.status)))
       })), warning ? el('small', warning) : null)
 }

@@ -12,7 +12,7 @@ using Microsoft.Win32;
 
 internal sealed class MainWindow : Form
 {
-    const string Title = "Harness Mux";
+    const string Title = "Cantori";
     static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;
     static readonly string Home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     readonly string directory;
@@ -61,7 +61,7 @@ internal sealed class MainWindow : Form
         if (Width > Screen.PrimaryScreen.WorkingArea.Width || Height > Screen.PrimaryScreen.WorkingArea.Height)
             WindowState = FormWindowState.Maximized;
         Controls.Add(new Label {
-            Text = T("Starting Harness Mux…", "正在启动 Harness Mux…"),
+            Text = T("Starting Cantori…", "正在启动 Cantori…"),
             TextAlign = ContentAlignment.MiddleCenter, Dock = DockStyle.Fill,
             Font = SystemFonts.MessageBoxFont
         });
@@ -95,8 +95,8 @@ internal sealed class MainWindow : Form
         try { dark = !contrast && Equals(Registry.GetValue(personalize, "AppsUseLightTheme", 1), 0); }
         catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
                                    ex is System.Security.SecurityException) { }
-        BackColor = contrast ? SystemColors.Window : dark ? Color.FromArgb(9, 13, 20) : Color.FromArgb(249, 251, 253);
-        ForeColor = contrast ? SystemColors.WindowText : dark ? Color.FromArgb(238, 243, 251) : Color.FromArgb(23, 33, 44);
+        BackColor = contrast ? SystemColors.Window : dark ? Color.FromArgb(27, 27, 29) : Color.FromArgb(252, 252, 251);
+        ForeColor = contrast ? SystemColors.WindowText : dark ? Color.FromArgb(237, 237, 236) : Color.FromArgb(33, 33, 35);
         // WebView2's default Auto profile already tracks prefers-color-scheme in the page.
         browser.DefaultBackgroundColor = BackColor;
         const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
@@ -109,6 +109,7 @@ internal sealed class MainWindow : Form
         try
         {
             CoreWebView2Environment.SetLoaderDllFolderPath(Root);
+            // Keep the original profile and local settings across the Cantori rename.
             string profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                                           "Harness Mux", "WebView2");
             var environment = await CoreWebView2Environment.CreateAsync(null, profile);
@@ -124,8 +125,8 @@ internal sealed class MainWindow : Form
         }
         catch (WebView2RuntimeNotFoundException)
         {
-            Fail(T("Install Microsoft Edge WebView2 Runtime, then reopen Harness Mux.",
-                   "请安装 Microsoft Edge WebView2 运行时，然后重新打开 Harness Mux。"));
+            Fail(T("Install Microsoft Edge WebView2 Runtime, then reopen Cantori.",
+                   "请安装 Microsoft Edge WebView2 运行时，然后重新打开 Cantori。"));
         }
         catch (Exception)
         {
@@ -156,8 +157,8 @@ internal sealed class MainWindow : Form
             throw new InvalidDataException();
         origin = uri.GetLeftPart(UriPartial.Authority);
         server.SynchronizingObject = this;
-        server.Exited += (_, e) => Fail(T("The local service stopped. Reopen Harness Mux to restart.",
-                                          "本地服务已停止。请重新打开 Harness Mux。"));
+        server.Exited += (_, e) => Fail(T("The local service stopped. Reopen Cantori to restart.",
+                                          "本地服务已停止。请重新打开 Cantori。"));
         server.EnableRaisingEvents = true;
         return url;
     }

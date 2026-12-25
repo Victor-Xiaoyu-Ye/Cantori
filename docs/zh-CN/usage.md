@@ -2,7 +2,7 @@
 
 [English](../usage.md) | **简体中文**
 
-使用已安装的 `hmux` 命令。全局选项放在子命令之前：
+安装 Cantori 的 Python 包后，运行 `cantori` 即可打开本地会议室。下面的示例沿用兼容的 `hmux` 命令。全局选项放在子命令之前：
 
 ```text
 hmux [-V|--version] [--config-file PATH] [--home PATH] [--state-dir PATH] [--bus-dir PATH] [--node NAME] [--binary PATH] [--app-socket PATH] [--external] [--as NAME | --sender NAME] COMMAND

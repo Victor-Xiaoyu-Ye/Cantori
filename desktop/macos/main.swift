@@ -60,7 +60,7 @@ private final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelega
         window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                           styleMask: [.titled, .closable, .resizable, .miniaturizable],
                           backing: .buffered, defer: false)
-        window.title = "Harness Mux"
+        window.title = "Cantori"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
@@ -82,7 +82,7 @@ private final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelega
         let spinner = NSProgressIndicator()
         spinner.style = .spinning
         spinner.startAnimation(nil)
-        let label = NSTextField(labelWithString: text("Starting Harness Mux…", "正在启动 Harness Mux…"))
+        let label = NSTextField(labelWithString: text("Starting Cantori…", "正在启动 Cantori…"))
         label.textColor = .secondaryLabelColor
         splash = NSStackView(views: [spinner, label])
         splash.orientation = .vertical
@@ -209,7 +209,7 @@ private final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelega
         if smoke { return finishSmoke(false) }
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = text("Harness Mux couldn’t connect to its local service", "无法连接 Harness Mux 本地服务")
+        alert.messageText = text("Cantori couldn’t connect to its local service", "无法连接 Cantori 本地服务")
         alert.informativeText = text("Quit and reopen the app. If the problem continues, reinstall it from the disk image.",
                                      "请退出并重新打开应用。如果问题仍然存在，请使用磁盘镜像重新安装。")
         alert.addButton(withTitle: text("Quit", "退出"))
@@ -341,7 +341,7 @@ private final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelega
         guard !smoke, local(page.url), response.mimeType == "text/markdown" else { return completionHandler(nil) }
         let save = NSSavePanel()
         save.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
-        save.nameFieldStringValue = suggestedFilename.hasSuffix(".md") ? suggestedFilename : "Harness Mux.md"
+        save.nameFieldStringValue = suggestedFilename.hasSuffix(".md") ? suggestedFilename : "Cantori.md"
         save.beginSheetModal(for: window) { result in completionHandler(result == .OK ? save.url : nil) }
     }
 
@@ -353,13 +353,13 @@ private final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelega
             bar.addItem(withTitle: name, action: nil, keyEquivalent: "").submenu = menu
             return menu
         }
-        let app = menu("Harness Mux")
-        app.addItem(withTitle: text("About Harness Mux", "关于 Harness Mux"),
+        let app = menu("Cantori")
+        app.addItem(withTitle: text("About Cantori", "关于 Cantori"),
                     action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         app.addItem(withTitle: text("Check for Updates…", "检查更新…"),
                     action: #selector(checkUpdates), keyEquivalent: "").target = self
         app.addItem(.separator())
-        app.addItem(withTitle: text("Hide Harness Mux", "隐藏 Harness Mux"),
+        app.addItem(withTitle: text("Hide Cantori", "隐藏 Cantori"),
                     action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(withTitle: text("Hide Others", "隐藏其他"),
                     action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
@@ -367,7 +367,7 @@ private final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelega
         app.addItem(withTitle: text("Show All", "全部显示"),
                     action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
         app.addItem(.separator())
-        app.addItem(withTitle: text("Quit Harness Mux", "退出 Harness Mux"),
+        app.addItem(withTitle: text("Quit Cantori", "退出 Cantori"),
                     action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
         let file = menu(text("File", "文件"))

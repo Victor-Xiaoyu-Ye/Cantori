@@ -30,9 +30,11 @@ def isolated_env(tmp_path, monkeypatch):
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
 
 
-def test_only_hmux_is_packaged():
+def test_only_workspace_and_hmux_are_packaged():
     metadata = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert metadata["project"]["scripts"] == {"hmux": "harness_mux.cli:main"}
+    assert metadata["project"]["scripts"] == {
+        "cantori": "harness_mux.cli:cantori", "hmux": "harness_mux.cli:main",
+    }
     assert not (ROOT / "src/codex_provider_runtime").exists()
 
 

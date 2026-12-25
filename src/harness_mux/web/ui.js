@@ -78,7 +78,7 @@ export function icon(key, size = 18) {
 }
 
 export function avatar(key, agent) {
-  if (key === 'acp' && profiles.has(agent) && agent !== 'droid') key = agent
+  if (key === 'acp' && profiles.has(agent)) key = agent
   else if (!Object.hasOwn(names, key) || key === 'acp') return el('span.avatar.acp',icon('terminal'))
   return el('img.avatar.' + key,{alt:'', src:'/' + key + '.svg'})
 }
@@ -108,7 +108,8 @@ export const copy = text => tool('copy', t('复制','Copy'), async () => {
   toast(t('已复制','Copied'))
 })
 
-export const brand = () => el('.line.wordmark',el('img',{src:'/mark.svg',alt:''}),'Harness Mux')
+export const product = document.title
+export const brand = () => el('.line.wordmark',el('img',{src:'/mark.svg',alt:''}),product)
 export const close = () => $('dialog').close()
 export function modal(title, ...content) {
   const dialog = $('dialog')

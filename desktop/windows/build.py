@@ -1,4 +1,4 @@
-"""Cross-compile the Windows x64 shell or its per-user installer with Roslyn."""
+"""Cross-compile the Cantori Windows x64 shell or its per-user installer with Roslyn."""
 from __future__ import annotations
 
 import argparse
@@ -19,7 +19,7 @@ DOTNET = "https://builds.dotnet.microsoft.com/dotnet/Runtime/8.0.34"
 MAC_ARM = "dotnet-runtime-8.0.34-osx-arm64.tar.gz"
 MAC_DIGEST = "000fdfe324acbc9175577fbf2b8f57f6e38334546dacdd3ceaf41e94caf1de9c"
 RUNTIME_FILES = (
-    "Harness Mux.exe", "Harness Mux.exe.config", "Uninstall.exe", "WebView2Loader.dll",
+    "Cantori.exe", "Cantori.exe.config", "Uninstall.exe", "WebView2Loader.dll",
     "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll",
     "server.py", "runtime/python.exe",
 )
@@ -68,13 +68,15 @@ def check_payload(archive: Path) -> None:
     """Require one complete shell at the ZIP root or in a single wrapper directory."""
     with zipfile.ZipFile(archive) as zf:
         names = [i.filename for i in zf.infolist() if not i.is_dir()]
-        prefixes = [n.removesuffix("Harness Mux.exe") for n in names
-                    if n.rsplit("/", 1)[-1] == "Harness Mux.exe"]
+        prefixes = [n.removesuffix("Cantori.exe") for n in names
+                    if n.rsplit("/", 1)[-1] == "Cantori.exe"]
         if len(prefixes) != 1 or prefixes[0].count("/") > 1:
-            raise SystemExit("Expected one Harness Mux.exe at the ZIP root or one level below.")
+            raise SystemExit("Expected one Cantori.exe at the ZIP root or one level below.")
         prefix = prefixes[0]
         seen = set()
         for name in names:
+            if name.removeprefix(prefix).casefold() in {"harness mux.exe", "harness mux.exe.config", ".hmux-install"}:
+                raise SystemExit(f"Remove the previous installation file from the bundle: {name!r}")
             if not name.startswith(prefix) or "\\" in name or ":" in name or any(
                 part in ("", ".", "..") or part.endswith((".", " ")) for part in name.split("/")
             ):
@@ -123,7 +125,7 @@ def main() -> None:
         metadata.write_text(
             'using System.Reflection;\n'
             f'[assembly: AssemblyTitle("{name}")]\n'
-            '[assembly: AssemblyProduct("Harness Mux")]\n'
+            '[assembly: AssemblyProduct("Cantori")]\n'
             f'[assembly: AssemblyVersion("{version}.0")]\n'
             f'[assembly: AssemblyFileVersion("{version}.0")]\n'
             f'[assembly: AssemblyInformationalVersion("{version}")]\n',
@@ -143,7 +145,7 @@ def main() -> None:
         print(f"Built {target}")
 
     if args.installer_zip:
-        compile_exe("Harness-Mux-win-x64-setup", "Setup.cs",
+        compile_exe("Cantori-win-x64-setup", "Setup.cs",
                     f"-resource:{args.installer_zip.resolve()},HarnessMux.Bundle")
         return
 
@@ -151,10 +153,10 @@ def main() -> None:
                   "a570cb0767db31c525040c4f889aa32cedbd71ff92d5fc2e0e98b85f9530d44b")
     managed = [web / "lib/net462" / f"Microsoft.Web.WebView2.{lib}.dll"
                for lib in ("Core", "WinForms")]
-    compile_exe("Harness Mux", "Program.cs", *(f"-reference:{dll}" for dll in managed))
+    compile_exe("Cantori", "Program.cs", *(f"-reference:{dll}" for dll in managed))
     compile_exe("Uninstall", "Setup.cs", "-define:UNINSTALL")
     for path in [*managed, web / "runtimes/win-x64/native/WebView2Loader.dll",
-                 HERE / "Harness Mux.exe.config"]:
+                 HERE / "Cantori.exe.config"]:
         shutil.copyfile(path, output / path.name)
     for name in ("LICENSE.txt", "NOTICE.txt"):
         shutil.copyfile(web / name, output / f"WebView2-{name}")
