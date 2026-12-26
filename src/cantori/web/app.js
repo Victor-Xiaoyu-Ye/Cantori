@@ -815,7 +815,15 @@ async function runRound(text, summary, members) {
 async function start() {
   env = await api('init')
   applyTheme(env.theme)
-  if (env.desktop) window.cantoriCheckUpdates = ()=>checkUpdates(env)
+  if (env.desktop) {
+    window.cantoriCheckUpdates = ()=>checkUpdates(env)
+    window.cantoriCanRestart = async () => {
+      if (busy || draft.trim()) return false
+      const pending = saves
+      const saved = await Promise.race([pending.then(()=>true), new Promise(resolve=>setTimeout(()=>resolve(false),3000))])
+      return saved && pending === saves && !busy && !draft.trim()
+    }
+  }
   const current = sessionStorage.current ?? env.lastRoom
   historyRows = await api('history')
   const restore = records().some(r=>r.id===current) ? current : ''

@@ -13,6 +13,7 @@ import tomllib
 from zipfile import ZipFile, ZIP_DEFLATED
 
 import runtime
+import sparkle
 
 
 HERE = Path(__file__).resolve().parent
@@ -54,7 +55,8 @@ def macos(target, shell, output, scratch, interpreter, smoke):
     root = scratch / target
     app = root / (APP + ".app")
     resources = app / "Contents/Resources"
-    shutil.copytree(shell, app)
+    shutil.copytree(shell, app, symlinks=True)
+    sparkle.configure(app, target)
     payload(resources, interpreter)
     (root / "Applications").symlink_to("/Applications", target_is_directory=True)
     # The Python executable and extensions are code, not writable application data.
@@ -101,8 +103,12 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "dist/desktop")
     parser.add_argument("--skip-smoke", action="store_true",
                         help="For a Mac without emulation of the other processor architecture")
-    parser.add_argument("--offline-runtime", action="store_true", help="Use previously downloaded CPython and wheels")
+    parser.add_argument("--offline-runtime", action="store_true", help="Use cached CPython, wheels and Sparkle")
+    parser.add_argument("--sign-updates", action="store_true",
+                        help="Release only: sign and verify both Mac update feeds with the Cantori Keychain key")
     args = parser.parse_args()
+    if args.sign_updates and args.target != "all":
+        parser.error("--sign-updates requires all targets")
     work = args.work.resolve()
     output = args.output.resolve()
     work.mkdir(parents=True, exist_ok=True)
@@ -122,8 +128,12 @@ def main():
                 if sys.platform != "darwin":
                     parser.error("DMG creation requires macOS")
                 if not shell.exists():
-                    run("bash", HERE / "macos/build.sh", shell, VERSION, env={**os.environ, "TMPDIR": stage})
+                    framework = sparkle.prepare(work, scratch, args.offline_runtime)
+                    run("bash", HERE / "macos/build.sh", shell, VERSION,
+                        env={**os.environ, "TMPDIR": stage, "CANTORI_SPARKLE": str(framework)})
                 artifacts.append(macos(target, shell, output, scratch, interpreter, not args.skip_smoke))
+        if args.sign_updates:
+            sparkle.sign(framework, output, VERSION)
     finish(output, artifacts, all_targets=args.target == "all")
 
 

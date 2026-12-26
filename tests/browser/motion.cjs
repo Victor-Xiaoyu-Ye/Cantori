@@ -16,7 +16,8 @@ async function test(page) {
   const holdReplies = new Promise(resolve=>{releaseReplies=resolve})
   async function api(data) {
     switch(data.action) {
-      case 'init': return {drivers,sources,profiles:[],followed:[],cwd:'/project',theme:'system'}
+      case 'init': return {drivers,sources,profiles:[],followed:[],cwd:'/project',theme:'system',
+        desktop:{target:'mac-arm64',version:'1.0.0'}}
       case 'history': return []
       case 'native.list': return Array.from({length:150},(_,i)=>({
         source:data.source,nativeId:String(i),title:'Test '+i,cwd:'/project',updated:1700000000000-i
@@ -47,6 +48,8 @@ async function test(page) {
     return route.fulfill({path:path.join(assets,file)})
   })
   await page.addInitScript(()=>{
+    window.updateRequests = []
+    window.webkit = {messageHandlers:{cantoriUpdates:{postMessage:x=>updateRequests.push(x)}}}
     const frames = window.framesPainted = []
     const clear = CanvasRenderingContext2D.prototype.clearRect
     CanvasRenderingContext2D.prototype.clearRect = function(...args) {
@@ -56,6 +59,8 @@ async function test(page) {
   })
   await page.goto('http://127.0.0.1/')
   await page.locator('.proceed:enabled').waitFor()
+  await page.locator('.welcome-top .update-entry').click()
+  assert.deepEqual(await page.evaluate(()=>updateRequests),['check'])
   await page.waitForFunction(()=>framesPainted.length>2)
   // Compare paints with the actual rAF callbacks instead of assuming 60 Hz.
   const paints = count=>page.evaluate(async n=>{
@@ -82,6 +87,10 @@ async function test(page) {
   await page.keyboard.press('Escape')
   await page.getByRole('button',{name:'Skip for now'}).click()
   await page.locator('.onboarding').waitFor({state:'detached'})
+  await page.locator('aside .update-entry').click()
+  assert.deepEqual(await page.evaluate(()=>updateRequests),['check','check'])
+  const restartSafe = ()=>page.evaluate(()=>window.cantoriCanRestart())
+  assert.equal(await restartSafe(),true)
   await page.waitForTimeout(200)
   assert.equal(await paints(12),12)
   // Eight concurrent replies must keep the question node, original order
@@ -91,9 +100,11 @@ async function test(page) {
   await page.keyboard.press('Escape')
   assert.equal(await page.locator('.member').count(),8)
   await page.locator('#prompt').fill('Long question\n'.repeat(120))
+  assert.equal(await restartSafe(),false)
   await page.locator('.send').click()
   await page.getByRole('button',{name:'Confirm and send'}).click()
   await page.waitForFunction(()=>document.querySelectorAll('.messages .answer .content').length===8)
+  assert.equal(await restartSafe(),false)
   const question = await page.locator('.messages .question').elementHandle()
   await page.locator('.stream').evaluate(n=>n.scrollTop=27)
   releaseReplies()
@@ -102,6 +113,7 @@ async function test(page) {
   assert.ok(await question.evaluate(node=>node.isConnected))
   assert.equal(await page.locator('.stream').evaluate(n=>n.scrollTop),27)
   assert.equal(saved.messages.length,9)
+  assert.equal(await restartSafe(),true)
   assert.deepEqual(await page.locator('.messages .answer .content').allTextContents(),
     saved.messages.slice(1).map(m=>'Complete '+m.turn))
   assert.equal(await paints(6),0)

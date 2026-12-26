@@ -14,7 +14,7 @@ For a first review, select a **Codex** chat and a **Claude Code** chat from the 
 <details>
 <summary><strong>Install or update the desktop app</strong></summary>
 
-**Cantori 1.4.3** · [Mac Apple Silicon](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-arm64.dmg) · [Mac Intel](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-x64.dmg) · [Windows x64](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-win-x64-setup.exe)
+**Cantori 1.4.4** · [Mac Apple Silicon](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-arm64.dmg) · [Mac Intel](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-x64.dmg) · [Windows x64](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-win-x64-setup.exe)
 
 - **macOS 13 or later** — Open the DMG and drag Cantori to Applications.
 - **Windows 10 22H2 or 11** — Run the installer and open Cantori from Start. Requires .NET Framework 4.8 and [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/). The Windows build was cross-compiled and hasn't been tested on Windows.
@@ -23,7 +23,9 @@ Python is bundled. Install and sign in to the agent CLIs you want to use. To exp
 
 The Mac app lacks Apple notarization and the Windows installer is unsigned. Check the [release checksums](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest) before installing.
 
-Choose **Check for updates** to download a new version. Wait for verification to finish, end active tasks and quit the app. Run the installer or replace the Mac app. If an older version cannot check for updates, use the downloads above.
+**Mac** · Coming from 1.4.3 or earlier? Replace Cantori in Applications once. Open the installed app, then enable **Check for Updates Automatically** and **Download and Install on Quit** in the Cantori menu. Once a signed update is ready, quit normally and reopen to use it. **Check for Updates** also lets you install and restart right away.
+
+**Windows** · Choose **Check for updates**, wait for the download to be verified, finish your work, quit and run the installer.
 
 </details>
 

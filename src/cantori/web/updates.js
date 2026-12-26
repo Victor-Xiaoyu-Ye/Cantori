@@ -16,6 +16,11 @@ export function updateButton(env, kind='nav') {
 export function checkUpdates(env) {
   if (!env.desktop) return
   const info = env.desktop
+  const native = window.webkit?.messageHandlers?.cantoriUpdates
+  if (info.target.startsWith('mac-') && native) {
+    native.postMessage('check')
+    return
+  }
   const panel = el('.release-panel')
   const open = btn('soft',notes,()=>api('desktop.releases'),notes,icon('arrow',14))
   const actions = el('.bar')

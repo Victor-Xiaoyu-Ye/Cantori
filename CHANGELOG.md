@@ -4,6 +4,11 @@
 
 Release history for Cantori and the upstream [Harness Mux](https://github.com/xukp20/harness-mux) engine.
 
+## [1.4.4] - 2026-12-26
+
+- Mac users can opt in to automatic downloads and installation on quit. Choose **Check for Updates** to install and restart sooner. Upgrading from 1.4.3 or earlier requires one more manual installation.
+- Mac builds verify both the update feed and the disk image with Sparkle. Windows retains its existing installer flow.
+
 ## [1.4.3] - 2026-12-25
 
 - Particles on the welcome and new meeting screens follow the display's animation clock. They pause offscreen, in the background, and when reduced motion is enabled.

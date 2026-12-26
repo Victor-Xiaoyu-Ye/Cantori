@@ -14,7 +14,7 @@
 <details>
 <summary><strong>安装或更新桌面版</strong></summary>
 
-**Cantori 1.4.3** · [Mac Apple Silicon](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-arm64.dmg) · [Mac Intel](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-x64.dmg) · [Windows x64](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-win-x64-setup.exe)
+**Cantori 1.4.4** · [Mac Apple Silicon](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-arm64.dmg) · [Mac Intel](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-x64.dmg) · [Windows x64](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-win-x64-setup.exe)
 
 - **macOS 13 或更高版本**　打开 DMG，把 Cantori 拖入「应用程序」。
 - **Windows 10 22H2 或 11**　运行安装程序，从开始菜单打开 Cantori。需要 .NET Framework 4.8 和 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。Windows 版为交叉编译，尚未在 Windows 实机验证。
@@ -23,7 +23,9 @@
 
 Mac 版未经 Apple 公证，Windows 安装包未签名。安装前请核对[发布页的校验值](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest)。
 
-更新时点击「检查更新」，下载并等待校验完成。结束正在运行的任务，退出应用，再运行安装程序或替换 Mac 应用。旧版若无法检查更新，可直接使用上方下载链接。
+**Mac** · 从 1.4.3 或更早版本升级时，还需要手动替换一次。从「应用程序」打开新版，在 Cantori 菜单中勾选「自动检查更新」和「自动下载并在退出时安装」。后续更新下载并通过签名校验后，正常退出，再打开就是新版。也可以点「检查更新」立即安装并重启。
+
+**Windows** · 点击「检查更新」，下载并等待校验完成。结束正在运行的任务，退出应用，再运行安装程序。
 
 </details>
 

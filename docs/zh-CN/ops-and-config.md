@@ -33,7 +33,7 @@ cantori config unset --driver claude
 新安装使用 `tool-sources/cantori`。从旧版升级时，已有的 `tool-sources/harness-mux` 会原位更新。配置文件位置、`HMUX_*` 环境变量和 `hmux-sessions` 技能名保持不变。
 
 - **tool-sources 安装**（`scripts/install.py`）：每个宿主将 `<home>/skills/<name>` 链接到 `<home>/tool-sources/cantori/skills/<name>`；解析 Skill 真实目录（跟随符号链接/Windows Junction）后向上两级即为 `RUNTIME_ROOT/scripts/run.py` 与 `docs/`。
-- **wheel 安装**（`python -m pip install ./cantori-1.4.3-py3-none-any.whl`）：文档与 Skill 清单位于 `<prefix>/share/cantori/`（不含 `src/` 与 `runtime-deps/`），请直接调用该环境 `PATH` 上的 `cantori`。
+- **wheel 安装**（`python -m pip install ./cantori-1.4.4-py3-none-any.whl`）：文档与 Skill 清单位于 `<prefix>/share/cantori/`（不含 `src/` 与 `runtime-deps/`），请直接调用该环境 `PATH` 上的 `cantori`。
 
 <a id="状态清理hmux-gc"></a>
 ## 状态清理（`cantori gc`）
@@ -60,7 +60,7 @@ cantori gc --max-age-days 14 --trim-inbox-days 7 --format text
 
 **从 0.x 请先安装 0.10.3 并[核对迁移清单](session-organization.md#升级与降级)。** 升降级前排空写入，逐节点用 `--check` 检查。跨主版本安装须加 `--accept-breaking`，离线升级也一样。双安装环境将配套 wheel 和 `SHA256SUMS.txt` 放在 bundle 旁，离线时请准备本地依赖。
 
-以下命令升级 CLI。桌面版可从[发布页](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest)下载新版本。离线升级 CLI 可选 `cantori-v1.4.3-bundle.tar.gz` 或 `cantori-v1.4.3-bundle.zip`。
+以下命令升级 CLI。桌面版可从[发布页](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest)下载新版本。离线升级 CLI 可选 `cantori-v1.4.4-bundle.tar.gz` 或 `cantori-v1.4.4-bundle.zip`。
 
 ```bash
 # 只读对比最新 GitHub Release 与本地版本
@@ -71,14 +71,14 @@ cantori upgrade --dry-run --format text
 
 # 下载、强制校验 SHA256SUMS.txt 后升级 tool-sources 与 wheel
 cantori upgrade --format text
-cantori upgrade --version 1.4.3 --accept-breaking --format text
+cantori upgrade --version 1.4.4 --accept-breaking --format text
 
 # 内网 / 离线主机从本地包升级
-cantori upgrade --from-file ./cantori-v1.4.3-bundle.tar.gz --format text
+cantori upgrade --from-file ./cantori-v1.4.4-bundle.tar.gz --format text
 
 # 从本机校验后经 SSH 推送升级远端已登记节点
 cantori --node mac-local upgrade --check --format text
-cantori --node win-y9000p upgrade --version 1.4.3 --accept-breaking --format text
+cantori --node win-y9000p upgrade --version 1.4.4 --accept-breaking --format text
 ```
 
 - 升级保留 `scripts/install.py` 生成的 `.before-*` 回滚副本，且绝不重启正在运行的 `app-server` 或反向隧道。

@@ -7,6 +7,7 @@ if [[ $# -lt 2 || $# -gt 3 || $1 != *.app || ! $2 =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
     exit 2
 fi
 src=$(cd "$(dirname "$0")" && pwd)
+sparkle=${CANTORI_SPARKLE:?"Build with desktop/build.py to provide verified Sparkle binaries"}
 out=$1/Contents
 version=$2
 icon=${3:-"$src/../assets/app.icns"}
@@ -17,11 +18,14 @@ for arch in arm64 x86_64; do
     xcrun swiftc -sdk "$sdk" -target "$arch-apple-macosx13.0" -O -swift-version 5 \
         -parse-as-library -module-name Cantori -module-cache-path "${HMUX_SWIFT_CACHE:-$build/modules}" \
         -framework AppKit -framework WebKit -framework UniformTypeIdentifiers \
+        -F "$sparkle" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
         "$src/main.swift" -o "$build/$arch"
 done
 xcrun lipo -create "$build/arm64" "$build/x86_64" -output "$build/Cantori"
 xcrun lipo "$build/Cantori" -verify_arch arm64 x86_64
-mkdir -p "$out/MacOS" "$out/Resources"
+mkdir -p "$out/MacOS" "$out/Resources" "$out/Frameworks"
+ditto "$sparkle/Sparkle.framework" "$out/Frameworks/Sparkle.framework"
+install -m 644 "$sparkle/LICENSE" "$out/Resources/LICENSE-Sparkle.txt"
 install -m 755 "$build/Cantori" "$out/MacOS/Cantori"
 install -m 644 "$icon" "$out/Resources/app.icns"
 cat > "$out/Info.plist" <<PLIST

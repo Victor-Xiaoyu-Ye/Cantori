@@ -1,4 +1,5 @@
 import AppKit
+import Sparkle
 import UniformTypeIdentifiers
 import WebKit
 
@@ -27,7 +28,8 @@ private func readEndpoint(_ handle: FileHandle) -> URL? {
 
 @main
 @MainActor
-private final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+private final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate,
+                             WKScriptMessageHandler, SPUUpdaterDelegate, NSMenuItemValidation {
     static func main() {
         let app = NSApplication.shared
         let delegate = Desktop()
@@ -48,11 +50,17 @@ private final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelega
     private var ready = false
     private var closing = false
     private var failed = false
+    private var updates: SPUStandardUpdaterController?
+    private var restarting = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false
-        makeMenu()
         let config = WKWebViewConfiguration()
+        if !smoke {
+            updates = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
+            config.userContentController.add(self, name: "cantoriUpdates")
+        }
+        makeMenu()
         config.websiteDataStore = .nonPersistent()
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         let screen = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1440, height: 900)
@@ -218,8 +226,33 @@ private final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelega
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
+    func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
+        restarting = true
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if closing { return .terminateLater }
+        if restarting && ready && !failed && local(page.url) {
+            restarting = false
+            // Work may have started since the user opened the update panel.
+            page.callAsyncJavaScript("return await window.cantoriCanRestart()", arguments: [:],
+                                     in: nil, in: .page) { [weak self] result in
+                guard let self else { return sender.reply(toApplicationShouldTerminate: false) }
+                if (try? result.get() as? Bool) != true {
+                    let alert = NSAlert()
+                    alert.messageText = text("Restart Cantori now?", "现在重启 Cantori？")
+                    alert.informativeText = text("A discussion may still be running or a draft unsent. Finish your work before restarting.",
+                                                 "可能还有进行中的讨论或未发送的草稿。建议先完成工作。")
+                    alert.addButton(withTitle: text("Keep working", "继续工作"))
+                    alert.addButton(withTitle: text("Restart", "重启"))
+                    guard alert.runModal() == .alertSecondButtonReturn else {
+                        return sender.reply(toApplicationShouldTerminate: false)
+                    }
+                }
+                self.stop { sender.reply(toApplicationShouldTerminate: true) }
+            }
+            return .terminateLater
+        }
         stop { sender.reply(toApplicationShouldTerminate: true) }
         return .terminateLater
     }
@@ -356,8 +389,14 @@ private final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelega
         let app = menu("Cantori")
         app.addItem(withTitle: text("About Cantori", "关于 Cantori"),
                     action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
-        app.addItem(withTitle: text("Check for Updates…", "检查更新…"),
-                    action: #selector(checkUpdates), keyEquivalent: "").target = self
+        if let updates {
+            app.addItem(withTitle: text("Check for Updates…", "检查更新…"),
+                        action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)), keyEquivalent: "").target = updates
+            app.addItem(withTitle: text("Check for Updates Automatically", "自动检查更新"),
+                        action: #selector(toggleChecks), keyEquivalent: "").target = self
+            app.addItem(withTitle: text("Download and Install on Quit", "自动下载并在退出时安装"),
+                        action: #selector(toggleDownloads), keyEquivalent: "").target = self
+        }
         app.addItem(.separator())
         app.addItem(withTitle: text("Hide Cantori", "隐藏 Cantori"),
                     action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
@@ -400,7 +439,35 @@ private final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelega
         if ready && !closing && local(page.url) { page.evaluateJavaScript(script, completionHandler: nil) }
     }
 
-    @objc private func checkUpdates() { invoke("window.cantoriCheckUpdates?.()") }
+    // Only the local top-level page may ask Sparkle to show its native UI.
+    // The web view cannot choose a feed, an installer, or change consent.
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "cantoriUpdates", message.body as? String == "check",
+              message.webView === page, trusted(message.frameInfo), !closing,
+              let updates, updates.updater.canCheckForUpdates else { return }
+        updates.checkForUpdates(nil)
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard let updater = updates?.updater else { return true }
+        switch item.action {
+        case #selector(toggleChecks):
+            item.state = updater.automaticallyChecksForUpdates ? .on : .off
+        case #selector(toggleDownloads):
+            let enabled = updater.automaticallyChecksForUpdates
+            item.state = enabled && updater.automaticallyDownloadsUpdates ? .on : .off
+            return enabled
+        default: break
+        }
+        return true
+    }
+
+    @objc private func toggleChecks() {
+        updates?.updater.automaticallyChecksForUpdates.toggle()
+    }
+    @objc private func toggleDownloads() {
+        updates?.updater.automaticallyDownloadsUpdates.toggle()
+    }
     @objc private func newMeeting() {
         invoke("document.dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyN', altKey: true}))")
     }

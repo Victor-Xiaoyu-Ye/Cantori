@@ -111,8 +111,9 @@ def test_previous_clients_follow_repository_and_asset_redirects(monkeypatch, tmp
 
 def test_full_build_copies_finished_installers_and_hashes_both_names(tmp_path, monkeypatch, capsys):
     # Exercise only packaging of the release files, without downloading runtimes.
-    monkeypatch.setitem(sys.modules, "runtime", SimpleNamespace())
-    build = runpy.run_path(str(Path(__file__).resolve().parents[1] / "desktop/build.py"))
+    directory = Path(__file__).resolve().parents[1] / "desktop"
+    monkeypatch.syspath_prepend(str(directory))
+    build = runpy.run_path(str(directory / "build.py"))
     assert build["APP"] == "Cantori"
     assert build["WIN_SETUP"] == INSTALLERS["win-x64"]
     installers = [tmp_path / name for name in INSTALLERS.values()]
