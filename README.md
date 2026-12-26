@@ -2,7 +2,7 @@
 
 Bring your coding agents into one meeting and pick up where each conversation left off.
 
-**[Download Cantori for macOS or Windows](https://victor-xiaoyu-ye.github.io/Cantori/en/)** · [简体中文](README.zh-CN.md)
+**[Download Cantori for macOS or Windows](https://victor-xiaoyu-ye.github.io/Cantori/en/)** · [First code review](https://victor-xiaoyu-ye.github.io/Cantori/en/guide/) · [简体中文](README.zh-CN.md)
 
 For a first review, select a **Codex** chat and a **Claude Code** chat from the same project. Click **Import as team** and ask “What could this change break? Suggest one regression test. Leave the files untouched.”
 

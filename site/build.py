@@ -1,4 +1,4 @@
-"""Build both static pages. Run python3 site/build.py and publish dist/site/."""
+"""Build the localized site. Run python3 site/build.py and publish dist/site/."""
 import json
 import shutil
 from html import escape
@@ -13,69 +13,104 @@ REPO = "https://github.com/Victor-Xiaoyu-Ye/Cantori"
 AGENTS = "Codex, Claude Code, OpenCode, Gemini CLI, Antigravity, DSH, Pi"
 
 
-def page(zh):
+def render(name, **values):
+    return Template((HERE / name).read_text(encoding="utf-8")).substitute(values)
+
+
+def build_locale(zh, out):
     def tr(cn, en):
         return cn if zh else en
 
     lang = tr("zh-CN", "en")
-    dest = OUT if zh else OUT / "en"
-    dest.mkdir(parents=True, exist_ok=True)
-    url = SITE + tr("", "en/")
-    title = tr("Cantori 和鸣 · 多 Agent 协作桌面应用，下载 macOS 和 Windows 版",
-               "Cantori · A desktop workspace for coding agents on macOS and Windows")
-    description = tr(
-        f"在 Cantori 和鸣接着聊，邀请多个编程助手一起讨论。接入 {AGENTS} 的本地历史，通过原生 CLI 继续工作。下载 Mac 和 Windows 版。",
-        f"Bring local conversations from {AGENTS} into one meeting. Continue with your installed CLIs. Download Cantori for Mac and Windows.")
+    prefix = tr("", "en/")
+    home_url = SITE + prefix
+    guide = tr("使用指南", "Guide")
     license_note = tr(
         "禁止商用。第 4 条限制 Anthropic 及其代理使用，个人非商业项目仍可接入 Claude Code。",
         "Noncommercial use only. Section 4 restricts Anthropic and its agents. Personal noncommercial use of Claude Code is allowed.")
-    schema = {
-        "@context": "https://schema.org", "@type": "SoftwareApplication",
-        "name": "Cantori", "alternateName": "和鸣", "url": url, "inLanguage": lang,
-        "description": description, "operatingSystem": ["macOS", "Windows"],
-        "applicationCategory": "DeveloperApplication", "screenshot": url + "room.png",
-        "license": REPO + "/blob/main/LICENSE", "downloadUrl": REPO + "/releases/latest",
-        "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD",
-                   "description": license_note},
-    }
-    html = Template((HERE / "page.html").read_text(encoding="utf-8")).substitute(
-        lang=lang, base=tr("./", "../"), site=SITE, repo=REPO, url=url,
-        schema=json.dumps(schema, ensure_ascii=False), title=escape(title),
-        description=escape(description), agents=AGENTS,
-        nav=tr("导航", "Navigation"), guide=tr("使用指南", "Guide"),
-        docs=tr("README.zh-CN.md", "README.md"),
-        other=tr("en/", "../"), otherlang=tr("en", "zh-CN"), switch=tr("EN", "中文"),
-        first=tr("让编程助手", "Your agents,"),
+    roomalt = tr("在同一场会议中邀请七位编程助手评审项目", "Seven coding agents reviewing one project in Cantori")
+    urls = []
+
+    def write(path, title, description, content, schema):
+        dest = out / prefix / path
+        dest.mkdir(parents=True, exist_ok=True)
+        base = "../" * (prefix + path).count("/") or "./"
+        url = home_url + path
+        schema.update({"@context": "https://schema.org", "url": url, "inLanguage": lang,
+                       "description": description, "image": home_url + "room.png"})
+        html = render(
+            "page.html", lang=lang, base=base, repo=REPO, url=url, home_url=home_url,
+            cn_url=SITE + path, en_url=SITE + "en/" + path,
+            schema=json.dumps(schema, ensure_ascii=False), title=escape(title),
+            description=escape(description), content=content.rstrip(), roomalt=roomalt,
+            script="" if path else f'  <script defer src="{base}main.js"></script>',
+            home="../" if path else "./", nav=tr("导航", "Navigation"),
+            nav_href="../#download" if path else "guide/",
+            nav_text=tr("下载", "Download") if path else guide,
+            other=base + tr("en/", "") + path, otherlang=tr("en", "zh-CN"), switch=tr("EN", "中文"),
+            notes=tr("发布记录", "Release notes"), source=tr("源代码", "Source"),
+            license_note=escape(license_note), license_label=tr("许可协议", "License"),
+            footer=tr("页脚", "Footer"),
+        )
+        (dest / "index.html").write_text(html, encoding="utf-8")
+        urls.append(url)
+
+    home = render(
+        "home.html", base=tr("./", "../"), repo=REPO, agents=AGENTS, guide=guide,
+        product=tr("Cantori 和鸣 · 多 Agent 协作", "Cantori · AI coding workspace"),
+        first=tr("让 AI 编程助手", "Your agents,"),
         second=tr("坐到一张桌前。", "one meeting."),
-        pitch=tr("选中 Codex、Claude Code 等工具的旧对话。每位助手都带着自己的上下文，接着聊。", "Pick up your old chats in Codex, Claude Code, and more. Each agent joins with its own context."),
+        pitch=tr("让 Codex 和 Claude Code 带着各自的历史对话，继续讨论方案、评审代码。",
+                 "Bring Codex and Claude Code into the same discussion. Each agent picks up its own chat to review your plans and code."),
         download=tr("下载 Cantori", "Download Cantori"), latest=tr("最新版本", "Latest release"),
         license=tr("非商业许可 1.1", "Noncommercial license 1.1"), license_note=escape(license_note),
         warning=tr("Mac 版未经 Apple 公证，Windows 版未签名。", "Mac builds are not notarized. Windows builds are unsigned."),
         hash=tr("核对 SHA-256", "Verify SHA-256"),
         preview=tr("应用预览", "App preview"),
-        room=tr("一起讨论", "Meet"), history=tr("接入历史", "Connect"),
-        roomalt=tr("在同一场会议中邀请七位编程助手评审项目", "Seven coding agents reviewing one project in Cantori"),
+        room=tr("一起讨论", "Meet"), history=tr("接入历史", "Connect"), roomalt=roomalt,
         historyalt=tr("首次打开时选择要接入的本地对话来源", "Select local conversation sources on first launch"),
         hint=tr("先安装并登录想用的 CLI。也可以打开示例会议，先试试看。", "Sign in to your CLIs first, or explore the demo meeting without an account."),
-        notes=tr("发布记录", "Release notes"), source=tr("源代码", "Source"),
-        license_label=tr("许可协议", "License"), footer=tr("页脚", "Footer"),
     )
-    (dest / "index.html").write_text(html, encoding="utf-8")
+    write(
+        "", tr("Cantori 和鸣下载 | Codex、Claude Code 多 Agent 协作桌面应用",
+               "Cantori | Multi-agent code reviews with Codex and Claude Code"),
+        tr("下载适用于 macOS 和 Windows 的 Cantori 和鸣。接入 Codex、Claude Code、OpenCode 和 Gemini CLI 等工具的本地对话，让多个 AI 编程助手并行评审或轮流讨论。",
+           "Download Cantori for macOS and Windows. Resume local Codex, Claude Code, OpenCode and Gemini CLI conversations together. Compare independent reviews or run a roundtable."),
+        home, {
+            "@type": "SoftwareApplication", "name": "Cantori", "alternateName": "和鸣",
+            "operatingSystem": ["macOS", "Windows"], "applicationCategory": "DeveloperApplication",
+            "screenshot": home_url + "room.png", "license": REPO + "/blob/main/LICENSE",
+            "downloadUrl": REPO + "/releases/latest",
+            "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD",
+                       "description": license_note},
+        },
+    )
     for key in ("room", "history"):
-        shutil.copyfile(ROOT / "assets/diagrams" / lang / f"web-{key}.png", dest / (key + ".png"))
+        shutil.copyfile(ROOT / "assets/diagrams" / lang / f"web-{key}.png", out / prefix / (key + ".png"))
+
+    title = tr("用 Codex 和 Claude Code 一起评审代码 | Cantori 和鸣使用指南",
+               "Review code with Codex and Claude Code | Cantori guide")
+    write(
+        "guide/", title,
+        tr("从两条旧对话开始，使用 Cantori 导入本地历史，让 AI 编程助手独立评审、交叉讨论并导出 Markdown 会议记录。了解七种来源和续聊条件。",
+           "Start a Cantori meeting from two local conversations. Compare reviews, ask agents to check each other’s work and export the discussion to Markdown."),
+        render(f"guide.{lang}.html", repo=REPO),
+        {"@type": "TechArticle", "headline": title, "about": {"@type": "SoftwareApplication",
+         "name": "Cantori", "url": home_url}},
+    )
+    return urls
 
 
-def main():
-    page(True)
-    page(False)
+def main(out=OUT):
+    urls = build_locale(True, out) + build_locale(False, out)
     for asset in ("constellation.svg", "mark.svg", "style.css", "main.js"):
-        shutil.copyfile(HERE / asset, OUT / asset)
-    shutil.copyfile(ROOT / "LICENSE", OUT / "LICENSE.txt")
-    (OUT / ".nojekyll").touch()
-    urls = "\n".join(f"  <url><loc>{SITE}{suffix}</loc></url>" for suffix in ("", "en/"))
-    (OUT / "sitemap.xml").write_text(
+        shutil.copyfile(HERE / asset, out / asset)
+    shutil.copyfile(ROOT / "LICENSE", out / "LICENSE.txt")
+    (out / ".nojekyll").touch()
+    entries = "\n".join(f"  <url><loc>{url}</loc></url>" for url in urls)
+    (out / "sitemap.xml").write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
-        + urls + "\n</urlset>\n", encoding="utf-8")
+        + entries + "\n</urlset>\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

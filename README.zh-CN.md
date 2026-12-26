@@ -2,7 +2,7 @@
 
 把不同编程助手的旧对话拉进同一场会议，让每位成员带着自己的上下文继续工作。
 
-**[官网下载 Cantori · macOS 和 Windows](https://victor-xiaoyu-ye.github.io/Cantori/)** · [English](README.md)
+**[官网下载 Cantori · macOS 和 Windows](https://victor-xiaoyu-ye.github.io/Cantori/)** · [第一次代码评审](https://victor-xiaoyu-ye.github.io/Cantori/guide/) · [English](README.md)
 
 试着做一次代码评审。从同一项目的 **Codex** 和 **Claude Code** 历史里各选一条对话，点击「导入并编排」，问问它们「这次改动最容易影响哪个功能？请给出一个回归测试，先别改文件。」
 
