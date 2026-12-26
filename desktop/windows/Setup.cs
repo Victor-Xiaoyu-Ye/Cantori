@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
@@ -21,15 +22,14 @@ internal static class Setup
     const string Uninstaller = "Uninstall.exe";
     // Keep a single installation identity across the desktop rename, even on fresh installs.
     const string Manifest = ".hmux-install";
-    const string RegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\HarnessMux";
-    static readonly string Root = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", Legacy);
+    const string RegistryPath = InstallLocation.RegistryPath;
+    static string Root;
     static readonly string Menu = Environment.GetFolderPath(
         Environment.SpecialFolder.Programs, Environment.SpecialFolderOption.DoNotVerify);
     static readonly string Shortcut = Path.Combine(Menu, Product + ".lnk");
     static readonly string LegacyShortcut = Path.Combine(Menu, Legacy + ".lnk");
-    static readonly string InstalledApp = Path.Combine(Root, App);
-    static readonly string InstalledUninstaller = Path.Combine(Root, Uninstaller);
+    static string InstalledApp => Path.Combine(Root, App);
+    static string InstalledUninstaller => Path.Combine(Root, Uninstaller);
     static readonly StringComparer Paths = StringComparer.OrdinalIgnoreCase;
 
     static string T(string en, string zh) =>
@@ -52,35 +52,44 @@ internal static class Setup
             }
             try
             {
-                if (!Path.IsPathRooted(Root) || !Path.IsPathRooted(Menu))
+                if (!Path.IsPathRooted(Menu))
                     throw new IOException(T("Windows could not locate your app folders.", "Windows 无法定位当前用户的应用目录。"));
+                Root = InstallLocation.RegisteredRoot();
 #if UNINSTALL
-                if (!Paths.Equals(Application.ExecutablePath, InstalledUninstaller))
+                if (Root == null || !Paths.Equals(Application.ExecutablePath, InstalledUninstaller))
                 {
                     MessageBox.Show(T("This copy is portable. Delete its folder to remove it.",
                                       "这是便携版，删除程序文件夹即可卸载。"), Product);
                     return 0;
                 }
+                InstallLocation.CheckDisk(Root, mustExist: true);
                 if (!Confirm(T("Remove Cantori? Your projects and conversation history will be kept.",
                                "卸载 Cantori？项目和对话记录将保留。"))) return 0;
                 Uninstall();
 #else
                 if (args.Length != 0)
                 {
+                    if (Root == null) throw InvalidUpdate();
+                    InstallLocation.CheckDisk(Root, mustExist: true);
                     PrepareUpdate(args);
                     Install(updating: true);
                     if (args.Length == 3) Restart();
                     return 0;
                 }
-                if (!Confirm(T("Install Cantori for this user? Close Cantori or Harness Mux first.\n\n" +
-                               "Cantori keeps the Harness Mux folder name to upgrade in place.",
-                               "为当前用户安装 Cantori？请先退出 Cantori 或旧版 Harness Mux。\n\n" +
-                               "为原位升级并避免重复安装，Cantori 沿用 Harness Mux 文件夹。") +
-                             "\n\n" + Root)) return 0;
+                // Recover a standard installation if only its registry entry was lost.
+                if (Root == null)
+                    Root = new[] { InstallLocation.LegacyRoot, InstallLocation.Default }
+                        .FirstOrDefault(path => File.Exists(Path.Combine(path, Manifest)));
+                if (Root == null)
+                {
+                    Root = ChooseFolder();
+                    if (Root == null) return 0;
+                }
+                else if (!Confirm(T("Update Cantori in its current folder? Close Cantori or Harness Mux first.",
+                                    "在原目录更新 Cantori？请先退出 Cantori 或旧版 Harness Mux。") +
+                                  "\n\n" + Root)) return 0;
                 Install();
-                if (Confirm(T("Cantori is installed. The Harness Mux folder name is kept for compatible upgrades." +
-                              "\n\nOpen Cantori now?", "Cantori 安装完成。为兼容旧版升级，安装目录仍名为 Harness Mux。" +
-                              "\n\n现在打开 Cantori？")))
+                if (Confirm(T("Cantori is installed. Open it now?", "安装完成。现在打开 Cantori？")))
                     Process.Start(InstalledApp);
 #endif
                 return 0;
@@ -245,6 +254,74 @@ internal static class Setup
         Process.Start(cleanup);
     }
 #else
+    static void CheckNewFolder(string path)
+    {
+        InstallLocation.CheckDisk(path, mustExist: false);
+        if (Directory.Exists(path) && Directory.EnumerateFileSystemEntries(path).Any())
+            throw new IOException(T("This folder is not empty. Choose another location for Cantori.",
+                                    "此文件夹非空。请为 Cantori 选择其他位置。") + "\n\n" + path);
+    }
+
+    static string ChooseFolder()
+    {
+        using (var dialog = new Form {
+            Text = T("Install Cantori", "安装 Cantori"), Font = SystemFonts.MessageBoxFont,
+            AutoScaleMode = AutoScaleMode.Font, FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false, MinimizeBox = false, StartPosition = FormStartPosition.CenterScreen,
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(16)
+        })
+        using (var picker = new FolderBrowserDialog {
+            Description = T("Choose where to put the Cantori folder", "选择用于存放 Cantori 文件夹的位置"),
+            ShowNewFolderButton = true
+        })
+        {
+            var layout = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 4 };
+            var title = new Label { Text = T("Install location", "安装位置"), AutoSize = true };
+            var path = new TextBox { Text = InstallLocation.Default, ReadOnly = true, Width = 365,
+                Anchor = AnchorStyles.Left | AnchorStyles.Right, AccessibleName = title.Text };
+            var browse = new Button { Text = T("Browse…", "浏览…"), AutoSize = true };
+            var hint = new Label { AutoSize = true, MaximumSize = new Size(450, 0), Text =
+                T("Choose a local drive. Future updates will use this folder.",
+                  "请选择本机磁盘。以后的更新会自动安装到此目录。") };
+            var actions = new FlowLayoutPanel { AutoSize = true, Anchor = AnchorStyles.Right,
+                WrapContents = false, Margin = new Padding(0, 18, 0, 0) };
+            var install = new Button { Text = T("Install", "安装"), AutoSize = true };
+            var cancel = new Button { Text = T("Cancel", "取消"), AutoSize = true, DialogResult = DialogResult.Cancel };
+            actions.Controls.AddRange(new Control[] { install, cancel });
+            layout.Controls.Add(title, 0, 0);
+            layout.Controls.Add(path, 0, 1);
+            layout.Controls.Add(browse, 1, 1);
+            layout.Controls.Add(hint, 0, 2);
+            layout.Controls.Add(actions, 0, 3);
+            foreach (var control in new Control[] { title, hint, actions }) layout.SetColumnSpan(control, 2);
+            dialog.Controls.Add(layout);
+            dialog.AcceptButton = install;
+            dialog.CancelButton = cancel;
+            void CheckSelection(string parent)
+            {
+                try
+                {
+                    string target = parent == null ? path.Text : InstallLocation.FromParent(parent);
+                    CheckNewFolder(target);
+                    path.Text = target;
+                    path.SelectionStart = target.Length;
+                    path.ScrollToCaret();
+                    if (parent == null) dialog.DialogResult = DialogResult.OK;
+                }
+                catch (Exception error)
+                {
+                    MessageBox.Show(dialog, error.Message, Product, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+            }
+            browse.Click += (_, e) => {
+                picker.SelectedPath = Path.GetDirectoryName(path.Text);
+                if (picker.ShowDialog(dialog) == DialogResult.OK) CheckSelection(picker.SelectedPath);
+            };
+            install.Click += (_, e) => CheckSelection(null);
+            return dialog.ShowDialog() == DialogResult.OK ? path.Text : null;
+        }
+    }
+
     static IOException InvalidUpdate() => new IOException(
         T("Cannot apply this update. Use the latest installer to update Cantori manually.",
           "无法应用此更新。请使用最新的安装程序手动更新 Cantori。"));
@@ -318,7 +395,12 @@ internal static class Setup
 
     static void Install(bool updating = false)
     {
+        InstallLocation.CheckDisk(Root, mustExist: updating);
         var previous = ReadRegistration();
+        bool fresh = previous == null && !updating &&
+            !((Paths.Equals(Root, InstallLocation.LegacyRoot) || Paths.Equals(Root, InstallLocation.Default))
+              && File.Exists(Path.Combine(Root, Manifest)));
+        if (fresh) CheckNewFolder(Root);
         bool keepLink = OwnShortcut(Shortcut, InstalledApp);
         if (File.Exists(Shortcut) && !keepLink)
             throw new IOException(T("A different shortcut already uses this name. Rename it before installing.",
@@ -336,7 +418,14 @@ internal static class Setup
         {
             undo.Push(() => { if (Directory.Exists(stage)) Visit(stage, stage, staged, true); });
             Extract(stage, staged);
-            if (updating || Directory.Exists(Root)) installed = CheckInstallation(requireComplete: updating);
+            InstallLocation.CheckDisk(Root, mustExist: updating);
+            if (fresh)
+            {
+                CheckNewFolder(Root);
+                // An existing empty folder participates in the same rollback as an upgrade.
+                if (Directory.Exists(Root)) installed = new HashSet<string>(Paths);
+            }
+            else if (updating || Directory.Exists(Root)) installed = CheckInstallation(requireComplete: updating);
             if (updating)
             {
                 var target = Assembly.GetExecutingAssembly().GetName().Version;

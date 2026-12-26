@@ -12,6 +12,12 @@ and the [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.
 Python is bundled. Cantori uses the same `hmux` CLI and local agent logins as
 Harness Mux.
 
+## Choose an install location
+
+On first installation, accept `%LOCALAPPDATA%\Programs\Cantori` or click **Browse** to choose a writable folder on a local fixed drive. Selecting `D:\Tools` installs the app in `D:\Tools\Cantori`. An empty folder already named Cantori is used directly. Check the final path and click **Install**. Canceling leaves the app uninstalled.
+
+Manual and automatic upgrades keep the same installation directory. Moving the program files by hand breaks shortcuts and automatic updates. To change the location, uninstall Cantori through Windows Settings, then reinstall it at the new location. Leave your project and agent history folders in place.
+
 ## Upgrading from Harness Mux
 
 Close the app, let running tasks finish and run the installer as the same
@@ -19,9 +25,8 @@ Windows user. No prior uninstall is needed. Open **Cantori** from the Start
 menu. The installer replaces the standard Harness Mux shortcut and updates
 the existing Windows uninstall entry.
 
-The executable lives at `%LOCALAPPDATA%\Programs\Harness Mux\Cantori.exe`,
-including on new installations. Keeping the original folder and registry key
-allows in-place upgrades. The WebView2 profile stays in
+Upgrades from the original installer keep `%LOCALAPPDATA%\Programs\Harness Mux\Cantori.exe`
+and the same uninstall entry. The WebView2 profile stays in
 `%LOCALAPPDATA%\Harness Mux\WebView2` to retain local settings.
 
 Keep projects outside the installation directory. Setup stops if it finds
@@ -39,7 +44,7 @@ Setup waits for the old window to exit and checks the installed version and regi
 
 ## Windows smoke check
 
-1. Run the setup EXE with a standard user account. Open the Start menu shortcut.
+1. Under a standard user account, cancel setup once. Try a non-empty destination and confirm that it is rejected. Install under a custom folder with spaces and non-ASCII characters. Check the Start menu shortcut.
 2. Hold Shift at launch to choose the initial directory, or run
    `Cantori.exe --cwd "C:\Projects\Example"`. Check that selecting and
    canceling a project directory in the app both work.

@@ -14,10 +14,10 @@ For a first review, select a **Codex** chat and a **Claude Code** chat from the 
 <details>
 <summary><strong>Install or update the desktop app</strong></summary>
 
-**Cantori 1.4.5** · [Mac Apple Silicon](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-arm64.dmg) · [Mac Intel](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-x64.dmg) · [Windows x64](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-win-x64-setup.exe)
+**Cantori 1.4.6** · [Mac Apple Silicon](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-arm64.dmg) · [Mac Intel](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-x64.dmg) · [Windows x64](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-win-x64-setup.exe)
 
-- **macOS 13 or later** — Open the DMG and drag Cantori to Applications.
-- **Windows 10 22H2 or 11** — Run the installer and open Cantori from Start. Requires .NET Framework 4.8 and [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/). The Windows build was cross-compiled and hasn't been tested on Windows.
+- **macOS 13 or later** — Drag Cantori from the DMG into Applications or another writable local folder. Launch the installed copy.
+- **Windows 10 22H2 or 11** — On first install, choose **Browse** to change the location, then **Install**. Updates keep that location. Open Cantori from Start. Requires .NET Framework 4.8 and [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/). The Windows build was cross-compiled and the full UI has not been tested on Windows.
 
 Python is bundled. Install and sign in to the agent CLIs you want to use. To explore without an account, choose **Skip for now** and open the **Demo** meeting.
 

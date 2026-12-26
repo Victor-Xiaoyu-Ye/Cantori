@@ -4,6 +4,10 @@
 
 Release history for Cantori and the upstream [Harness Mux](https://github.com/xukp20/harness-mux) engine.
 
+## [1.4.6] - 2026-12-26
+
+- Choose a local folder on first installation on Windows. Manual and automatic upgrades keep the installed location, including the original Harness Mux folder.
+
 ## [1.4.5] - 2026-12-26
 
 - Windows x64 now supports signed update checks, notifications, background downloads and installation on quit. Choose **Install and restart** when the meeting is idle. Versions through 1.4.4 need one manual upgrade.

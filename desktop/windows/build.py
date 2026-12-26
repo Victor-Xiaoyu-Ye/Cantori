@@ -141,7 +141,7 @@ def main() -> None:
             "-target:winexe", "-platform:x64", "-utf8output", "-codepage:65001",
             f"-win32manifest:{HERE / 'app.manifest'}", f"-win32icon:{args.icon.resolve()}",
             f"-out:{target}", *(f"-reference:{refs / lib}.dll" for lib in libraries),
-            *extra, metadata, HERE / source,
+            *extra, metadata, HERE / "InstallLocation.cs", HERE / source,
         ], cwd=work, env=env, check=True)
         print(f"Built {target}")
 

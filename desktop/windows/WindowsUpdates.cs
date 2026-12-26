@@ -32,16 +32,15 @@ internal sealed class WindowsUpdates
 
     public static bool Installed()
     {
-        string root = Path.Combine(Local, "Programs", "Harness Mux");
-        if (!Path.IsPathRooted(root) ||
-            !string.Equals(Application.ExecutablePath, Path.Combine(root, "Cantori.exe"), StringComparison.OrdinalIgnoreCase))
-            return false;
         try
         {
-            Regular(Path.GetDirectoryName(root));
-            Regular(root);
+            string root = InstallLocation.RegisteredRoot();
+            if (root == null || !string.Equals(Application.ExecutablePath,
+                Path.Combine(root, "Cantori.exe"), StringComparison.OrdinalIgnoreCase)) return false;
+            InstallLocation.CheckDisk(root, mustExist: true);
             Regular(Application.ExecutablePath);
             Regular(Path.Combine(root, ".hmux-install"));
+            Regular(Path.Combine(root, "Uninstall.exe"));
             return true;
         }
         catch (Exception) { return false; }
