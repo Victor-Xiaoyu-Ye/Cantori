@@ -1,6 +1,7 @@
-"""Build the macOS updater and sign each architecture's release feed."""
+"""Build the macOS updater and sign the desktop release feeds."""
 from __future__ import annotations
 
+import hashlib
 import plistlib
 from pathlib import Path
 import re
@@ -21,6 +22,7 @@ BUNDLE = "com.victorxiaoyuye.harnessmux"
 RELEASES = "https://github.com/Victor-Xiaoyu-Ye/Cantori/releases"
 NS = "http://www.andymatuschak.org/xml-namespaces/sparkle"
 FEEDS = {"mac-arm64": "appcast-arm64.xml", "mac-x64": "appcast-x64.xml"}
+WINDOWS_FEED = "update-win-x64.txt"
 
 
 def prepare(work: Path, scratch: Path, offline: bool) -> Path:
@@ -92,6 +94,13 @@ def verify_feed(root: Path, feed: Path, dmg: Path, version: str, signature: str)
         raise ValueError("Signed feed does not match its installer")
 
 
+def windows_manifest(installer: Path, version: str) -> bytes:
+    # Bind the platform, version, length and digest in one signed ASCII line.
+    with installer.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    return f"Cantori win-x64 {version} {installer.stat().st_size} {digest}\n".encode("ascii")
+
+
 def sign(root: Path, output: Path, version: str) -> None:
     """Use the dedicated login Keychain item only in explicit release builds."""
     tools = root / "bin"
@@ -107,5 +116,12 @@ def sign(root: Path, output: Path, version: str) -> None:
             feed.write_bytes(appcast(dmg, version, signature))
             subprocess.run([*signer, feed], check=True)
             verify_feed(root, feed, dmg, version, signature)
-        for name in FEEDS.values():
+        win = Path(tmp) / WINDOWS_FEED
+        win.write_bytes(windows_manifest(output / "Cantori-win-x64-setup.exe", version))
+        signature = subprocess.check_output([*signer, "-p", win], text=True).strip()
+        subprocess.run(["xcrun", "swift", "-module-cache-path", root / "verify-cache",
+                        Path(__file__).parent / "macos/verify.swift", PUBLIC_KEY, win, signature], check=True)
+        with win.open("ab") as stream:
+            stream.write(signature.encode("ascii") + b"\n")
+        for name in [*FEEDS.values(), WINDOWS_FEED]:
             (Path(tmp) / name).replace(output / name)

@@ -19,6 +19,8 @@ internal sealed class MainWindow : Form
     readonly WebView2 browser = new WebView2 { Dock = DockStyle.Fill };
     Process server;
     bool closing;
+    bool normalQuit;
+    WindowsUpdates updates;
     string origin;
 
     static string T(string en, string zh) =>
@@ -41,11 +43,13 @@ internal sealed class MainWindow : Form
             MessageBox.Show(T("The project folder is unavailable.", "项目文件夹不可用。"), Title);
             return;
         }
-        using (var window = new MainWindow(Path.GetFullPath(folder)))
+        var window = new MainWindow(Path.GetFullPath(folder));
+        using (window)
         {
             try { Application.Run(window); }
             finally { window.StopServer(); }
         }
+        window.updates?.Finish(window.normalQuit);
     }
 
     MainWindow(string folder)
@@ -65,7 +69,10 @@ internal sealed class MainWindow : Form
             TextAlign = ContentAlignment.MiddleCenter, Dock = DockStyle.Fill,
             Font = SystemFonts.MessageBoxFont
         });
-        FormClosed += (_, e) => closing = true;
+        FormClosed += (_, e) => {
+            normalQuit = !closing && e.CloseReason == CloseReason.UserClosing;
+            closing = true;
+        };
         Shown += Start;
     }
 
@@ -119,9 +126,35 @@ internal sealed class MainWindow : Form
             Controls.Add(browser);
             await browser.EnsureCoreWebView2Async(environment);
             if (closing) return;
-            ConfigureBrowser(browser.CoreWebView2, environment);
+            var core = browser.CoreWebView2;
+            ConfigureBrowser(core, environment);
+            if (WindowsUpdates.Installed())
+            {
+                updates = new WindowsUpdates(json => {
+                    if (closing || IsDisposed) return;
+                    try { if (Local(core.Source, true)) core.PostWebMessageAsJson(json); }
+                    catch (InvalidOperationException) { } // WebView may be reloading or closing.
+                });
+                core.Settings.IsWebMessageEnabled = true;
+                core.WebMessageReceived += (_, e) => {
+                    if (closing || !Local(e.Source, true) || !Local(core.Source, true)) return;
+                    string command;
+                    try { command = e.TryGetWebMessageAsString(); }
+                    catch (ArgumentException) { return; }
+                    BeginInvoke(new Action(() => {
+                        if (!closing && Local(core.Source, true)) updates.Command(command, Close);
+                    }));
+                };
+                await core.AddScriptToExecuteOnDocumentCreatedAsync("window.cantoriWindowsUpdates = true");
+                if (closing) return;
+                updates.Start(() => MessageBox.Show(this,
+                    T("Automatically check for updates and download them from GitHub? Verified updates install when you quit. You can change this in Check for updates.",
+                      "允许从 GitHub 自动检查并下载更新吗？通过校验的更新会在退出时安装。可在「检查更新」里更改。"),
+                    Title, MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes);
+            }
+            if (closing) return;
             browser.BringToFront();
-            browser.CoreWebView2.Navigate(url);
+            core.Navigate(url);
         }
         catch (WebView2RuntimeNotFoundException)
         {

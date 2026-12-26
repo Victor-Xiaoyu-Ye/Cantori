@@ -26,7 +26,13 @@ Upgrading from 1.4.3 or earlier requires one last manual replacement. Launch the
 
 Sparkle checks the signed feed for the installed Mac build on GitHub Releases. The app requires its own bundle identifier, a signed feed and a signed DMG before extraction. A failed signature check leaves the existing app in place. These update signatures do not confer Apple notarization. If installation fails, use the matching [manual download](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest). The app does not send chat text, project paths or session IDs to the update service.
 
-### Windows and Mac versions through 1.4.3
+### Windows
+
+Run the installer once if upgrading from 1.4.4 or earlier. In the installed app, open **Check for updates → Update preferences**. Choose manual checks, notifications or automatic downloads with installation on quit. Cantori asks on the second launch if you have not chosen. To install sooner, finish your discussion, send or clear your draft, then choose **Install and restart**. Windows may ask for confirmation.
+
+The native updater verifies an Ed25519 signature on the Windows manifest and checks the installer size and SHA-256 before staging and again before launching. It keeps the Windows Internet zone marker. The installer itself lacks an Authenticode publisher signature. See [Windows installation](windows/README.md) for prerequisites and limitations.
+
+### Earlier versions and portable copies
 
 Choose **Check for updates** on the welcome page or sidebar. This manual updater queries the 30 latest GitHub releases, skips drafts and prereleases, and checks the file size and GitHub SHA-256 digest. Choose **Download update**, then **Show installer**. Finish active work and quit before installing. The Windows installer does not have a publisher signature.
 
@@ -45,9 +51,9 @@ Alternatively select `mac-arm64`, `mac-x64` or `win-x64`. The Windows build also
 ## Publish the next version
 
 1. Update `pyproject.toml` and `src/cantori/__init__.py` together. Run the tests. For an official release, use a clean output folder and run `python3 desktop/build.py all --sign-updates` on the release Mac. Regular builds do not access the Keychain.
-2. The build verifies the pinned Sparkle archive, copies the installers under their legacy names, and writes six hashes to `Desktop-SHA256SUMS.txt`. Release builds also sign both final DMGs and their feeds using the dedicated `com.victorxiaoyuye.cantori.updates` Keychain account. It must match the public key in [sparkle.py](sparkle.py). Keep the private key and a secure backup outside the repository. Losing this key would require users to install a new trust anchor manually.
-3. Create a **draft** release at the tested commit using a stable numeric tag such as `v1.4.4`. Upload all nine desktop files, including `appcast-arm64.xml` and `appcast-x64.xml`. Keep both feeds available on every latest release. Their URLs follow the latest stable release, while each enclosure pins its own version. A modified DMG requires fresh signatures, feeds, copies and checksums.
-4. Verify uploaded sizes and hashes before publishing. Test **Check for Updates** and an install on quit on an isolated older installation. Check both architectures, Windows manual installation, project selection and history.
+2. The build verifies the pinned Sparkle archive, copies the installers under their legacy names, and writes six hashes to `Desktop-SHA256SUMS.txt`. Release builds also sign both final DMGs, their feeds and the Windows manifest using the dedicated `com.victorxiaoyuye.cantori.updates` Keychain account. It must match the public key in [sparkle.py](sparkle.py) and [UpdatePackage.cs](windows/UpdatePackage.cs). Keep the private key and a secure backup outside the repository. Losing this key would require users to install a new trust anchor manually.
+3. Create a **draft** release at the tested commit using a stable numeric tag such as `v1.4.5`. Upload all ten desktop files, including `appcast-arm64.xml`, `appcast-x64.xml` and `update-win-x64.txt`. Keep all three feeds available on every latest release. Their URLs follow the latest stable release, while each enclosure pins its own version. A modified installer requires fresh signatures, feeds, copies and checksums.
+4. Verify uploaded sizes and hashes before publishing. Test **Check for Updates** and an install on quit on an isolated older installation. Check both architectures, Windows automatic and manual installation, project selection and history.
 
 | Platform | Cantori installer | Identical copy for 1.3.x |
 | --- | --- | --- |
@@ -57,4 +63,4 @@ Alternatively select `mac-arm64`, `mac-x64` or `win-x64`. The Windows build also
 
 Older installations rely on [GitHub’s repository redirects](https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository). Leave the former repository name unused to keep those redirects working. If an older app cannot check for updates, download the matching installer from [Cantori Releases](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest).
 
-For a separate fork, change `REPOSITORY` in [the desktop updater](../src/cantori/web/desktop.py), the bundle ID in the shell and [Sparkle configuration](sparkle.py), the release URLs and the README links. Generate your own dedicated key with Sparkle’s `bin/generate_keys --account <account>`, then set your public key and account before distributing the first build. The standalone browser UI does not register desktop update actions.
+For a separate fork, change `REPOSITORY` in [the desktop updater](../src/cantori/web/desktop.py), the bundle ID in the shell and [Sparkle configuration](sparkle.py), the release URLs and the README links. Generate your own dedicated key with Sparkle’s `bin/generate_keys --account <account>`, then set your public key and account before distributing the first build. Update the public key and release URLs in both Windows updater sources too. The standalone browser UI does not register desktop update actions.

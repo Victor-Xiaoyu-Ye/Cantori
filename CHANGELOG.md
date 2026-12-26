@@ -4,6 +4,10 @@
 
 Release history for Cantori and the upstream [Harness Mux](https://github.com/xukp20/harness-mux) engine.
 
+## [1.4.5] - 2026-12-26
+
+- Windows x64 now supports signed update checks, notifications, background downloads and installation on quit. Choose **Install and restart** when the meeting is idle. Versions through 1.4.4 need one manual upgrade.
+
 ## [1.4.4] - 2026-12-26
 
 - Mac users can opt in to automatic downloads and installation on quit. Choose **Check for Updates** to install and restart sooner. Upgrading from 1.4.3 or earlier requires one more manual installation.

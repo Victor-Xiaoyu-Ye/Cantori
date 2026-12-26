@@ -4,7 +4,7 @@ Run `python desktop/build.py win-x64` from the checkout root to create
 `dist/desktop/Cantori-win-x64-setup.exe`. The build needs Python 3.11+
 and .NET Runtime 8 or newer. On Apple Silicon, the script can download an
 isolated build runtime if `dotnet` is missing. The compiler, .NET Framework
-reference assemblies and WebView2 SDK are fetched from NuGet and checked
+reference assemblies, Bouncy Castle and WebView2 SDK are fetched from NuGet and checked
 against pinned SHA-256 hashes.
 
 The target is Windows 10 22H2 or Windows 11 x64 with .NET Framework 4.8
@@ -29,6 +29,14 @@ unrecognized files there or a Cantori shortcut that belongs to another app.
 Move conflicting files aside and retry. If you pinned the old executable
 directly, pin Cantori from the Start menu after upgrading.
 
+## Updates
+
+Windows 1.4.5 and later support automatic updates for the current user's installed copy. Choose **Check for updates → Update preferences**. With automatic checks enabled, Cantori checks on launch and once a day while open. Notifications leave downloading up to you. Automatic downloads schedule installation when you quit, with **Skip this time** available. Finish running tasks before quitting. **Install and restart** also reopens the app. Portable copies use manual downloads.
+
+The signed manifest at `releases/latest/download/update-win-x64.txt` contains one ASCII line with the app, platform, version, length and SHA-256, then the Base64 Ed25519 signature over the first line including its LF. The native launcher pins the public key and constructs a versioned GitHub URL. The web view cannot provide a URL, file path or executable. Temporary files stay under `%LOCALAPPDATA%\Harness Mux\Updates`. OS security checks and Windows confirmation prompts still apply.
+
+Setup waits for the old window to exit and checks the installed version and registration. It uses the existing staged installation and rollback path. Automatic replacement stops for an elevated process, active workers, an unrecognized installation or unexpected files. If needed, finish work, close other windows and run the current installer manually. No background service or scheduled task is installed.
+
 ## Windows smoke check
 
 1. Run the setup EXE with a standard user account. Open the Start menu shortcut.
@@ -41,5 +49,6 @@ directly, pin Cantori from the Start menu after upgrading.
    package and check that there is still one shortcut and one uninstall entry.
 5. Repeat from a Harness Mux 1.3.x installation. Check the original settings,
    the new shortcut target, and the single Cantori entry in Windows Settings.
-6. Remove Cantori through **Settings → Apps**. Projects and agent histories
+6. Test manual checks, notifications, skipping and installing a signed update on quit. Test **Install and restart** with and without an unsent draft. Confirm the new version reopens with history intact.
+7. Remove Cantori through **Settings → Apps**. Projects and agent histories
    should remain available.

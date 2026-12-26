@@ -105,7 +105,7 @@ def main():
                         help="For a Mac without emulation of the other processor architecture")
     parser.add_argument("--offline-runtime", action="store_true", help="Use cached CPython, wheels and Sparkle")
     parser.add_argument("--sign-updates", action="store_true",
-                        help="Release only: sign and verify both Mac update feeds with the Cantori Keychain key")
+                        help="Release only: sign and verify Mac and Windows feeds with the Cantori Keychain key")
     args = parser.parse_args()
     if args.sign_updates and args.target != "all":
         parser.error("--sign-updates requires all targets")

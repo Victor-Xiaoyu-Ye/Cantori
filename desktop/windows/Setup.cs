@@ -6,6 +6,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
+using System.Security.Principal;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -35,12 +36,20 @@ internal static class Setup
         CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh" ? zh : en;
 
     [STAThread]
-    static int Main()
+    static int Main(string[] args)
     {
         Application.EnableVisualStyles();
         using (var gate = new Mutex(true, @"Local\HarnessMux.Install", out var acquired))
         {
-            if (!acquired) return 1;
+            if (!acquired)
+            {
+#if !UNINSTALL
+                if (args.Length != 0)
+                    MessageBox.Show(T("Another setup is running. Reopen Cantori and try again later.",
+                                      "另一个安装程序正在运行。请稍后重新打开 Cantori 再试。"), Product);
+#endif
+                return 1;
+            }
             try
             {
                 if (!Path.IsPathRooted(Root) || !Path.IsPathRooted(Menu))
@@ -56,6 +65,13 @@ internal static class Setup
                                "卸载 Cantori？项目和对话记录将保留。"))) return 0;
                 Uninstall();
 #else
+                if (args.Length != 0)
+                {
+                    PrepareUpdate(args);
+                    Install(updating: true);
+                    if (args.Length == 3) Restart();
+                    return 0;
+                }
                 if (!Confirm(T("Install Cantori for this user? Close Cantori or Harness Mux first.\n\n" +
                                "Cantori keeps the Harness Mux folder name to upgrade in place.",
                                "为当前用户安装 Cantori？请先退出 Cantori 或旧版 Harness Mux。\n\n" +
@@ -81,7 +97,7 @@ internal static class Setup
         MessageBox.Show(text, Product, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK;
 
     // Refuse to replace or remove unrelated files, user projects, or junction targets.
-    static HashSet<string> CheckInstallation()
+    static HashSet<string> CheckInstallation(bool requireComplete = false)
     {
         string manifest = Path.Combine(Root, Manifest);
         if ((File.GetAttributes(Root) & FileAttributes.ReparsePoint) != 0 ||
@@ -91,7 +107,11 @@ internal static class Setup
         if (files.Contains(App) == files.Contains(LegacyApp) || !files.Contains(Uninstaller) ||
             !files.Contains("server.py") || !files.Contains(@"runtime\python.exe")) throw UnexpectedFiles();
         files.Add(Manifest);
-        Visit(Root, Root, files, false);
+        var missing = requireComplete ? new HashSet<string>(files, Paths) : null;
+        Visit(Root, Root, files, false, missing);
+        if (missing != null && missing.Count != 0)
+            throw new IOException(T("Some Cantori files are missing. Run the latest installer to repair the app.",
+                                    "Cantori 的部分文件缺失。请运行最新安装程序修复应用。"));
         // A worker can continue after the main window closes. Do not move a live runtime.
         foreach (string image in new[] { InstalledApp, Path.Combine(Root, LegacyApp), Path.Combine(Root, @"runtime\python.exe") })
         {
@@ -107,7 +127,7 @@ internal static class Setup
     }
 
     // Check actual files again at deletion time. Never use an unchecked path from the manifest.
-    static void Visit(string root, string path, HashSet<string> files, bool remove)
+    static void Visit(string root, string path, HashSet<string> files, bool remove, HashSet<string> missing = null)
     {
         if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw UnexpectedFiles();
         foreach (var file in Directory.GetFiles(path))
@@ -115,6 +135,7 @@ internal static class Setup
             string relative = file.Substring(root.Length + 1);
             if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0 ||
                 (!files.Contains(relative) && !IsRuntimeCache(relative, files))) throw UnexpectedFiles();
+            missing?.Remove(relative);
             if (remove && !Paths.Equals(file, InstalledUninstaller) && !Paths.Equals(file, Path.Combine(Root, Manifest)))
                 File.Delete(file);
         }
@@ -124,7 +145,7 @@ internal static class Setup
             if (!files.Any(f => f.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) &&
                 !(prefix.StartsWith(@"runtime\", StringComparison.OrdinalIgnoreCase) &&
                   Paths.Equals(Path.GetFileName(sub), "__pycache__"))) throw UnexpectedFiles();
-            Visit(root, sub, files, remove);
+            Visit(root, sub, files, remove, missing);
         }
         if (remove && !Paths.Equals(path, Root)) Directory.Delete(path);
     }
@@ -224,7 +245,78 @@ internal static class Setup
         Process.Start(cleanup);
     }
 #else
-    static void Install()
+    static IOException InvalidUpdate() => new IOException(
+        T("Cannot apply this update. Use the latest installer to update Cantori manually.",
+          "无法应用此更新。请使用最新的安装程序手动更新 Cantori。"));
+
+    static void RequireLocalPath(string path)
+    {
+        if (!Path.IsPathRooted(path) || path.StartsWith(@"\\", StringComparison.Ordinal))
+            throw InvalidUpdate();
+        for (string p = path; !String.IsNullOrEmpty(p); p = Path.GetDirectoryName(p))
+            if ((File.GetAttributes(p) & FileAttributes.ReparsePoint) != 0) throw InvalidUpdate();
+    }
+
+    // The installed app verifies the package before handing off. Neither an install
+    // location nor a command to run may be supplied on the command line.
+    static void PrepareUpdate(string[] args)
+    {
+        if ((args.Length != 2 && args.Length != 3) || args[0] != "--update" ||
+            (args.Length == 3 && args[2] != "--restart") ||
+            !Int32.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out int pid) || pid <= 0)
+            throw InvalidUpdate();
+
+        using (var identity = WindowsIdentity.GetCurrent())
+            if (new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+                throw InvalidUpdate();
+        string exe = Application.ExecutablePath;
+        string folder = Path.GetFileName(Path.GetDirectoryName(exe));
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (!Guid.TryParseExact(folder, "N", out var id) ||
+            !Paths.Equals(exe, Path.Combine(local, Legacy, "Updates", id.ToString("N"), "Cantori-win-x64-setup.exe")))
+            throw InvalidUpdate();
+        RequireLocalPath(exe);
+        RequireLocalPath(InstalledApp);
+        RequireLocalPath(Menu);
+
+        // The parent can exit before setup starts. Never wait on an unrelated
+        // process if Windows has already reused the PID, and never terminate it.
+        Process host;
+        try { host = Process.GetProcessById(pid); }
+        catch (ArgumentException) { return; }
+        using (host)
+        {
+            try
+            {
+                if (host.HasExited) return;
+                if (!Paths.Equals(host.MainModule.FileName, InstalledApp)) throw InvalidUpdate();
+                if (!host.WaitForExit(30000))
+                    throw new IOException(T("Cantori is still running. Close it and try again.",
+                                            "Cantori 仍在运行。请退出后重试。"));
+            }
+            catch (Exception ex) when ((ex is InvalidOperationException || ex is System.ComponentModel.Win32Exception)
+                                       && host.HasExited) { }
+        }
+    }
+
+    static Version AppVersion(string path)
+    {
+        var info = FileVersionInfo.GetVersionInfo(path);
+        if (info.ProductName != Product) throw InvalidUpdate();
+        return new Version(info.FileMajorPart, info.FileMinorPart, info.FileBuildPart, info.FilePrivatePart);
+    }
+
+    static void Restart()
+    {
+        RequireLocalPath(InstalledApp);
+        if (AppVersion(InstalledApp) != Assembly.GetExecutingAssembly().GetName().Version)
+            throw InvalidUpdate();
+        using (Process.Start(new ProcessStartInfo {
+            FileName = InstalledApp, WorkingDirectory = Environment.SystemDirectory, UseShellExecute = false
+        })) { }
+    }
+
+    static void Install(bool updating = false)
     {
         var previous = ReadRegistration();
         bool keepLink = OwnShortcut(Shortcut, InstalledApp);
@@ -244,7 +336,18 @@ internal static class Setup
         {
             undo.Push(() => { if (Directory.Exists(stage)) Visit(stage, stage, staged, true); });
             Extract(stage, staged);
-            if (Directory.Exists(Root)) installed = CheckInstallation();
+            if (updating || Directory.Exists(Root)) installed = CheckInstallation(requireComplete: updating);
+            if (updating)
+            {
+                var target = Assembly.GetExecutingAssembly().GetName().Version;
+                var current = AppVersion(InstalledApp);
+                if (previous == null || !installed.Contains(App) ||
+                    !previous.TryGetValue("DisplayName", out var name) || (name.value as string) != Product ||
+                    !previous.TryGetValue("DisplayIcon", out var icon) || !Paths.Equals(icon.value as string, InstalledApp) ||
+                    !previous.TryGetValue("DisplayVersion", out var version) || (version.value as string) != current.ToString(3) ||
+                    current >= target || AppVersion(Path.Combine(stage, App)) != target)
+                    throw InvalidUpdate();
+            }
             bool moveLink = (installed != null || previous != null) &&
                             OwnShortcut(LegacyShortcut, Path.Combine(Root, LegacyApp));
             if (moveLink)

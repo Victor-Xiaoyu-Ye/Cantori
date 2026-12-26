@@ -21,6 +21,7 @@ MAC_DIGEST = "000fdfe324acbc9175577fbf2b8f57f6e38334546dacdd3ceaf41e94caf1de9c"
 RUNTIME_FILES = (
     "Cantori.exe", "Cantori.exe.config", "Uninstall.exe", "WebView2Loader.dll",
     "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll",
+    "BouncyCastle.Cryptography.dll", "BouncyCastle-LICENSE.md",
     "server.py", "runtime/python.exe",
 )
 
@@ -151,15 +152,21 @@ def main() -> None:
 
     web = package(work, "microsoft.web.webview2", "1.0.4443.33",
                   "a570cb0767db31c525040c4f889aa32cedbd71ff92d5fc2e0e98b85f9530d44b")
+    crypto = package(work, "bouncycastle.cryptography", "2.7.0",
+                     "f091ffccab4d03993e660bace277659a79dee0972f54d7f1f4bd46d680966241")
     managed = [web / "lib/net462" / f"Microsoft.Web.WebView2.{lib}.dll"
                for lib in ("Core", "WinForms")]
-    compile_exe("Cantori", "Program.cs", *(f"-reference:{dll}" for dll in managed))
+    managed.append(crypto / "lib/net461/BouncyCastle.Cryptography.dll")
+    compile_exe("Cantori", "Program.cs", str(HERE / "UpdatePackage.cs"), str(HERE / "WindowsUpdates.cs"),
+                *(f"-reference:{refs / lib}.dll" for lib in ("System.Net.Http", "System.Web.Extensions")),
+                *(f"-reference:{dll}" for dll in managed))
     compile_exe("Uninstall", "Setup.cs", "-define:UNINSTALL")
     for path in [*managed, web / "runtimes/win-x64/native/WebView2Loader.dll",
                  HERE / "Cantori.exe.config"]:
         shutil.copyfile(path, output / path.name)
     for name in ("LICENSE.txt", "NOTICE.txt"):
         shutil.copyfile(web / name, output / f"WebView2-{name}")
+    shutil.copyfile(crypto / "LICENSE.md", output / "BouncyCastle-LICENSE.md")
 
 
 if __name__ == "__main__":
