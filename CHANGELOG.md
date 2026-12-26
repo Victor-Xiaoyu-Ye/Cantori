@@ -7,6 +7,7 @@ Release history for Cantori and the upstream [Harness Mux](https://github.com/xu
 ## [1.4.5] - 2026-12-26
 
 - Windows x64 now supports signed update checks, notifications, background downloads and installation on quit. Choose **Install and restart** when the meeting is idle. Versions through 1.4.4 need one manual upgrade.
+- Preserve line endings in multiline prompts sent to native CLI workers on Windows.
 
 ## [1.4.4] - 2026-12-26
 

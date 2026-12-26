@@ -13,11 +13,17 @@ from cantori.config import ConfigUsageError
 from cantori.drivers.gemini_cli import GeminiCliDriver, gemini_home
 from cantori.drivers.opencode import OpenCodeDriver, opencode_db, opencode_home
 from cantori.drivers.registry import DriverRegistry
+from cantori.drivers.runner import write_private_temp_file
 from cantori.web.actions import Workspace
 
 
 GEMINI_ID = "67fee8ee-dafa-4cc8-8f8a-c62646bfe8bc"
 OPENCODE_ID = "ses_123456789abcABCdef01234567"
+
+
+def test_private_worker_file_preserves_bytes(tmp_path):
+    data = "第一行\nsecond\r\nthird\n".encode("utf-8")
+    assert write_private_temp_file(tmp_path / "input.tmp", data).read_bytes() == data
 
 # Generate the same distinct wire formats as gemini --output-format stream-json
 # and opencode run --format json. Capture argv separately from the stdin prompt.

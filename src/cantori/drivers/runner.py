@@ -69,12 +69,12 @@ def _normalize_prompt_bytes(prompt: str) -> bytes:
 def write_private_temp_file(path: Path, data: bytes) -> Path:
     """Write a 0600 private temporary file (prompt or runner spec)."""
     private_dir(path.parent)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        os.write(fd, data)
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+    # The Windows CRT otherwise translates each LF into CRLF even for os.write.
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0)
+    with os.fdopen(os.open(path, flags, 0o600), "wb") as stream:
+        stream.write(data)
+        stream.flush()
+        os.fsync(stream.fileno())
     if os.name == "posix":
         with suppress(OSError):
             os.chmod(path, 0o600)
