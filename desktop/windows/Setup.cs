@@ -7,7 +7,10 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
 using System.Security.Principal;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -175,17 +178,50 @@ internal static class Setup
         T("Unrecognized files found. Move them out of the install folder and retry.",
           "安装目录中有其他文件。请将这些文件移出后重试。") + "\n\n" + Root);
 
-    static dynamic OpenShortcut(string path)
+    // Use the Unicode shell API for both creation and ownership checks.
+    // Methods follow the native IShellLinkW vtable order.
+    [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
+    class ShellLink { }
+
+    [ComImport, Guid("000214F9-0000-0000-C000-000000000046")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellLinkW
     {
-        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true));
-        return shell.CreateShortcut(path);
+        void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int capacity, IntPtr data, uint flags);
+        void GetIDList(out IntPtr list);
+        void SetIDList(IntPtr list);
+        void GetDescription(IntPtr text, int capacity);
+        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string text);
+        void GetWorkingDirectory(IntPtr path, int capacity);
+        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string path);
+        void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder args, int capacity);
+        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string args);
+        void GetHotkey(out ushort key);
+        void SetHotkey(ushort key);
+        void GetShowCmd(out int command);
+        void SetShowCmd(int command);
+        void GetIconLocation(IntPtr path, int capacity, out int index);
+        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string path, int index);
+        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path, uint reserved);
+        void Resolve(IntPtr window, uint flags);
+        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path);
     }
 
     static bool OwnShortcut(string path, string target)
     {
         if (!File.Exists(path) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return false;
-        dynamic link = OpenShortcut(path);
-        return Paths.Equals((string)link.TargetPath, target) && String.IsNullOrEmpty((string)link.Arguments);
+        var link = (IShellLinkW)new ShellLink();
+        try
+        {
+            ((IPersistFile)link).Load(path, 0);
+            var file = new StringBuilder(260);
+            var args = new StringBuilder(1024);
+            link.GetPath(file, file.Capacity, IntPtr.Zero, 0);
+            link.GetArguments(args, args.Capacity);
+            return Paths.Equals(file.ToString(), target) && args.Length == 0;
+        }
+        catch (COMException) { return false; }
+        finally { Marshal.FinalReleaseComObject(link); }
     }
 
     static readonly string[] Fields = {
@@ -520,11 +556,17 @@ internal static class Setup
         string temp = Path.Combine(Menu, Guid.NewGuid().ToString("N") + ".lnk");
         try
         {
-            dynamic link = OpenShortcut(temp);
-            link.TargetPath = InstalledApp;
-            link.WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            link.IconLocation = InstalledApp + ",0";
-            link.Save();
+            var link = (IShellLinkW)new ShellLink();
+            try
+            {
+                link.SetPath(InstalledApp);
+                link.SetWorkingDirectory(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+                link.SetIconLocation(InstalledApp, 0);
+                ((IPersistFile)link).Save(temp, true);
+            }
+            finally { Marshal.FinalReleaseComObject(link); }
+            if (!OwnShortcut(temp, InstalledApp))
+                throw new IOException(T("Could not verify the Cantori shortcut.", "无法确认 Cantori 快捷方式的目标。"));
             File.Move(temp, Shortcut);
         }
         finally { File.Delete(temp); }
