@@ -38,6 +38,9 @@ def test_static_site_discovery(tmp_path):
         en = path.startswith("en/")
         suffix = path.removeprefix("en/")
         assert page.find("html", lang="en" if en else "zh-CN")
+        trackers = [a for a in page.find("script") if a.get("src", "").endswith("visits.js")]
+        assert len(trackers) == 1 and "defer" in trackers[0]
+        assert urljoin(url, trackers[0]["src"]) == base + "visits.js"
         assert len(page.find("h1")) == 1
         assert "noindex" not in content.lower()
         assert page.find("meta", name="description")[0]["content"]

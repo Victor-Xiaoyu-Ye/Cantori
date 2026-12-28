@@ -103,7 +103,7 @@ def build_locale(zh, out):
 
 def main(out=OUT):
     urls = build_locale(True, out) + build_locale(False, out)
-    for asset in ("constellation.svg", "mark.svg", "style.css", "main.js"):
+    for asset in ("constellation.svg", "mark.svg", "style.css", "main.js", "visits.js"):
         shutil.copyfile(HERE / asset, out / asset)
     shutil.copyfile(ROOT / "LICENSE", out / "LICENSE.txt")
     (out / ".nojekyll").touch()
