@@ -1,0 +1,17 @@
+{
+  "name": "cantori-render-deps",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "lowlight": "3.3.0",
+    "markdown-it": "15.2.2"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test reply.test.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

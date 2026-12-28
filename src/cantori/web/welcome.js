@@ -1,5 +1,6 @@
 import { $, api, avatar, brand, btn, el, icon, input, names, agentName, shortPath, t, tool } from './ui.js'
 import { field } from './flow.js'
+import { reply } from './reply.js'
 import { updateButton } from './updates.js'
 import { themePicker } from './theme.js'
 
@@ -352,7 +353,8 @@ export function welcome(env, existing, finish, first = false) {
         const record = await api('native.preview',{source:target.source,nativeId:target.nativeId})
         if (currentTicket !== ticket) return
         body.replaceChildren(...record.messages.slice(-12).map(m=>el('.preview-message',
-          el('strong',m.role==='assistant' ? sourceLabel(target) : t('你','You')),el('p',m.text))))
+          el('strong',m.role==='assistant' ? sourceLabel(target) : t('你','You')),
+          m.role==='assistant' ? reply(m.text) : el('p',m.text))))
         if (!record.messages.length) body.append(el('small',t('暂无可预览文本','No text available to preview')))
         if (record.truncated || record.messages.length>12) body.prepend(el('small',t('仅显示最近的消息节选','Showing recent excerpts')))
         body.scrollTop = body.scrollHeight

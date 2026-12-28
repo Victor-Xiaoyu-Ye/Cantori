@@ -170,15 +170,9 @@ pre { padding:12px; background:var(--side); border-radius:10px; max-height:32vh;
 .bottom,.demo { padding:8px 0 20px; width:min(100% - 40px,770px) }
 .demo { font-size:13px; color:var(--muted); border-top:1px solid var(--line); padding-top:20px }
 .question { max-width:83%; margin:8px 0 30px auto; display:flex; align-items:flex-end; gap:5px; flex-direction:column }
-.bubble,.content { white-space:pre-wrap; overflow-wrap:anywhere; font-size:15px; line-height:1.8 }
-.content h3 { font-size:16px; margin:8px 0 }
-.content code { background:var(--hover); padding:2px 5px; border-radius:4px }
-.snippet { border:1px solid var(--line); border-radius:10px; overflow:hidden; margin:10px 0 }
-.snippet .bar { background:var(--side); padding:4px 10px }
-.snippet pre { border-radius:0; white-space:pre; font-size:13px; background:var(--paper) }
+.bubble { white-space:pre-wrap; overflow-wrap:anywhere; font-size:15px; line-height:1.8 }
 .bubble { padding:11px 18px; background:var(--hover); border-radius:19px 19px 5px 19px }
 .answer { align-items:flex-start; margin-bottom:27px; gap:13px }
-.content { margin-top:4px }
 .answer .tool { opacity:.6 }
 .working { color:var(--active) }
 .problem { padding:10px; background:var(--side); color:var(--alert); border-radius:9px; overflow-wrap:anywhere }

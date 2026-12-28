@@ -4,6 +4,7 @@ import { bus, commands, editMember, guide, invite, meetingSearch, member, sessio
 
 import {welcome, inProject} from './welcome.js'
 import {field} from './flow.js'
+import { reply } from './reply.js'
 import {blocked, contextPanel, excerptDialog} from './context.js'
 import {checkUpdates, updateButton} from './updates.js'
 import {applyTheme, themePicker} from './theme.js'
@@ -35,12 +36,12 @@ function fresh() {
 function example() {
   const members = ['codex','claude','agy'].map(member)
   const answers = [
-    t('先测量，再决定改什么。我会录一次慢速网络下的加载过程，找到最大的可见元素，检查它是否在等待脚本执行。',
-      'I’d start with a trace on a slow network. Identify the largest visible element and check whether it waits for JavaScript.'),
-    t('如果首屏大图是瓶颈，直接在 HTML 中声明它并提供响应式尺寸。首屏以外的图片可以延迟加载。',
-      'If the hero image is the bottleneck, put it in the HTML and provide responsive sizes. Lazy-load images below the fold.'),
-    t('建议用同一台设备、同一网络各测五次，比较修改前后的中位数，同时检查页面布局有没有跳动。',
-      'Run five tests on the same device and connection. Compare medians before and after the change and check for layout shifts.'),
+    t('**先测量，再决定改什么。** 我会录一次慢速网络下的加载过程，找到最大的可见元素，检查它是否在等待脚本执行。',
+      '**Start with a trace on a slow network.** Identify the largest visible element and check whether it waits for JavaScript.'),
+    t('如果首屏大图是瓶颈，直接在 `HTML` 中声明它并提供响应式尺寸。首屏以外的图片可以延迟加载。',
+      'If the hero image is the bottleneck, put it in the `HTML` and provide responsive sizes. Lazy-load images below the fold.'),
+    t('用同一台设备和网络各测五次，比较修改前后的中位数。\n\n| 指标 | 检查重点 |\n| --- | --- |\n| LCP | 首屏主图是否更早出现 |\n| CLS | 图片加载时布局是否稳定 |',
+      'Run five tests on the same device and connection. Compare medians before and after the change.\n\n| Metric | What to check |\n| --- | --- |\n| LCP | Does the hero image appear sooner? |\n| CLS | Does the layout stay stable as images load? |'),
   ]
   return {...fresh(), id:'example', title:demoTitle, members, mode:'round',
     messages:[{text:demoTitle}, ...members.map((m,i) => ({name:m.name, harness:m.harness, key:m.key,
@@ -574,32 +575,6 @@ function render(keepScroll = false) {
     paintMessages(room.messages, position===null)
     if (position!==null) $('.stream').scrollTop = position
   }
-}
-
-// Treat replies as untrusted text. Only style headings, emphasis and code.
-function reply(text) {
-  const content = el('.content')
-  const lines = text.split('\n')
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]
-    if (line.startsWith('```')) {
-      const code = []
-      while (++i < lines.length && !lines[i].startsWith('```')) code.push(lines[i])
-      const source = code.join('\n')
-      content.append(el('.snippet', el('.bar', el('small', line.slice(3)), copy(source)), el('pre', source)))
-    } else {
-      const heading = /^#{1,6}\s+/.test(line)
-      const block = el(heading ? 'h3' : 'div')
-      for (const part of line.replace(/^#{1,6}\s+/, '').split(/(\x60[^\x60]+\x60|\*\*[^*]+\*\*)/g)) {
-        if (part.startsWith('**') && part.endsWith('**') && part.length > 4) block.append(el('strong',part.slice(2,-2)))
-        else if (part.startsWith('`') && part.endsWith('`') && part.length > 2) block.append(el('code',part.slice(1,-1)))
-        else block.append(part)
-      }
-      if (!line) block.append(el('br'))
-      content.append(block)
-    }
-  }
-  return content
 }
 
 function messageRow(m) {

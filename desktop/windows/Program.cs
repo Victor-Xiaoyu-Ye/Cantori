@@ -238,7 +238,7 @@ internal sealed class MainWindow : Form
         core.Settings.AreDefaultScriptDialogsEnabled = false;
         core.NavigationStarting += (_, e) => e.Cancel = !Local(e.Uri, true);
         core.FrameNavigationStarting += (_, e) => e.Cancel = true;
-        core.NewWindowRequested += (_, e) => e.Handled = true;
+        core.NewWindowRequested += OpenReplyLink;
         core.LaunchingExternalUriScheme += (_, e) => e.Cancel = true;
         core.DownloadStarting += SaveMarkdown;
         core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
@@ -249,6 +249,38 @@ internal sealed class MainWindow : Form
                 e.Response = environment.CreateWebResourceResponse(null, 403, "Forbidden", "");
         };
         core.ScriptDialogOpening += ScriptDialog;
+    }
+
+    void OpenReplyLink(object sender, CoreWebView2NewWindowRequestedEventArgs e)
+    {
+        // Never create a second WebView. Only hand a clicked web link from
+        // our local document to the system browser, without a command line.
+        e.Handled = true;
+        if (closing || !e.IsUserInitiated || !Local(browser.CoreWebView2.Source, true)) return;
+        try
+        {
+            if (!Local(e.OriginalSourceFrameInfo?.Source, true)) return;
+        }
+        catch (NotImplementedException) { return; } // Older runtimes cannot verify the source.
+        var target = e.Uri;
+        if (String.IsNullOrEmpty(target) || target.Length > 8192 ||
+            !Uri.TryCreate(target, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != "https" && uri.Scheme != "http") || uri.Host.Length == 0 ||
+            uri.UserInfo.Length != 0 || Local(target)) return;
+        BeginInvoke(new Action(() =>
+        {
+            if (closing || !Local(browser.CoreWebView2.Source, true)) return;
+            try
+            {
+                using (Process.Start(new ProcessStartInfo {
+                    FileName = uri.AbsoluteUri, UseShellExecute = true, WorkingDirectory = Environment.SystemDirectory
+                })) { }
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                MessageBox.Show(this, T("Could not open the browser.", "无法打开浏览器。"), Title);
+            }
+        }));
     }
 
     bool LocalBlob(string url) => url != null && url.StartsWith("blob:", StringComparison.Ordinal)

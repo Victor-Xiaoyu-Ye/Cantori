@@ -4,6 +4,11 @@
 
 Release history for Cantori and the upstream [Harness Mux](https://github.com/xukp20/harness-mux) engine.
 
+## [1.4.7] - 2026-12-28
+
+- Read Markdown tables, headings, lists, quotes, links and highlighted code in live replies, original conversations and import previews. Scroll wide tables independently, copy a code block or keep the original Markdown when copying a reply or exporting a meeting.
+- Replies render offline. HTML is displayed as text. External images appear as links and only open on request.
+
 ## [1.4.6] - 2026-12-26
 
 - Choose a local folder on first installation on Windows. Manual and automatic upgrades keep the installed location, including the original Harness Mux folder.

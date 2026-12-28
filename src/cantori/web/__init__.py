@@ -19,8 +19,11 @@ ASSETS = {
     "/welcome.css": ("welcome.css", "text/css"),
     **{f"/{k}.svg": (f"{k}.svg", "image/svg+xml") for k in (
         "codex", "claude", "agy", "dsh", "pi", "cursor", "opencode", "copilot", "gemini-cli", "qwen", "droid")},
+    "/reply.css": ("reply.css", "text/css"),
     "/style.css": ("style.css", "text/css"),
-    **{f"/{name}.js": (f"{name}.js", "text/javascript") for name in ("app", "views", "ui", "welcome", "flow", "context", "updates", "theme")},
+    **{f"/{name}.js": (f"{name}.js", "text/javascript") for name in (
+        "reply", "highlight", "markdown-it", "lowlight",
+        "app", "views", "ui", "welcome", "flow", "context", "updates", "theme")},
 }
 MAX_BODY = 8 * 1024 * 1024
 

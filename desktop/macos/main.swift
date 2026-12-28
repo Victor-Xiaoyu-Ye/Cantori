@@ -272,8 +272,25 @@ private final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelega
             && origin.host == "127.0.0.1" && origin.port == port
     }
 
+    // Reply links target a new window. Never let an external page enter the
+    // web view or share the local document's capabilities.
+    private func openReplyLink(_ action: WKNavigationAction) {
+        guard !closing, !failed, trusted(action.sourceFrame), action.targetFrame == nil,
+              action.navigationType == .linkActivated, !action.shouldPerformDownload,
+              action.request.httpMethod == "GET", let url = action.request.url,
+              url.absoluteString.utf8.count <= 8192, url.scheme == "https" || url.scheme == "http",
+              let host = url.host, !host.isEmpty, url.user == nil, url.password == nil,
+              !(host == "127.0.0.1" && url.port == port) else { return }
+        NSWorkspace.shared.open(url)
+    }
+
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if action.targetFrame == nil {
+            decisionHandler(.cancel)
+            openReplyLink(action)
+            return
+        }
         guard action.targetFrame?.isMainFrame == true, let url = action.request.url else {
             return decisionHandler(.cancel)
         }
@@ -335,7 +352,10 @@ private final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelega
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { fail() }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
-                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? { nil }
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        openReplyLink(navigationAction)
+        return nil
+    }
 
     func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
                  defaultText: String?, initiatedByFrame frame: WKFrameInfo,
