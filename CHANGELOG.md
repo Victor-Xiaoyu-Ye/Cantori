@@ -4,6 +4,11 @@
 
 Release history for Cantori and the upstream [Harness Mux](https://github.com/xukp20/harness-mux) engine.
 
+## [1.5.1] - 2026-12-29
+
+- Sent messages and replies show a copy button and local time. Older messages include their date. A dash indicates an unavailable timestamp.
+- Restore undelivered messages to a draft, including in reopened meetings. Continue a locked Codex thread on a branch or retry after release. If an interrupted Antigravity CLI turn returned no session ID, confirm a new session in the original project. The transcript stays intact. Nothing is resent automatically.
+
 ## [1.5.0] - 2026-12-29
 
 - Select text or table rows to quote them or ask another participant to review them. Review requests start as editable drafts. Click a quote to return to its source.

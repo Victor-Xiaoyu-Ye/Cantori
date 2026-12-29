@@ -67,7 +67,7 @@ main[inert] .flow { display:none }
 .sample-heading h2 { font-size:19px; margin:14px 0 5px; max-height:86px; overflow:auto }
 .sample { padding:22px 27px; mask-image:linear-gradient(transparent,black 16px,black) }
 .preview-message { margin-bottom:20px }
-.preview-message > strong { font-size:13px; color:var(--active) }
+.preview-message .message-meta strong { font-size:13px; color:var(--active) }
 .preview-message > p { margin-top:5px; line-height:1.75 }
 .notice { font-size:12px; color:var(--warn); margin-top:8px; overflow-wrap:anywhere }
 .pick-actions small { font-size:13px }

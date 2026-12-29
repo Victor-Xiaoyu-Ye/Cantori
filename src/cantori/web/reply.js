@@ -1,7 +1,7 @@
 // Agent output is untrusted. Use the parser only for tokens. Never render its
 // HTML, copy arbitrary attributes, or fetch resources mentioned in a reply.
 import MarkdownIt from './markdown-it.js'
-import { el, copy, t, btn, icon, toast } from './ui.js'
+import { el, copy, t, btn, icon, toast, writeClipboard } from './ui.js'
 import { fileLink, inlineFile, imagePreview } from './media.js'
 import { installMath, renderMath, diagram } from './rich.js'
 
@@ -137,7 +137,7 @@ function tableFrame(table) {
     // Treat a cell starting with a spreadsheet formula as literal text.
     const literal = value => /^[=+@-]/.test(value) && !/^[+-]?\d+(?:\.\d+)?%?$/.test(value) ? "'"+value : value
     const rows = Array.from(table.rows,row=>rowValues(row).map(literal).join('\t'))
-    await navigator.clipboard.writeText(rows.join('\n'))
+    await writeClipboard(rows.join('\n'))
     toast(t('已复制表格，可直接粘贴到电子表格','Table copied. Paste it into a spreadsheet.'))
   },icon('copy',15))
   return el('.table-frame',viewport,action)

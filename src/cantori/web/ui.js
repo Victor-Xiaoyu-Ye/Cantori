@@ -106,10 +106,75 @@ export function btn(cls, label, action, ...body) {
 
 export const tool = (key, label, action) => btn('tool', label, action, icon(key))
 export const primary = (text, action) => btn('primary', text, action, text)
+// Some embedded views have no async clipboard API. Keep the fallback inside
+// the user's click and the active modal. It never reads the clipboard.
+export async function writeClipboard(text) {
+  if (navigator.clipboard?.writeText) {
+    try { return await navigator.clipboard.writeText(text) }
+    catch { /* Try the editor copy operation in the focused document. */ }
+  }
+  const previous = document.activeElement
+  const field = el('textarea.clipboard-text',{value:text,readOnly:true,tabIndex:-1})
+  const container = $('dialog[open]') || document.body
+  container.append(field)
+  try {
+    field.focus({preventScroll:true})
+    field.select()
+    if (document.execCommand?.('copy')) return
+  } finally {
+    field.remove()
+    previous?.focus({preventScroll:true})
+  }
+  throw Error(t('无法复制，请选中文字后按 ⌘C 或 Ctrl+C','Select the text and press ⌘C or Ctrl+C to copy'))
+}
+
 export const copy = text => tool('copy', t('复制','Copy'), async () => {
-  await navigator.clipboard.writeText(text)
+  await writeClipboard(typeof text==='function' ? text() : text)
   toast(t('已复制','Copied'))
 })
+
+const localDate = options => new Intl.DateTimeFormat(document.documentElement.lang,options)
+const hours = {hour:'2-digit',minute:'2-digit'}
+const day = {month:'short',day:'numeric',...hours}
+const today = localDate(hours), earlier = localDate(day), older = localDate({year:'numeric',...day})
+const exact = localDate({dateStyle:'full',timeStyle:'long'})
+let midnight
+
+function shortTime(date) {
+  const now = new Date()
+  // A meeting can stay open overnight. Only touch mounted timestamps, once
+  // at local midnight, without replacing any of the surrounding replies.
+  if (!midnight) {
+    midnight = setTimeout(()=>{
+      midnight = null
+      for (const node of document.querySelectorAll('time.message-time')) {
+        node.textContent = shortTime(new Date(node.dateTime))
+      }
+    },new Date(now).setHours(24,0,0,0)-now.getTime())
+  }
+  const format = date.getFullYear()!==now.getFullYear() ? older :
+    date.toDateString()===now.toDateString() ? today : earlier
+  return format.format(date)
+}
+
+function messageTime(ms) {
+  const date = new Date(ms)
+  if (!Number.isFinite(ms) || ms<=0 || !Number.isFinite(date.getTime())) {
+    const unavailable = t('原记录没有时间戳','No timestamp in the original message')
+    const empty = el('span.message-time',{title:unavailable},'—')
+    empty.setAttribute('aria-label',unavailable)
+    return empty
+  }
+  return el('time.message-time',{dateTime:date.toISOString(),title:exact.format(date)},shortTime(date))
+}
+
+export function messageTools(message,text=message.text) {
+  const timestamp = messageTime(message.receivedAt || message.time)
+  if (!text) return [timestamp]
+  const button = copy(text)
+  button.classList.add('message-copy')
+  return [timestamp,button]
+}
 
 export const product = document.title
 export const brand = () => el('.line.wordmark',el('img',{src:'/mark.svg',alt:''}),product)

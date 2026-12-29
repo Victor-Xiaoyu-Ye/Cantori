@@ -320,3 +320,12 @@ pre { padding:12px; background:var(--side); border-radius:10px; max-height:32vh;
 @media(max-width:520px) {
   .welcome-top .update-entry { font-size:0; gap:0 }
 }
+
+.problem.recovery { color:var(--ink); display:flex; flex-wrap:wrap; align-items:center; gap:7px 12px }
+.recovery > span { flex:1 1 260px }
+.recovery details { color:var(--muted); font-size:12px }
+.recovery details[open] { flex-basis:100% }
+.recovery summary { cursor:pointer }
+.recovery .recover-turn { background:var(--card); border:1px solid var(--line) }
+.recovery-choice,.recovery-note { margin-top:6px }
+.recovery :is(details,summary) { padding:0; border:0; font-weight:400 }

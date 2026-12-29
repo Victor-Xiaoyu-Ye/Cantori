@@ -1,4 +1,4 @@
-import { api, avatar, btn, clock, close, el, icon, modal, names, t, tool } from './ui.js'
+import { api, avatar, btn, close, el, icon, messageTools, modal, names, t, tool } from './ui.js'
 import { sourceButton } from './reply.js'
 import {availability, sourceLabel} from './welcome.js'
 
@@ -7,7 +7,7 @@ const selected = new WeakMap()
 const pending = t('正在读取会话…','Reading conversation…')
 
 export function blocked(env, m) {
-  if (!m.origin) return ''
+  if (!m.origin || (m.continuedFrom && m.session)) return ''
   const cached = records.get(m)
   if (cached?.error) return cached.error
   if (!cached?.data) return pending
@@ -35,8 +35,6 @@ export function contextPanel(env, room, reply, transfer, update, assignProject) 
   let expanded = false
   let current = selected.get(room)
   if (!people.includes(current)) current = people[0]
-  const date = new Intl.DateTimeFormat(document.documentElement.lang,{month:'short',day:'numeric'})
-  const at = ms => Number.isFinite(ms) ? date.format(ms) + '  ' + clock(ms) : ''
 
   function drawTabs() {
     tabs.replaceChildren(...people.map(p=>btn('thread'+(p===current?'.active':''),p.originTitle,()=>{
@@ -62,7 +60,9 @@ export function contextPanel(env, room, reply, transfer, update, assignProject) 
         el('small',record ? source + ' · ' + rows.length : source)))
     details.ontoggle = ()=>{ if (details.isConnected) expanded=details.open }
     const notice = el('.context-tools.bar')
-    const status = reason || t('沿用原会话上下文','Resume with original context')
+    const status = m.continuedFrom && m.session ?
+      t('保留原对话，当前使用新会话','Original history kept. Messaging the new session.') :
+      reason || t('沿用原会话上下文','Resume with original context')
     notice.append(el('.line',icon(reason?'alert':'link',14),status))
     if (record?.needsProject && !m.session) {
       const locate = m.cwd ? t('更改目录','Change folder') : t('确认原项目','Locate original project')
@@ -82,8 +82,8 @@ export function contextPanel(env, room, reply, transfer, update, assignProject) 
         rows.forEach((msg,index)=>{
           const content = msg.role==='user' ? null : reply(msg.text,m)
           const row = content ? el('.answer',avatar(m.harness,m.agent),el('.grow',
-            el('.line',el('strong',m.name),msg.time ? el('small',at(msg.time)) : null,sourceButton(content)),content)) :
-            el('.question',el('.bubble',msg.text))
+            el('.line.message-meta',el('strong.cut',m.name),messageTools(msg),sourceButton(content)),content)) :
+            el('.question',el('.bubble',msg.text),el('.line.message-meta',messageTools(msg)))
           row.dataset.original = String(index)
           row.dataset.speaker = m.key
           details.append(row)
@@ -124,6 +124,17 @@ export function contextPanel(env, room, reply, transfer, update, assignProject) 
     if (member===current) draw(true)
     else drawTabs()
     update()
+  }
+  // A native session may have been busy, starting or disconnected when
+  // this window opened. Recheck it before ruling out an intended recipient.
+  panel.recheck = async m=>{
+    if (!people.includes(m) || !blocked(env,m)) return
+    const current = records.get(m)
+    if (current?.promise) await current.promise
+    else {
+      readOriginal(m,ready)
+      await records.get(m).promise
+    }
   }
   for (const m of people) {
     if (!records.has(m)) readOriginal(m,ready)

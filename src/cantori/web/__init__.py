@@ -22,7 +22,7 @@ ASSETS = {
     **{f"/{name}.css": (f"{name}.css", "text/css") for name in ("reply", "rich", "media", "reading")},
     "/style.css": ("style.css", "text/css"),
     **{f"/{name}.js": (f"{name}.js", "text/javascript") for name in (
-        "reading", "citations", "live", "media", "rich", "math-engine", "diagram-engine",
+        "reading", "recovery", "citations", "live", "media", "rich", "math-engine", "diagram-engine",
         "reply", "highlight", "markdown-it", "lowlight",
         "app", "views", "ui", "welcome", "flow", "context", "updates", "theme")},
 }

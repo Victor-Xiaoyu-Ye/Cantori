@@ -38,13 +38,17 @@ test('Markdown from preview to meeting, partial answer, export and reload', {tim
   const url = new URL(value.match(/http:\/\/\S+/)[0])
   const browser = await chromium.launch({channel:'chrome'})
   t.after(()=>browser.close())
-  const page = await browser.newPage({locale:'zh-CN'})
+  const page = await browser.newPage({locale:'zh-CN',timezoneId:'Asia/Shanghai'})
+  await page.clock.install({time:new Date('2025-03-03T15:57:00Z')})
   const issues = []
   page.on('pageerror',e=>issues.push(e.message))
   page.setDefaultTimeout(6000)
   await page.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:s=>window.copied=s}}))
 
   const origin = {source:'codex',nativeId:'sample'}
+  const oldTime = Date.UTC(2020,1,2,20,5,6)
+  const original = [{role:'user',text:'之前的问题',time:oldTime},
+    {role:'assistant',text:table+'\n\n旧对话',time:oldTime+90000}]
   const record = {id:'r1',title:'界面评审',cwd:home,origin,agents:['Codex'],revision:1}
   const member = {key:'c',name:'Codex',harness:'codex',origin,originTitle:record.title,cwd:home}
   let room = {members:[member],messages:[],title:record.title,cwd:home,mode:'parallel'}
@@ -55,7 +59,7 @@ test('Markdown from preview to meeting, partial answer, export and reload', {tim
       case 'init': return {welcomed:linked,cwd:home,theme:'system',drivers:{codex:{installed:true}},sources:{codex:[]},profiles:[],followed:[]}
       case 'history': return linked ? [record] : []
       case 'native.list': return [{...origin,cwd:home,title:record.title,updated:1}]
-      case 'native.preview': return {...origin,messages:[{role:'assistant',text:table+'\n\n旧对话'}]}
+      case 'native.preview': return {...origin,messages:original}
       case 'native.link': linked=true; return [record.id]
       case 'workspace.focus': return {}
       case 'load': return {...record,room}
@@ -80,6 +84,19 @@ test('Markdown from preview to meeting, partial answer, export and reload', {tim
     return route.continue()
   })
   const loc = selector=>page.locator(selector)
+  async function checkMessage(row,message) {
+    await page.mouse.move(0,0)
+    const time = row.locator('time.message-time')
+    const stamp = message.receivedAt || message.time
+    assert.equal(await time.getAttribute('datetime'),new Date(stamp).toISOString())
+    assert.match(await time.getAttribute('title'),/\d+:\d+:\d+/)
+    assert.match(await time.innerText(),/\d+:\d+/)
+    const button = row.locator('.message-copy')
+    assert.equal(await button.evaluate(b=>getComputedStyle(b).opacity),'1')
+    await page.evaluate(()=>{window.copied=null})
+    await button.click()
+    assert.equal(await page.evaluate(()=>window.copied),message.text)
+  }
   async function checkTable(parent) {
     const grid = loc(parent+' table')
     await grid.waitFor()
@@ -89,9 +106,14 @@ test('Markdown from preview to meeting, partial answer, export and reload', {tim
   await page.goto(url.href)
   await loc('.proceed:enabled').click()
   await checkTable('.preview-message')
+  await checkMessage(loc('.preview-message').first(),original[0])
+  await checkMessage(loc('.preview-message').last(),original[1])
+  assert.match(await loc('.preview-message time').first().innerText(),/2020.*2.*3.*04:05/)
   await loc('.pick-tick').click()
   await loc('.pick-actions .primary').click()
   await checkTable('.history-block .answer')
+  await checkMessage(loc('.history-block .question'),original[0])
+  await checkMessage(loc('.history-block .answer'),original[1])
   await loc('#prompt').fill(question)
   await loc('.send').click()
   await loc('dialog .primary').click()
@@ -99,10 +121,13 @@ test('Markdown from preview to meeting, partial answer, export and reload', {tim
   const content = loc(answer+' .content')
   await checkTable(answer)
   assert.equal(await content.locator('pre').innerText(),'const partial =')
+  await checkMessage(loc('.messages .question'),room.messages[0])
+  await checkMessage(loc(answer),{...room.messages[1],text:table+'\n\n```js\nconst partial ='})
   finish()
   await loc('.node[data-state=completed]').waitFor()
   await checkTable(answer)
   assert.equal(room.messages.at(-1).text,reply)
+  assert.ok(room.messages.at(-1).receivedAt>=room.messages.at(-1).time)
   assert.equal(await loc('.messages .bubble').innerText(),question)
   await content.locator('pre .hljs-keyword').waitFor()
   assert.equal(await content.locator('pre').innerText(),code)
@@ -119,14 +144,40 @@ test('Markdown from preview to meeting, partial answer, export and reload', {tim
   await loc('header [aria-label="导出 Markdown"]').click()
   const md = await readFile(await (await download).path(),'utf8')
   assert.ok(md.includes(reply) && md.includes(question) && !md.includes('旧对话'))
+  const sentTime = loc('.messages .question time')
+  assert.equal(await sentTime.innerText(),'23:57')
+  await page.clock.fastForward(4*60*1000)
+  assert.match(await sentTime.innerText(),/3月3日.*23:57/)
   await page.reload()
   await checkTable(answer)
+  assert.match(await sentTime.innerText(),/3月3日.*23:57/)
+  await checkMessage(loc('.messages .question'),room.messages[0])
+  await checkMessage(loc(answer),room.messages[1])
   assert.equal(sends,1)
   assert.equal(reads,2)
 
   await page.emulateMedia({colorScheme:'dark'})
   await loc('html.dark').waitFor()
   await page.setViewportSize({width:390,height:844})
+  await page.evaluate(()=>{
+    navigator.clipboard.writeText=undefined
+    document.execCommand=command=>{
+      if (command!=='copy') throw Error(command)
+      const field = document.activeElement
+      window.copied=field.value.slice(field.selectionStart,field.selectionEnd)
+      return true
+    }
+  })
+  await checkMessage(loc('.messages .question'),room.messages[0])
+  await page.evaluate(()=>{navigator.clipboard.writeText=async()=>{throw Error('Clipboard API unavailable')}})
+  await checkMessage(loc(answer),room.messages[1])
+  assert.equal(await loc('.clipboard-text').count(),0)
+  const missing = await page.evaluate(async()=>{
+    const {messageTools} = await import('/ui.js')
+    const [timestamp,button] = messageTools({text:'No recorded date'})
+    return {date:timestamp.hasAttribute('datetime'),name:timestamp.getAttribute('aria-label'),copy:!!button}
+  })
+  assert.deepEqual(missing,{date:false,name:'原记录没有时间戳',copy:true})
   const checks = await page.evaluate(async table=>{
     const {reply} = await import('/reply.js')
     const row='| 数据 '.repeat(14)+'|'

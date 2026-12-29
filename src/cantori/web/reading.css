@@ -2,6 +2,13 @@
 [hidden] { display:none !important }
 .desk { position:relative }
 .stream { overflow-anchor:none; min-height:0 }
+.clipboard-text { position:fixed; top:0; left:0; width:1px; height:1px; opacity:0; pointer-events:none }
+.message-meta { gap:8px; min-height:28px }
+.message-time { flex:none; font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap }
+.message-meta .message-copy { min-width:28px; padding:6px; margin-inline-start:-3px; opacity:1 }
+.message-copy svg { width:16px; height:16px }
+.question > .message-meta { margin-top:-3px }
+.question:has(.message-meta) { margin-bottom:16px }
 .content .table-frame { position:relative; margin:.82em 0 }
 .content .table-scroll { margin:0 }
 .table-frame th:last-child { padding-inline-end:2.5em }
@@ -19,7 +26,7 @@
 .fold[aria-expanded=false] svg { transform:rotate(-90deg) }
 .snippet:has(pre[hidden]) .bar { border:0 }
 @media (hover:hover) {
-  .answer:not(:hover,:focus-within) .grow > .line :is(.tool,.show-source:not([aria-pressed=true])),
+  .answer:not(:hover,:focus-within) .grow > .line .show-source:not([aria-pressed=true]),
   .table-frame:not(:hover,:focus-within) .grid-copy { opacity:0; pointer-events:none }
 }
 .selection-tools,.find-box,.topic-list {

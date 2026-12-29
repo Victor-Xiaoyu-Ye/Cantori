@@ -1,4 +1,4 @@
-import { $, btn, el, icon, t, toast, tool } from './ui.js'
+import { $, btn, el, icon, t, toast, tool, writeClipboard } from './ui.js'
 import { originals } from './context.js'
 import { rowValues } from './reply.js'
 
@@ -105,7 +105,7 @@ export function selectionTools(getRoom,stage,review) {
     const cite = table && first!==last ? t('引用表格行','Quote rows') : t('引用','Quote')
     const ask = t('邀请复核','Ask for review')
     bar.replaceChildren(btn('selection-copy',copy,async()=>{
-      await navigator.clipboard.writeText(text)
+      await writeClipboard(text)
       hide()
       toast(t('已复制','Copied'))
     },icon('copy',15)))

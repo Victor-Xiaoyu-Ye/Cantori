@@ -1,4 +1,4 @@
-import { $, api, avatar, brand, btn, clock, close, copy, el, icon, id, input, label, modal,
+import { $, api, avatar, brand, btn, close, messageTools, el, icon, id, input, label, modal,
   names, primary, product, agentName, shortPath, t, toast, tool, select } from './ui.js'
 import { bus, commands, editMember, guide, invite, meetingSearch, member, sessions } from './views.js'
 
@@ -7,6 +7,7 @@ import {field} from './flow.js'
 import { reply, sourceButton, updateReply } from './reply.js'
 import { selectionTools, quoteChip, quotePreview, quotedText, locate } from './citations.js'
 import { reading, findLabel } from './reading.js'
+import { recoveryNotice, recoveryPlans, branch, refusal } from './recovery.js'
 import { followTurn, visibleText } from './live.js'
 import {blocked, contextPanel, excerptDialog} from './context.js'
 import {checkUpdates, updateButton} from './updates.js'
@@ -396,14 +397,18 @@ function indicators() {
   const waiting = new Set(room.members.map(m=>m.key))
   for (let i=room.messages.length-1; i>=0 && waiting.size; i--) {
     const msg = room.messages[i]
-    if (waiting.delete(msg.key)) latest.set(msg.key,msg.status)
+    if (waiting.delete(msg.key)) latest.set(msg.key,msg)
   }
   const states = new Map()
   for (const m of room.members) {
     const reason = blocked(env,m)
-    const state = reason ? 'blocked' : latest.get(m.key) || 'idle'
+    const last = latest.get(m.key)
+    const state = reason ? 'blocked' : last?.status || 'idle'
+    const failure = refusal(last)
     const note = state==='pending' ? t('发言中…','Responding…') :
-      reason || m.role || m.originTitle || (m.fork ? t('发言时创建分支','Fork on send') : m.session ?
+      reason || (failure==='fresh' ? t('需要新会话','New session needed') :
+        failure ? t('原会话被占用','Thread in use') : '') ||
+      (m.continuedFrom && m.harness==='codex' && t('正在分支中继续','Using a branch')) || m.role || m.originTitle || (m.fork ? t('发言时创建分支','Fork on send') : m.session ?
         t('已连接会话','Linked session') : m.model || m.agent || t('默认模型','Default model'))
     states.set(m.key,{state,note})
   }
@@ -628,7 +633,13 @@ function render(keepScroll = false) {
   header()
   if (keepScroll && reader && $('.bottom')) {
     refreshComposer()
-    for (const control of document.querySelectorAll('.refresh-turn')) control.disabled = busy
+    // The prompt and earlier replies remain mounted during a new round.
+    // Retire recovery actions whose recipient has since received another turn.
+    for (const notice of document.querySelectorAll('.messages .recovery')) {
+      const msg = room.messages[notice.closest('.answer').dataset.index]
+      if (msg) notice.replaceWith(recoveryNotice(room,msg,restorePrompt))
+    }
+    for (const control of document.querySelectorAll('.refresh-turn,.recover-turn')) control.disabled = busy
     return
   }
   reader?.dispose()
@@ -663,7 +674,8 @@ function render(keepScroll = false) {
 
 function messageRow(m,old) {
   if (!m.harness) return el('.question', m.to ? el('small', '@ ' + m.to) : null,
-    m.quote ? quoteChip(m.quote,showSource) : null,el('.bubble', m.text))
+    m.quote ? quoteChip(m.quote,showSource) : null,el('.bubble', m.text),
+    el('.line.message-meta',messageTools(m,quotedText(m.text,m.quote))))
   const pending = m.status === 'pending'
   const more = m.turn && !pending && !['completed','interrupted','failed'].includes(m.status)
   const state = {paused:t('读取暂停','Paused'), unconfirmed:t('发送未确认，请先检查会话','Unconfirmed. Check the session before resending.'),
@@ -677,13 +689,14 @@ function messageRow(m,old) {
   else if (text) content = reply(text,scope,pending)
   else content = null
   const status = pending && (m.turn ? text ? t('发言中…','Responding…') : t('思考中…','Thinking…') : t('正在发送…','Sending…'))
-  const line = el('.line',el('strong.cut', m.name),m.time ? el('small',clock(m.time)) : null,
+  const line = el('.line.message-meta',el('strong.cut', m.name),
+    messageTools(m,content ? ()=>visibleText(m) : null),
     status ? el('small.working',status) : null,
-    !pending && content ? [copy(m.text),sourceButton(content)] : null)
+    !pending && content ? sourceButton(content) : null)
   const tail = [
     m.status === 'completed' && !m.text ? el('small',t('本轮无文本回复','No text returned')) : null,
     m.gaps ? el('small',t('部分历史已不可用','Some history is unavailable')) : null,
-    !pending && m.status !== 'completed' ? el('.problem', state + (m.error ? ' · ' + m.error : ''),
+    !pending && m.status !== 'completed' ? recoveryNotice(room,m,restorePrompt) || el('.problem', state + (m.error ? ' · ' + m.error : ''),
       m.request ? el('small','request-id  ' + m.request) : null,
       more ? btn('soft.refresh-turn',action, async () => {
         const owner = room
@@ -693,7 +706,7 @@ function messageRow(m,old) {
         queueMessage(m)
         await persist()
       },icon('round',15), action) : null) : null]
-  const retry = tail.at(-1)?.querySelector('.refresh-turn')
+  const retry = tail.at(-1)?.querySelector('.refresh-turn,.recover-turn')
   if (retry) retry.disabled = busy
   if (old) {
     if (content) content.hidden = false
@@ -724,11 +737,30 @@ function queueMessage(msg) {
   })
 }
 
-function submit(text = draft, summary = false) {
-  if (!text.trim() || busy) return
+function restorePrompt(prompt,recipient) {
+  if (busy || !room.messages.includes(prompt)) return
+  if ((draft.trim() || quote) && (prompt.text!==draft || quote!==(prompt.quote || null)))
+    return toast(t('请先处理输入框中的草稿。','Save or clear the current draft first.'))
+  draft = prompt.text
+  stageQuote(prompt.quote || null,recipient)
+}
+
+let checking = false
+async function submit(text = draft, summary = false) {
+  if (!text.trim() || busy || checking) return
   if (quotedText(text,summary ? null : quote).length>40000) return toast(t('请缩短到 40,000 字符内','Limit the message to 40,000 characters'))
   if (!room.members.length) return modify(invite)
   const intended = room.members.filter(m=>!target || m.key===target)
+  const owner = room, to = target, ref = quote
+  const panel = $('.original')
+  let plans
+  checking = true
+  try {
+    await Promise.all(intended.map(m=>panel?.recheck?.(m)))
+    plans = await recoveryPlans(owner,intended)
+  } finally { checking = false }
+  if (owner!==room || busy || to!==target || quote!==ref || (!summary && text!==draft) || $('dialog').open ||
+      intended.some(m=>!room.members.includes(m))) return
   const recipients = intended.filter(m=>!blocked(env,m))
   const inactive = intended.filter(m=>blocked(env,m))
   if (!recipients.length) {
@@ -737,19 +769,21 @@ function submit(text = draft, summary = false) {
       el('p',t('可在原对话下方带节选新开会话，或连接后刷新。','Start a new chat with an excerpt below the original thread, or reconnect and refresh.')),
       primary(t('返回','Back'),close))
   }
-  if (!confirmed || inactive.length) {
+  if (!confirmed || inactive.length || plans.size) {
     const start = inactive.length ? t('仅向可用成员发送','Send to available agents only') : t('确认发送','Confirm and send')
     modal(t('确认会议设置','Review meeting'), el('code',room.cwd),
       quote && !summary ? el('div',el('small',quote.from),quotePreview(quote)) : null,
       ...inactive.map(m=>el('.notice',t('本轮跳过 ','Skipping ')+m.name+' · '+blocked(env,m))),
       ...recipients.map(m => el('.line', avatar(m.harness,m.agent),el('.grow',el('strong',m.name),
-        el('small', [names[m.harness], m.agent, m.originTitle, m.model, m['permission-mode'], m.cwd].filter(Boolean).join(' · '))))),
+        el('small', [names[m.harness]!==m.name && names[m.harness], m.agent, m.originTitle, m.model, m['permission-mode'],
+          m.cwd!==room.cwd && m.cwd].filter(Boolean).join(' · ')),
+        plans.get(m)?.control))),
       el('p',modeLabel[room.mode] + ' · ' + (room.mode === 'round' ?
         t('后续成员会收到本轮前面成员的回复节选。','Later members receive excerpts from earlier replies in this round.') :
         t('每位成员独立回答。','Each participant responds independently.'))),
       el('small',t('将使用本地 CLI 的权限，可能改动文件并产生费用。Codex 具有完整访问权限，无需逐次审批。会议以明文保存在本机。',
         'Uses CLI permissions. Agents may edit files and incur charges. Codex has full access without approval prompts. Meeting history is saved locally in plain text.')),
-      primary(start, () => { close(); confirmed = !inactive.length; return runRound(text, summary, recipients) }))
+      primary(start, () => { close(); confirmed = !inactive.length && !plans.size; return runRound(text, summary, recipients, plans) }))
     return
   }
   return runRound(text, summary, recipients)
@@ -776,6 +810,7 @@ async function read(msg) {
   msg.text = data.text
   msg.error = data.error ? (data.error.message || String(data.error)) : ''
   msg.gaps = data.gaps
+  if (msg.status==='pending' && data.status==='completed') msg.receivedAt = Date.now()
   msg.status = ['inProgress','running','starting','queued','active'].includes(data.status) ? 'pending' : data.status
 }
 
@@ -791,7 +826,7 @@ async function stop() {
   }
 }
 
-async function deliver(m, text, context) {
+async function deliver(m, text, context, route) {
   const msg = {key:m.key, harness:m.harness, name:m.name, agent:m.agent, time:Date.now(), request:id(), status:'pending'}
   room.messages.push(msg)
   live.add(msg)
@@ -808,13 +843,28 @@ async function deliver(m, text, context) {
       await persist()
       if (stopping) { msg.status = 'cancelled'; return }
     }
-    if (m.provider) msg.provider = m.provider
-    const action = m.fork ? 'fork' : m.session ? 'send' : 'create'
-    const receipt = await api(action, {...m, message, title:room.title.slice(0,80) + ' · ' + m.name,
-      cwd:room.cwd, request:msg.request})
+    if (route==='fork') {
+      msg.operation = 'branch'
+      msg.attemptedSession = m.session
+      await branch(m,persist)
+      if (stopping) { msg.status = 'cancelled'; return }
+    }
+    const fresh = route==='fresh'
+    const action = fresh ? 'create' : m.fork ? 'fork' : m.session ? 'send' : 'create'
+    const spec = fresh ? {harness:'agy',backend:'cli',model:m.model,effort:m.effort,'permission-mode':m['permission-mode']} : m
+    msg.operation = action
+    if (action==='send') msg.attemptedSession = m.session
+    if (spec.provider) msg.provider = spec.provider
+    const receipt = await api(action, {...spec, message, title:room.title.slice(0,80) + ' · ' + m.name,
+      cwd:m.cwd || room.cwd, request:msg.request})
     msg.session = receipt.sessionId || receipt.threadId || (action === 'send' ? m.session : null)
     msg.turn = receipt.turnId
     if (!msg.turn || !msg.session) throw new Error(t('缺少回合凭据，请先检查会话。','Missing receipt. Check the session before resending.'))
+    if (fresh) {
+      if (msg.session===m.session) throw new Error(t('无法确认新会话','Could not confirm the new session'))
+      m.continuedFrom = m.session
+      m.backend = 'cli'
+    }
     m.session = msg.session
     m.fork = false
     if (!m.origin) m.cwd ||= room.cwd
@@ -832,7 +882,7 @@ async function deliver(m, text, context) {
   }
 }
 
-async function runRound(text, summary, members) {
+async function runRound(text, summary, members, plans=new Map()) {
   if (busy || !text.trim()) return
   ++opening
   if (!members.length) return
@@ -842,7 +892,7 @@ async function runRound(text, summary, members) {
   busy = true
   stopping = false
   room.title ||= text.trim().split('\n')[0].slice(0, 56)
-  room.messages.push({text, ...(ref ? {quote:ref} : {}), to:target || members.length!==room.members.length ? members.map(m=>m.name).join(', ') : '', time:Date.now()})
+  room.messages.push({text, ...(summary ? {summary:true} : {}), ...(ref ? {quote:ref} : {}), to:target || members.length!==room.members.length ? members.map(m=>m.name).join(', ') : '', time:Date.now()})
   text = quotedText(text,ref)
   const offset = room.messages.length
   render()
@@ -850,10 +900,10 @@ async function runRound(text, summary, members) {
     if (room.mode === 'round') {
       for (const m of members) {
         if (stopping) break
-        await deliver(m, text, history || excerpts(room.messages.slice(offset)))
+        await deliver(m, text, history || excerpts(room.messages.slice(offset)),plans.get(m)?.route())
       }
     } else {
-      const results = await Promise.allSettled(members.map(m => deliver(m, text, history)))
+      const results = await Promise.allSettled(members.map(m => deliver(m, text, history,plans.get(m)?.route())))
       for (const r of results) if (r.status === 'rejected') toast(r.reason.message)
     }
   } finally {

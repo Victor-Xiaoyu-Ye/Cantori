@@ -12,7 +12,9 @@ import time
 from . import library
 from .live import TERMINAL, TurnProgress
 from .. import __version__
+from ..drivers.base import TERMINAL_SESSION_STATUSES
 from ..drivers.watch import extract_quiet_text
+from ..organization import is_thread_id
 from ..state import FileLock, atomic_json, build_hmux_subprocess_argv, read_json
 
 
@@ -150,6 +152,10 @@ class Workspace:
 
     def dispatch(self, data):
         op = field(data, "action")
+        if op == "branch":
+            return self.branch(data)
+        if op == "session.check":
+            return self.check_session(data)
         if op == "progress":
             return self.progress.poll(data.get("tickets"))
         if op == "media.preview":
@@ -246,6 +252,42 @@ class Workspace:
         if ticket := self.progress.open(harness, result, data["request"]):
             receipt["progress"] = ticket
         return receipt
+
+    def branch(self, data):
+        """Fork an idle Codex thread without sending a prompt or changing its provider."""
+        parent = field(data, "session")
+        request = field(data, "request")
+        if field(data, "harness") != "codex" or not is_thread_id(parent) or "message" in data:
+            raise ValueError("Expected a full Codex thread ID and no message")
+        # Other drivers can send an implicit prompt on fork. For Codex, omit
+        # --provider (destination override) and leave the first turn to send.
+        result = self.cli("fork", "--harness=codex", f"--session={parent}", f"--request-id={request}")
+        child = result.get("threadId") if isinstance(result, dict) else None
+        if (not is_thread_id(child) or child == parent
+                or result.get("requestId") != request or result.get("created") is not True
+                or result.get("status") not in (None, "completed")
+                or result.get("blocked") or result.get("partial") or result.get("ephemeral")
+                or result.get("turnId") or result.get("accepted")
+                or result.get("firstTurnRequested") is not False or result.get("implicitPrompt") is not False
+                or result.get("sourceThreadId", parent) != parent
+                or result.get("childId", child) != child or result.get("sessionId", child) != child):
+            raise RuntimeError("Unconfirmed Codex branch. Check the thread list before retrying.")
+        return {"sessionId": child, "provider": field(result, "provider")}
+
+    def check_session(self, data):
+        """Identify an interrupted first CLI turn without reconciling or writing state."""
+        sid = field(data, "session")
+        if field(data, "harness") != "agy" or sid in ("last", "latest"):
+            raise ValueError("Expected a local Antigravity session ID")
+        session = self.progress.store.read_session("agy", sid)
+        if (session and session.get("harness") == "agy" and session.get("sessionId") == sid
+                and session.get("backend", "cli") == "cli"
+                and isinstance(session.get("status"), str) and session["status"] in TERMINAL_SESSION_STATUSES
+                and not session.get("activeTurnId")
+                and type(session.get("turnCount")) is int and session["turnCount"] > 0
+                and not session.get("nativeSessionId")):
+            return {"recovery": "fresh"}
+        return {}
 
     def bus(self, op, data):
         bus, command = op.split(".")
