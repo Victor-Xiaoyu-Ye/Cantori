@@ -1,0 +1,26 @@
+.content .media-file { cursor:pointer }
+.content .media-file:has(code) { text-decoration:none }
+.content .media-file:has(code):hover { text-decoration:underline }
+.content .media-preview {
+  display:inline-flex; vertical-align:middle; font-size:.87em; padding:2px 6px;
+  color:var(--muted); gap:4px; overflow-wrap:anywhere; max-width:100%;
+}
+.content .media-image > a + .media-preview { margin-inline-start:.35em }
+.content [aria-busy] { opacity:.65; cursor:progress }
+.content .media-thumb { display:flex; padding:0; margin:.6em 0; overflow:hidden; cursor:zoom-in }
+.media-thumb canvas { max-width:100%; max-height:min(36vh,340px); height:auto; width:auto; object-fit:contain }
+dialog:has(.media-view) { width:min(94vw,960px) }
+dialog .media-view { min-width:0 }
+dialog .media-view > small { max-height:8vh; overflow:auto; margin-bottom:10px }
+.media-url { max-height:30vh; overflow:auto }
+.media-file-lines,.media-stage { overflow:auto; max-height:60vh; border-radius:10px; background:var(--side) }
+.media-file-lines { padding:12px 0; white-space:pre; tab-size:4; font-size:13px; line-height:1.65 }
+.media-file-lines > span { display:block; min-width:100%; width:max-content; padding-right:16px }
+.media-file-lines > span::before {
+  content:attr(data-line); display:inline-block; width:5em; margin-right:1.3em;
+  text-align:right; color:var(--muted); user-select:none; -webkit-user-select:none;
+}
+.media-file-lines > .current { background:var(--tint); box-shadow:inset 3px 0 var(--ink) }
+.media-stage .media-zoom { padding:0; margin:0 auto; cursor:zoom-in; max-width:100%; width:fit-content }
+.media-stage .media-zoom.actual { cursor:zoom-out; max-width:none }
+.media-zoom:not(.actual) canvas { width:auto; height:auto; max-width:100%; max-height:58vh; object-fit:contain }

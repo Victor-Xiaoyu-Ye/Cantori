@@ -4,6 +4,12 @@
 
 Release history for Cantori and the upstream [Harness Mux](https://github.com/xukp20/harness-mux) engine.
 
+## [1.5.0] - 2026-12-29
+
+- Select text or table rows to quote them or ask another participant to review them. Review requests start as editable drafts. Click a quote to return to its source.
+- Use **⌘F** or **Ctrl+F** to find messages, or jump between topics in long meetings. Replies update by block and long transcripts load in sections.
+- Read math and supported Mermaid diagrams, fold code, switch to Markdown source and copy tables to a spreadsheet. Preview project text files and images. External HTTPS images require confirmation before loading.
+
 ## [1.4.7] - 2026-12-28
 
 - Read Markdown tables, headings, lists, quotes, links and highlighted code in live replies, original conversations and import previews. Scroll wide tables independently, copy a code block or keep the original Markdown when copying a reply or exporting a meeting.

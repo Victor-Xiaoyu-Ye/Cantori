@@ -1,2 +1,2 @@
 """Local and multi-node multi-agent collaboration bus and provider-isolated Codex task runtime."""
-__version__ = "1.4.7"
+__version__ = "1.5.0"

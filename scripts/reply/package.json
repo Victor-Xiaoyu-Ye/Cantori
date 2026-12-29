@@ -9,7 +9,7 @@
   },
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test reply.test.mjs"
+    "test": "node --test reply.test.mjs live.test.mjs media.test.mjs reading.test.mjs"
   },
   "devDependencies": {
     "playwright-core": "1.66.1"

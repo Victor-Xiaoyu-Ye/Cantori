@@ -14,12 +14,14 @@
 <details>
 <summary><strong>安装或更新桌面版</strong></summary>
 
-**Cantori 1.4.7** · [Mac Apple Silicon](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-arm64.dmg) · [Mac Intel](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-x64.dmg) · [Windows x64](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-win-x64-setup.exe)
+**Cantori 1.5.0** · [Mac Apple Silicon](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-arm64.dmg) · [Mac Intel](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-x64.dmg) · [Windows x64](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-win-x64-setup.exe)
 
 - **macOS 13 或更高版本**　打开 DMG，把 Cantori 拖入「应用程序」或其他可写的本机文件夹，再从该目录打开。
 - **Windows 10 22H2 或 11**　首次安装时可点「浏览」选择位置，确认目录后点「安装」。以后升级沿用原目录。从开始菜单打开 Cantori。需要 .NET Framework 4.8 和 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。Windows 版为交叉编译，尚未在 Windows 实机验证完整界面。
 
-桌面版内置 Python。请在本机安装并登录要用的 Agent CLI。没有账号也可以先点「跳过，直接开始」，打开标有「示例」的会议体验界面。回复中的表格、任务清单、链接和代码高亮都在本机渲染。复制整条回复或导出会议时保留 Markdown 原文。
+桌面版内置 Python。请在本机安装并登录要用的 Agent CLI。没有账号也可以先点「跳过，直接开始」，打开标有「示例」的会议体验界面。选中回复片段即可引用，或邀请另一位成员复核。发送前可以编辑草稿。按 **⌘F** 或 **Ctrl+F** 在会议内查找。
+
+表格、代码、公式和支持的 Mermaid 图表都在本机渲染。悬停在表格上可复制到电子表格。复制整条回复或导出会议时保留 Markdown 原文。外部图片经确认后才会加载。
 
 Mac 版未经 Apple 公证，Windows 安装包没有 Authenticode 发布者签名，系统可能提示确认。安装前请核对[发布页的校验值](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest)。
 

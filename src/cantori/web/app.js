@@ -4,7 +4,10 @@ import { bus, commands, editMember, guide, invite, meetingSearch, member, sessio
 
 import {welcome, inProject} from './welcome.js'
 import {field} from './flow.js'
-import { reply } from './reply.js'
+import { reply, sourceButton, updateReply } from './reply.js'
+import { selectionTools, quoteChip, quotePreview, quotedText, locate } from './citations.js'
+import { reading, findLabel } from './reading.js'
+import { followTurn, visibleText } from './live.js'
 import {blocked, contextPanel, excerptDialog} from './context.js'
 import {checkUpdates, updateButton} from './updates.js'
 import {applyTheme, themePicker} from './theme.js'
@@ -19,10 +22,10 @@ const modeLabel = {parallel:t('并行讨论','Parallel'), round:t('圆桌讨论'
 const summarize = t('总结会议','Summarize')
 const demoTitle = t('如何缩短首屏加载时间？','How can we speed up first paint?')
 const records = () => [...historyRows, {id:'example', title:demoTitle}]
-const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
 const narrow = () => matchMedia('(max-width: 760px)').matches
 let opening = 0, discoveries = [], scanId = 0, scannedAt = 0
 let env, room, historyRows = [], draft = '', target = '', busy = false, stopping = false, confirmed = false
+let reader, quote = null
 let saves = Promise.resolve()
 const live = new Set()
 
@@ -136,6 +139,7 @@ async function openRoom(key, track=true) {
   }
   sessionStorage.current = key || ''
   draft = target = ''
+  quote = null
   confirmed = false
   document.body.classList.remove('show')
   render()
@@ -298,7 +302,7 @@ function header() {
   const lang = t('EN','中文')
   const switchLanguage = async () => {
     if (busy) return toast(t('请先结束当前发言','Finish the current round first'))
-    sessionStorage.languageDraft = JSON.stringify({draft, target, setup:room.title ? null : room})
+    sessionStorage.languageDraft = JSON.stringify({draft, target, quote, setup:room.title ? null : room})
     sessionStorage.language = t('en','zh')
     sessionStorage.current = room.title ? room.id : ''
     await saves
@@ -306,28 +310,33 @@ function header() {
   }
   const rename = t('重命名','Rename')
   const remove = t('删除会议','Delete meeting')
-  $('header').replaceChildren(
-    el('.line.grow', tool('menu', t('展开侧栏','Show sidebar'), toggle),
-      el('strong.cut', room.title || newTitle),
-      room.title && !demo ? tool('edit', rename, () => {
-        const title = input(rename, room.title)
-        modal(rename, title, primary(t('保存','Save'), async () => {
-          if (!title.value.trim()) return
-          room.title = title.value.trim()
-          close()
-          header()
-          await persist()
-        }))
-      }) : null),
-    room.title && !demo && !busy ? tool('folder', room.cwd, workdir) : '',
-    room.title ? tool('download', t('导出 Markdown','Export Markdown'), exportNotes) : '',
-    room.title && !demo && !busy ? tool('trash', remove, async () => {
+  const more = t('会议选项','Meeting options')
+  const settings = ()=>modal(more,
+    btn('row', rename, () => {
+      const title = input(rename, room.title)
+      modal(rename, title, primary(t('保存','Save'), async () => {
+        if (!title.value.trim()) return
+        room.title = title.value.trim()
+        close()
+        header()
+        await persist()
+      }))
+    },icon('edit'),rename),
+    btn('row',room.cwd,workdir,icon('folder'),el('span.cut',room.cwd)),
+    btn('row.danger',remove,async()=>{
       if (!confirm(t('删除本地会议记录？CLI 会话将保留。','Delete this meeting? Keeps all CLI sessions.'))) return
       await saves
       await api('delete', {id:room.id, revision:room.revision})
+      close()
       await openRoom()
       await refreshHistory()
-    }) : '',
+    },icon('trash'),remove))
+  $('header').replaceChildren(
+    el('.line.grow', tool('menu', t('展开侧栏','Show sidebar'), toggle),
+      el('strong.cut', room.title || newTitle),
+      room.title && !demo && !busy ? tool('tools',more,settings) : null),
+    room.title ? tool('search',findLabel,()=>reader?.find()) : null,
+    room.title ? tool('download', t('导出 Markdown','Export Markdown'), exportNotes) : null,
     el('.line.utilities', btn('lang', lang, switchLanguage, lang),
       themePicker(), tool('panel',t('团队面板','Team panel'),()=>document.body.classList.toggle(
         matchMedia('(max-width:1050px)').matches?'team-open':'team-closed'))))
@@ -336,7 +345,7 @@ function header() {
 function exportNotes() {
   const lines = ['# ' + room.title, ...room.messages.flatMap(m => [
     '## ' + (m.name || t('你','You')) + (m.to ? ' → ' + m.to : ''),
-    m.text || '', m.status && m.status !== 'completed' ? '[' + m.status + '] ' + (m.error || '') : ''
+    quotedText(m.text || '',m.quote), m.status && m.status !== 'completed' ? '[' + m.status + '] ' + (m.error || '') : ''
   ])]
   const a = el('a', {download:'Cantori-' + room.id + '.md',
     href:URL.createObjectURL(new Blob([lines.join('\n\n')], {type:'text/markdown'}))})
@@ -348,7 +357,10 @@ function modify(view, m) {
   if (busy || room.id === 'example') return toast(t('请在空闲会议中操作','Open an idle meeting to make changes'))
   const changed = () => {
     confirmed = false
-    if (!room.members.some(a => a.key === target)) target = ''
+    if (target && !room.members.some(a => a.key === target)) {
+      target = ''
+      quote = null
+    }
     render()
     persist().catch(() => {})
   }
@@ -362,8 +374,8 @@ function network() {
     target = target===key ? '' : key
     confirmed=false
     document.body.classList.remove('team-open')
-    render()
-    $('#prompt').focus()
+    render(true)
+    $('#prompt').focus({preventScroll:true})
   }
   const map = el('.network',el('.ring'),el('.ring.inner'),
     btn('hub',everyone,()=>focus(''),el('img',{src:'/mark.svg',alt:''})))
@@ -431,7 +443,7 @@ function roster() {
 }
 
 function chooseTarget() {
-  const choose = value => { confirmed = false; target = value; close(); render(); $('#prompt').focus() }
+  const choose = value => { confirmed = false; target = value; close(); render(true); $('#prompt').focus({preventScroll:true}) }
   modal(t('发送给','Send to'), btn('row', everyone, () => choose(''), icon('people'), everyone),
     ...room.members.map(m => btn('row', m.name, () => choose(m.key), avatar(m.harness,m.agent), m.name)))
 }
@@ -494,8 +506,70 @@ function chooseMode() {
   const notes = {parallel:t('同时提问，独立回答','Ask everyone independently'),
     round:t('按顺序发言，传递本轮回复节选','In order, with excerpts from earlier replies in this round')}
   modal(t('讨论方式','Discussion mode'), ...Object.keys(modeLabel).map(key =>
-    btn('row', modeLabel[key], () => { room.mode = key; confirmed = false; close(); render(); return persist() },
+    btn('row', modeLabel[key], () => { room.mode = key; confirmed = false; close(); render(true); return persist() },
       icon(key), el('.grow', el('strong',modeLabel[key]), el('small',notes[key])), room.mode === key ? icon('check') : null)))
+}
+
+function showSource(ref) {
+  reader?.reveal(locate(room,ref))
+}
+
+function refreshComposer() {
+  const bottom = $('.bottom')
+  if (!bottom) return
+  const current = $('#prompt')
+  const focus = document.activeElement===current
+  const start = current.selectionStart, end = current.selectionEnd
+  const team = bottom.querySelector('.team-mobile')
+  const box = composer(false)
+  if (team) box.querySelector('fieldset').prepend(team)
+  bottom.querySelector('.composer').replaceWith(box)
+  $('.team-rail').replaceWith(roster())
+  indicators()
+  if (focus) {
+    $('#prompt').focus({preventScroll:true})
+    $('#prompt').setSelectionRange(start,end)
+  }
+}
+
+function stageQuote(ref,recipient=target) {
+  quote = ref
+  target = recipient
+  confirmed = false
+  refreshComposer()
+  $('#prompt').focus({preventScroll:true})
+}
+
+function reviewQuote(ref) {
+  const others = room.members.filter(m=>m.key!==ref.key)
+  const ask = member=>{
+    close()
+    stageQuote(ref,member.key)
+    if (!draft.trim()) {
+      const field = $('#prompt')
+      field.value = t('请独立复核这段内容，指出可能的遗漏和分歧。','Please review this independently and flag any gaps or disagreements.')
+      field.oninput()
+      field.select()
+    }
+  }
+  const add = t('邀请新成员复核','Invite a new reviewer')
+  modal(t('交给谁复核？','Who should review this?'),
+    quotePreview(ref),
+    ...others.map(m=>{
+      const reason = blocked(env,m)
+      const button = btn('row',m.name,()=>ask(m),avatar(m.harness,m.agent),el('span.grow.cut',m.name),
+        reason ? el('small',reason) : icon('arrow',15))
+      button.disabled = !!reason
+      return button
+    }),
+    busy || room.members.length>=8 ? null : btn('row',add,()=>{
+      invite(env,room,()=>{
+        const added = room.members.at(-1)
+        ask(added)
+        persist().catch(()=>{})
+      },true)
+    },icon('plus'),add),
+    el('small',t('仅加入草稿，发送前可以修改。','Added to your draft for review before sending.')))
 }
 
 function composer(initial) {
@@ -511,6 +585,11 @@ function composer(initial) {
   prompt.oninput()
   prompt.onkeydown = e => {
     if (e.isComposing) return
+    if (e.key==='Escape' && quote) {
+      e.preventDefault()
+      stageQuote(null)
+      return
+    }
     if (e.key === '@' && !prompt.value && !busy) {
       e.preventDefault()
       chooseTarget()
@@ -525,9 +604,9 @@ function composer(initial) {
     !initial || target ? btn('soft', recipient, chooseTarget, '@',el('span.cut', recipient), icon('down',13)) : null,
     !target ? btn('soft', modeLabel[room.mode], chooseMode, icon(room.mode,16),
       modeLabel[room.mode], icon('down',13)) : null,
-    !initial && room.messages.some(m => m.status === 'completed') ?
+    !initial && !quote && room.messages.some(m => m.status === 'completed') ?
       btn('soft.summary', summarize, askSummary, icon('plan',16), summarize) : null)
-  return el('.composer',prompt,el('.bar',controls,send))
+  return el('.composer',quote ? quoteChip(quote,showSource,()=>stageQuote(null)) : null,prompt,el('.bar',controls,send))
 }
 
 function templates() {
@@ -545,10 +624,15 @@ function templates() {
 }
 
 function render(keepScroll = false) {
-  const previous = keepScroll && $('.stream')
-  const position = previous && !nearEnd(previous) ? previous.scrollTop : null
   sidebar()
   header()
+  if (keepScroll && reader && $('.bottom')) {
+    refreshComposer()
+    for (const control of document.querySelectorAll('.refresh-turn')) control.disabled = busy
+    return
+  }
+  reader?.dispose()
+  reader = null
   const panel = $('#workspace')
   const folder = btn('soft.folder', room.cwd, workdir, icon('folder',16), el('span.cut', shortPath(room.cwd)), icon('down',13))
   const initial = !room.messages.length && !room.members.some(m=>m.origin)
@@ -572,81 +656,77 @@ function render(keepScroll = false) {
   dirty.clear()
   if (initial) indicators()
   else {
-    paintMessages(room.messages, position===null)
-    if (position!==null) $('.stream').scrollTop = position
+    reader = reading(room,$('.stream'),messageRow)
+    indicators()
   }
 }
 
-function messageRow(m) {
-  if (!m.harness) return el('.question', m.to ? el('small', '@ ' + m.to) : null, el('.bubble', m.text))
+function messageRow(m,old) {
+  if (!m.harness) return el('.question', m.to ? el('small', '@ ' + m.to) : null,
+    m.quote ? quoteChip(m.quote,showSource) : null,el('.bubble', m.text))
   const pending = m.status === 'pending'
   const more = m.turn && !pending && !['completed','interrupted','failed'].includes(m.status)
   const state = {paused:t('读取暂停','Paused'), unconfirmed:t('发送未确认，请先检查会话','Unconfirmed. Check the session before resending.'),
     interrupted:t('已中断','Interrupted'), failed:t('运行失败','Failed'), unavailable:t('未找到这轮发言','Turn unavailable'),
     cancelled:t('已取消','Cancelled')}[m.status] || m.status
   const action = t('刷新本轮','Refresh turn')
-  return el('.answer',avatar(m.harness,m.agent),el('.grow',
-    el('.line',el('strong.cut', m.name),m.time ? el('small',clock(m.time)) : null,
-      pending ? el('small.working', m.turn ? t('思考中…','Thinking…') : t('正在发送…','Sending…')) : null,
-      m.text ? copy(m.text) : null),
-    m.text ? reply(m.text) : null,
+  const scope = room.members.find(member=>member.key===m.key)
+  const text = pending ? visibleText(m) : m.text
+  let content = old?.querySelector('.content')
+  if (content && text) updateReply(content,text,scope,pending)
+  else if (text) content = reply(text,scope,pending)
+  else content = null
+  const status = pending && (m.turn ? text ? t('发言中…','Responding…') : t('思考中…','Thinking…') : t('正在发送…','Sending…'))
+  const line = el('.line',el('strong.cut', m.name),m.time ? el('small',clock(m.time)) : null,
+    status ? el('small.working',status) : null,
+    !pending && content ? [copy(m.text),sourceButton(content)] : null)
+  const tail = [
     m.status === 'completed' && !m.text ? el('small',t('本轮无文本回复','No text returned')) : null,
     m.gaps ? el('small',t('部分历史已不可用','Some history is unavailable')) : null,
     !pending && m.status !== 'completed' ? el('.problem', state + (m.error ? ' · ' + m.error : ''),
       m.request ? el('small','request-id  ' + m.request) : null,
-      more && !busy ? btn('soft',action, async () => {
+      more ? btn('soft.refresh-turn',action, async () => {
         const owner = room
         await read(m)
         if (room!==owner) return
         if (m.status === 'pending') m.status = 'paused'
         queueMessage(m)
         await persist()
-      },icon('round',15), action) : null) : null))
+      },icon('round',15), action) : null) : null]
+  const retry = tail.at(-1)?.querySelector('.refresh-turn')
+  if (retry) retry.disabled = busy
+  if (old) {
+    if (content) content.hidden = false
+    const body = old.querySelector('.grow')
+    const previous = body.firstElementChild
+    if (!pending || previous.textContent!==line.textContent) previous.replaceWith(line)
+    for (const child of [...body.children].slice(1)) if (child!==content) child.remove()
+    if (content && content.parentNode!==body) body.append(content)
+    body.append(...tail.filter(Boolean))
+    return old
+  }
+  return el('.answer',avatar(m.harness,m.agent),el('.grow',line,content,tail))
 }
 
 // Persistence and agent polling are independent of the display clock. Batch
 // only DOM work, so background tabs still complete and save every turn.
 const dirty = new Set()
-const messageNodes = new WeakMap()
 let messageFrame = null
-const nearEnd = stream => stream.scrollHeight - stream.scrollTop - stream.clientHeight < 90
 
 function queueMessage(msg) {
   dirty.add(msg)
   if (messageFrame!==null) return
   messageFrame = requestAnimationFrame(() => {
     messageFrame = null
-    const stream = $('.stream')
-    if (stream) paintMessages(dirty,nearEnd(stream))
+    reader?.update(dirty)
+    indicators()
     dirty.clear()
   })
 }
 
-function paintMessages(changes, stick) {
-  const list = $('.messages')
-  for (const msg of changes) {
-    const old = messageNodes.get(msg)
-    // Published questions and completed answers are immutable. Keep their
-    // rendered Markdown and copy controls when rebuilding the room chrome.
-    if (old?.final) {
-      if (old.node.parentNode!==list) list.append(old.node)
-      continue
-    }
-    const node = messageRow(msg)
-    if (old?.node.parentNode===list) old.node.replaceWith(node)
-    else list.append(node)
-    messageNodes.set(msg,{node,final:!msg.harness || msg.status==='completed'})
-  }
-  indicators()
-  if (stick) {
-    const stream = list.parentNode
-    stream.scrollTop = stream.scrollHeight
-  }
-}
-
 function submit(text = draft, summary = false) {
   if (!text.trim() || busy) return
-  if (text.length>40000) return toast(t('请缩短到 40,000 字符内','Limit the message to 40,000 characters'))
+  if (quotedText(text,summary ? null : quote).length>40000) return toast(t('请缩短到 40,000 字符内','Limit the message to 40,000 characters'))
   if (!room.members.length) return modify(invite)
   const intended = room.members.filter(m=>!target || m.key===target)
   const recipients = intended.filter(m=>!blocked(env,m))
@@ -660,6 +740,7 @@ function submit(text = draft, summary = false) {
   if (!confirmed || inactive.length) {
     const start = inactive.length ? t('仅向可用成员发送','Send to available agents only') : t('确认发送','Confirm and send')
     modal(t('确认会议设置','Review meeting'), el('code',room.cwd),
+      quote && !summary ? el('div',el('small',quote.from),quotePreview(quote)) : null,
       ...inactive.map(m=>el('.notice',t('本轮跳过 ','Skipping ')+m.name+' · '+blocked(env,m))),
       ...recipients.map(m => el('.line', avatar(m.harness,m.agent),el('.grow',el('strong',m.name),
         el('small', [names[m.harness], m.agent, m.originTitle, m.model, m['permission-mode'], m.cwd].filter(Boolean).join(' · '))))),
@@ -686,7 +767,7 @@ function askSummary() {
 
 function excerpts(rows) {
   return rows.filter(m => m.text && (!m.harness || m.status === 'completed'))
-    .slice(-16).map(m => (m.name || 'Host') + ':\n' + m.text.slice(0,3000)).join('\n\n')
+    .slice(-16).map(m => (m.name || 'Host') + ':\n' + quotedText(m.text,m.quote).slice(0,3000)).join('\n\n')
 }
 
 async function read(msg) {
@@ -740,15 +821,7 @@ async function deliver(m, text, context) {
     queueMessage(msg)
     if (stopping) await interrupt(msg).catch(e => toast(e.message))
     await persist()
-    for (let i = 0; i < 1800; i++) {
-      await delay(i < 2 ? 600 : 2000)
-      const prior = msg.text
-      await read(msg)
-      if (msg.status === 'unavailable' && i < 3) msg.status = 'pending'
-      if (msg.status !== 'pending') return
-      if (prior !== msg.text) queueMessage(msg)
-    }
-    msg.status = 'paused'
+    await followTurn(msg,receipt,read,queueMessage)
   } catch (error) {
     msg.status = msg.turn ? 'paused' : 'unconfirmed'
     msg.error = error.message
@@ -764,11 +837,13 @@ async function runRound(text, summary, members) {
   ++opening
   if (!members.length) return
   const history = summary ? excerpts(room.messages) : ''
-  if (!summary) draft = ''
+  const ref = summary ? null : quote
+  if (!summary) { draft = ''; quote = null }
   busy = true
   stopping = false
   room.title ||= text.trim().split('\n')[0].slice(0, 56)
-  room.messages.push({text, to:target || members.length!==room.members.length ? members.map(m=>m.name).join(', ') : '', time:Date.now()})
+  room.messages.push({text, ...(ref ? {quote:ref} : {}), to:target || members.length!==room.members.length ? members.map(m=>m.name).join(', ') : '', time:Date.now()})
+  text = quotedText(text,ref)
   const offset = room.messages.length
   render()
   try {
@@ -793,10 +868,10 @@ async function start() {
   if (env.desktop) {
     window.cantoriCheckUpdates = ()=>checkUpdates(env)
     window.cantoriCanRestart = async () => {
-      if (busy || draft.trim()) return false
+      if (busy || draft.trim() || quote) return false
       const pending = saves
       const saved = await Promise.race([pending.then(()=>true), new Promise(resolve=>setTimeout(()=>resolve(false),3000))])
-      return saved && pending === saves && !busy && !draft.trim()
+      return saved && pending === saves && !busy && !draft.trim() && !quote
     }
   }
   const current = sessionStorage.current ?? env.lastRoom
@@ -812,17 +887,24 @@ async function start() {
     delete sessionStorage.languageDraft
     draft = saved.draft
     target = saved.target
+    quote = saved.quote || null
     if (saved.setup) room = saved.setup
     render()
   }
   if (!env.welcomed) browse(true)
   else discover()
+  selectionTools(()=>room,ref=>stageQuote(ref),reviewQuote)
   window.addEventListener('focus',()=>{
     if (!busy && !$('.onboarding') && Date.now()-scannedAt>15000 && env.followed.length) discover()
   })
   document.addEventListener('keydown', e => {
     if ($('dialog').open || $('.onboarding')) return
-    if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase()==='f' && reader) {
+      e.preventDefault()
+      reader.find()
+    } else if (e.key==='Escape' && reader?.closeFind()) {
+      e.preventDefault()
+    } else if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
       e.preventDefault()
       meetingSearch(records(),openRoom)
     } else if (e.altKey && e.code === 'KeyN') {

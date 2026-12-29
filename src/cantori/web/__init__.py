@@ -19,9 +19,10 @@ ASSETS = {
     "/welcome.css": ("welcome.css", "text/css"),
     **{f"/{k}.svg": (f"{k}.svg", "image/svg+xml") for k in (
         "codex", "claude", "agy", "dsh", "pi", "cursor", "opencode", "copilot", "gemini-cli", "qwen", "droid")},
-    "/reply.css": ("reply.css", "text/css"),
+    **{f"/{name}.css": (f"{name}.css", "text/css") for name in ("reply", "rich", "media", "reading")},
     "/style.css": ("style.css", "text/css"),
     **{f"/{name}.js": (f"{name}.js", "text/javascript") for name in (
+        "reading", "citations", "live", "media", "rich", "math-engine", "diagram-engine",
         "reply", "highlight", "markdown-it", "lowlight",
         "app", "views", "ui", "welcome", "flow", "context", "updates", "theme")},
 }
@@ -43,6 +44,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-DNS-Prefetch-Control", "off")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header("Content-Security-Policy",
                          "default-src 'self'; object-src 'none'; frame-ancestors 'none'; "

@@ -10,6 +10,7 @@ import subprocess
 import time
 
 from . import library
+from .live import TERMINAL, TurnProgress
 from .. import __version__
 from ..drivers.watch import extract_quiet_text
 from ..state import FileLock, atomic_json, build_hmux_subprocess_argv, read_json
@@ -40,10 +41,7 @@ def turn_summary(result, target):
     session = result["session"]
     tid = target or session.get("activeTurnId") or session.get("lastTurnId")
     events = [e for e in result["events"] if e.get("turnId") == tid]
-    terminal = next((e for e in reversed(events) if e["kind"] in {
-        "turn_completed", "turn_failed", "turn_interrupted", "waiting_for_input",
-        "permission_denied", "delivery_unknown",
-    }), None)
+    terminal = next((e for e in reversed(events) if e["kind"] in TERMINAL), None)
     status = "unavailable" if tid else "idle"
     if tid and tid == session.get("activeTurnId"):
         status = "running"
@@ -82,6 +80,7 @@ class Workspace:
         self.sources = library.locations(args)
         self.profile = library.profile(self.sources)
         self.directory = directory
+        self.progress = TurnProgress(directory.parent)
         self.options = ["--node=local"]
         for key in ("home", "config_file", "state_dir", "bus_dir", "binary", "app_socket", "as_agent", "sender"):
             value = getattr(args, key)
@@ -151,6 +150,11 @@ class Workspace:
 
     def dispatch(self, data):
         op = field(data, "action")
+        if op == "progress":
+            return self.progress.poll(data.get("tickets"))
+        if op == "media.preview":
+            from . import media
+            return media.preview(self, data)
         if op in {"history", "load", "save", "delete"}:
             return self.history(op, data)
         if op == "workspace.focus":
@@ -238,7 +242,10 @@ class Workspace:
                 if value := field(data, flag, optional=True):
                     args.append(f"--{flag}={value}")
         result = self.cli(*args, "--message-file=-", body=field(data, "message", 100_000))
-        return pick(result, "sessionId threadId turnId status")
+        receipt = pick(result, "sessionId threadId turnId status")
+        if ticket := self.progress.open(harness, result, data["request"]):
+            receipt["progress"] = ticket
+        return receipt
 
     def bus(self, op, data):
         bus, command = op.split(".")

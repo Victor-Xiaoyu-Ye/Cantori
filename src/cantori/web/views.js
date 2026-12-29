@@ -28,7 +28,7 @@ export function meetingSearch(rows, open) {
       btn('row', r.title, async () => { close(); await open(r.id) }, icon('chat'), el('span.cut', r.title)))))
 }
 
-export function invite(env, room, change) {
+export function invite(env, room, change, single=false) {
   const list = el('.stack')
   const more = el('details.more-agents')
   function choice(key, agent) {
@@ -45,7 +45,7 @@ export function invite(env, room, change) {
       while (room.members.some(item=>item.name===m.name)) m.name=name+' '+(++n)
       room.members.push(m)
       change()
-      update()
+      if (!single) update()
     },avatar(key,agent),el('.grow',el('strong',name),el('small',hint)),
       count ? el('span.tag','× '+count) : null,icon('plus'))
     add.disabled = !installed || room.members.length>=8
@@ -60,6 +60,7 @@ export function invite(env, room, change) {
     more.hidden=!adapters.length
   }
   update()
+  if (single) return modal(t('邀请新成员复核','Invite a new reviewer'),list,more)
   modal(inviteTitle, el('p.muted', t('同一种 Agent 可以邀请多次。点击成员可分配角色，最多 8 位。',
     'Invite the same agent more than once. Click a participant to assign a role. Up to 8 per room.')),
     list, more, el('.bar', btn('soft', chooseTitle, () => sessions(env, room, change), icon('history'), chooseTitle),

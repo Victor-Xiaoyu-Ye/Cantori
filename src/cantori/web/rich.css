@@ -1,0 +1,31 @@
+.math-inline { overflow-wrap:anywhere }
+.math-block { position:relative; margin:1em 0; text-align:center; white-space:pre-wrap }
+.math-block .math-output {
+  display:block; overflow-x:auto; padding:.4em 2.2em;
+  overscroll-behavior-x:contain; font-size:1.1em;
+}
+.math-inline .math-output { display:inline-block; max-width:100%; overflow-x:auto; vertical-align:middle }
+.math-output math { font-family:math,"Cambria Math","STIX Two Math",serif; color:inherit }
+.math-block .tool { position:absolute; right:0; top:0; background:var(--paper) }
+@media (hover:hover) {
+  .content .math-block:not(:hover,:focus-within) .tool { opacity:0 }
+}
+
+.diagram-stage,.diagram-view {
+  --bg:var(--card); --_text:var(--ink); --_text-sec:var(--ink); --_text-muted:var(--muted);
+  --_text-faint:var(--stroke); --_line:var(--muted); --_arrow:var(--muted);
+  --_node-fill:var(--side); --_node-stroke:var(--stroke); --_group-fill:var(--paper);
+  --_group-hdr:var(--side); --_inner-stroke:var(--line); --_key-badge:var(--hover);
+}
+.diagram .bar .line { gap:3px }
+.diagram .diagram-stage {
+  display:block; width:100%; cursor:zoom-in; padding:8px; border-radius:0;
+}
+.diagram .diagram-stage:hover { background:var(--card) }
+.diagram-stage:focus-visible { outline-offset:-3px }
+.diagram-stage svg,.diagram-view svg { display:block; margin:auto; font-family:inherit }
+.diagram-stage svg { max-width:100%; height:auto; max-height:min(40vh,400px) }
+dialog:has(.diagram-view) { width:min(94vw,1400px) }
+dialog[open] > .diagram-view { overflow:auto; flex-shrink:1; max-height:72vh }
+.diagram-stage [marker-end],.diagram-view [marker-end] { stroke-width:1.2 }
+.diagram-stage rect[rx="0"],.diagram-view rect[rx="0"] { rx:5px; ry:5px }

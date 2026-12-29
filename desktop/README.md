@@ -11,7 +11,7 @@
 
 The application starts its own loopback server on a random port. A private URL travels over the child's output pipe. Closing the window closes the input pipe and stops that server. Existing agent turns can continue independently. Finish active work before updating. History uses the same per-user state and CLI data directories as `cantori web`. Keep those directories outside the application bundle.
 
-## Upgrade from Harness Mux 1.3.x to Cantori 1.4.x
+## Upgrade from Harness Mux 1.3.x to Cantori
 
 The desktop app has a new name. The `hmux` command and your existing meetings and agent history stay in place. If you use **Check for Updates** in 1.3.x, the downloaded installer still has the `Harness-Mux-` prefix. It contains the same Cantori release as the matching `Cantori-` download. You only need one installer.
 
@@ -52,7 +52,7 @@ Alternatively select `mac-arm64`, `mac-x64` or `win-x64`. The Windows build also
 
 1. Update `pyproject.toml` and `src/cantori/__init__.py` together. Run the tests. For an official release, use a clean output folder and run `python3 desktop/build.py all --sign-updates` on the release Mac. Regular builds do not access the Keychain.
 2. The build verifies the pinned Sparkle archive, copies the installers under their legacy names, and writes six hashes to `Desktop-SHA256SUMS.txt`. Release builds also sign both final DMGs, their feeds and the Windows manifest using the dedicated `com.victorxiaoyuye.cantori.updates` Keychain account. It must match the public key in [sparkle.py](sparkle.py) and [UpdatePackage.cs](windows/UpdatePackage.cs). Keep the private key and a secure backup outside the repository. Losing this key would require users to install a new trust anchor manually.
-3. Create a **draft** release at the tested commit using a stable numeric tag such as `v1.4.7`. Upload all ten desktop files, including `appcast-arm64.xml`, `appcast-x64.xml` and `update-win-x64.txt`. Keep all three feeds available on every latest release. Their URLs follow the latest stable release, while each enclosure pins its own version. A modified installer requires fresh signatures, feeds, copies and checksums.
+3. Create a **draft** release at the tested commit using a stable numeric tag such as `v1.5.0`. Upload all ten desktop files, including `appcast-arm64.xml`, `appcast-x64.xml` and `update-win-x64.txt`. Keep all three feeds available on every latest release. Their URLs follow the latest stable release, while each enclosure pins its own version. A modified installer requires fresh signatures, feeds, copies and checksums.
 4. Verify uploaded sizes and hashes before publishing. Test **Check for Updates** and an install on quit on an isolated older installation. Check both architectures, Windows automatic and manual installation, project selection and history.
 
 | Platform | Cantori installer | Identical copy for 1.3.x |

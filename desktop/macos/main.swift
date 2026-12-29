@@ -444,6 +444,8 @@ private final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelega
             if title.isEmpty { edit.addItem(.separator()) }
             else { edit.addItem(withTitle: title, action: Selector(selector), keyEquivalent: key) }
         }
+        edit.addItem(.separator())
+        edit.addItem(withTitle: text("Find in Meeting…", "在会议中查找…"), action: #selector(findInMeeting), keyEquivalent: "f").target = self
         let windows = menu(text("Window", "窗口"))
         NSApp.windowsMenu = windows
         windows.addItem(withTitle: text("Minimize", "最小化"),
@@ -490,6 +492,9 @@ private final class Desktop: NSObject, NSApplicationDelegate, WKNavigationDelega
     }
     @objc private func newMeeting() {
         invoke("document.dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyN', altKey: true}))")
+    }
+    @objc private func findInMeeting() {
+        invoke("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'f', metaKey: true}))")
     }
     @objc private func search() {
         invoke("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'k', metaKey: true}))")

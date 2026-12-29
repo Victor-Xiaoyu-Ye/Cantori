@@ -1,4 +1,5 @@
 import { api, avatar, btn, clock, close, el, icon, modal, names, t, tool } from './ui.js'
+import { sourceButton } from './reply.js'
 import {availability, sourceLabel} from './welcome.js'
 
 const records = new WeakMap()
@@ -21,6 +22,8 @@ function readOriginal(m, ready) {
   state.promise = api('native.preview',m.origin).then(result=>{ state.data = result })
     .catch(e=>{ state.error = e.message }).finally(()=>{ delete state.promise; ready(m) })
 }
+
+export const originals = member => records.get(member)?.data?.messages || []
 
 export function contextPanel(env, room, reply, transfer, update, assignProject) {
   const people = room.members.filter(m=>m.origin)
@@ -73,11 +76,22 @@ export function contextPanel(env, room, reply, transfer, update, assignProject) 
       if (firstSend) details.append(el('small',t('原对话也会包含从本会议发送的消息。','The native thread may also include messages sent from this meeting.')))
       if (record.truncated) details.append(el('small',t('仅显示最近的可用节选','Showing recent excerpts')))
       if (!rows.length) details.append(el('small',t('未找到可预览文本','No text available to preview')))
-      for (const msg of rows) {
-        if (msg.role==='user') details.append(el('.question',el('.bubble',msg.text)))
-        else details.append(el('.answer',avatar(m.harness,m.agent),el('.grow',
-          el('.line',el('strong',m.name),msg.time ? el('small',at(msg.time)) : null),reply(msg.text))))
+      // Leave collapsed history as text until opened, especially in a team.
+      const populate = ()=>{
+        if (details.querySelector('[data-original]')) return
+        rows.forEach((msg,index)=>{
+          const content = msg.role==='user' ? null : reply(msg.text,m)
+          const row = content ? el('.answer',avatar(m.harness,m.agent),el('.grow',
+            el('.line',el('strong',m.name),msg.time ? el('small',at(msg.time)) : null,sourceButton(content)),content)) :
+            el('.question',el('.bubble',msg.text))
+          row.dataset.original = String(index)
+          row.dataset.speaker = m.key
+          details.append(row)
+        })
       }
+      if (details.open) populate()
+      details.addEventListener('toggle',()=>{ if (details.open) populate() })
+      details.populate = populate
     }
     const retry = t('刷新原会话','Refresh original conversation')
     const header = el('.bar.context-head',el('.line',icon('history',16),t('原对话','History'),tabs),
@@ -90,6 +104,18 @@ export function contextPanel(env, room, reply, transfer, update, assignProject) 
       const stream = panel.closest('.stream')
       if (stream && !firstSend) stream.scrollTop = stream.scrollHeight
     }
+  }
+  panel.reveal = (member,index)=>{
+    if (!people.includes(member)) return null
+    if (current!==member) {
+      selected.set(room,member)
+      current = member
+      draw()
+    }
+    const details = timeline.querySelector('details')
+    details.open = expanded = true
+    details.populate?.()
+    return details.querySelectorAll('[data-original]')[index]
   }
   function ready(member) {
     // A rerender can replace this panel while the same request is pending.

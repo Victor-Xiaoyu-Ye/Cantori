@@ -15,6 +15,8 @@ export const clock = ms => new Date(ms).toLocaleTimeString([], {hour:'2-digit', 
 const paths = {
   tools:'M4 12h.5m7.25 0h.5m7.25 0h.5',
   arrow:'M4 12h16m-6-6 6 6-6 6', back:'M20 12H4m6-6-6 6 6 6',
+  quote:'M10 6H4v7h5q0 5-5 5M20 6h-6v7h5q0 5-5 5',
+  review:'M15 9a5 5 0 1 1-10 0 5 5 0 1 1 10 0M2 20q0-5 8-5m4 3 2 2 6-7',
   link:'M10 7l3-3a5 5 0 0 1 7 7l-3 3M7 10l-3 3a5 5 0 0 0 7 7l3-3m-6 0 9-9',
   import:'M12 3v12m-5-5 5 5 5-5M3 14v5q0 2 2 2h14q2 0 2-2v-5',
   lock:'M6 10h12q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2M8 10V7a4 4 0 0 1 8 0v3m-4 4v3',
