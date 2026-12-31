@@ -329,3 +329,15 @@ pre { padding:12px; background:var(--side); border-radius:10px; max-height:32vh;
 .recovery .recover-turn { background:var(--card); border:1px solid var(--line) }
 .recovery-choice,.recovery-note { margin-top:6px }
 .recovery :is(details,summary) { padding:0; border:0; font-weight:400 }
+
+.problem.failure { color:var(--ink); padding:10px 12px }
+.failure-line { display:flex; gap:12px; align-items:center }
+.failure-line strong,.retry-warning { color:var(--warn) }
+.failure details { margin-top:4px; padding:0; border:0; color:var(--muted); font-size:12px }
+.failure summary { padding:0; width:fit-content; font-weight:400 }
+.failure small { user-select:text; -webkit-user-select:text }
+.retry-turn { flex:none; background:var(--card); border:1px solid var(--line) }
+.retry-turn:disabled { opacity:.48 }
+.retry-question { max-height:26vh; overflow:auto; border-inline-start:2px solid var(--stroke); padding-left:12px }
+.retry-context { min-width:0; font-size:13px; color:var(--muted) }
+.retry-context pre { max-height:22vh; margin:7px 0; color:var(--ink) }

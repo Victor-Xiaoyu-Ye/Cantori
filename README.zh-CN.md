@@ -14,7 +14,7 @@
 <details>
 <summary><strong>安装或更新桌面版</strong></summary>
 
-**Cantori 1.5.1** · [Mac Apple Silicon](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-arm64.dmg) · [Mac Intel](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-x64.dmg) · [Windows x64](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-win-x64-setup.exe)
+**Cantori 1.5.2** · [Mac Apple Silicon](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-arm64.dmg) · [Mac Intel](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-mac-x64.dmg) · [Windows x64](https://github.com/Victor-Xiaoyu-Ye/Cantori/releases/latest/download/Cantori-win-x64-setup.exe)
 
 - **macOS 13 或更高版本**　打开 DMG，把 Cantori 拖入「应用程序」或其他可写的本机文件夹，再从该目录打开。
 - **Windows 10 22H2 或 11**　首次安装时可点「浏览」选择位置，确认目录后点「安装」。以后升级沿用原目录。从开始菜单打开 Cantori。需要 .NET Framework 4.8 和 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。Windows 版为交叉编译，尚未在 Windows 实机验证完整界面。

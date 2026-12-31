@@ -1,5 +1,5 @@
-// Only known refusals before a turn starts are recoverable. A timeout, a
-// missing receipt or a lost response must never trigger another dispatch.
+// Only known refusals before a turn starts can be restored to a draft.
+// A timeout or missing receipt must never trigger another dispatch.
 import { api, btn, el, icon, id, label, select, t } from './ui.js'
 
 export function refusal(msg) {
@@ -99,4 +99,66 @@ export async function branch(member,save) {
   member.session = child.sessionId
   member.provider = child.provider
   await save()
+}
+
+// A failed turn has a receipt. Keep the attempt and its diagnostics intact,
+// then target the exact same participant with a separately confirmed request.
+function locationDenied(msg) {
+  return /this feature is not available in your location/i.test(msg.error || '')
+}
+
+export function retrySource(room,msg) {
+  if (room.id==='example' || msg.status!=='failed' || !msg.turn || !msg.session || !msg.key) return
+  const member = room.members.find(m=>m.key===msg.key)
+  if (!member || member.fork || member.session!==msg.session || member.harness!==msg.harness ||
+      (msg.agent && member.agent!==msg.agent) ||
+      (msg.provider && member.provider && msg.provider!==member.provider)) return
+  const rows = room.messages
+  const index = rows.lastIndexOf(msg)
+  if (index<1 || rows.some(r=>!r.harness && r.retryOf===index)) return
+
+  // Keep the original round boundary across successive failures. Never use
+  // other participants' later replies or messages from the next question.
+  let failed = index
+  let mode
+  while (failed>0) {
+    let start = failed-1
+    while (start>=0 && rows[start].harness) start--
+    const prompt = rows[start]
+    if (!prompt?.text?.trim()) return
+    mode ??= prompt.mode || room.mode
+    if (prompt.retryOf==null) {
+      const context = prompt.summary ? rows.slice(0,start) :
+        mode==='round' ? rows.slice(start+1,failed) : []
+      return {member,index,prompt,mode,context}
+    }
+    const prior = prompt.retryOf
+    if (!Number.isInteger(prior) || prior<1 || prior>=start ||
+        rows[prior].status!=='failed' || rows[prior].key!==msg.key || rows[prior].harness!==msg.harness) return
+    failed = prior
+  }
+}
+
+export function failedNotice(room,msg,retry) {
+  const location = locationDenied(msg)
+  const error = msg.error || ''
+  const label = t('重试','Retry')
+  const summary = location ? t('当前地区不可用。','This feature is not available in your location.') :
+    error.length>180 ? error.slice(0,177)+'…' : error
+  const action = retrySource(room,msg) ? btn('soft.retry-turn',label,async event=>{
+    const button = event.currentTarget
+    button.disabled = true
+    try { await retry(msg) }
+    finally { if (button.isConnected) button.disabled = false }
+  },icon('round',15),label) : null
+  return el('.problem.failure',el('.failure-line',
+    el('.grow',el('strong',t('运行失败','Failed')),summary ? ' · '+summary : null),action),
+    msg.request || location || summary!==error ?
+      el('details',el('summary',t('详情','Details')),location || summary!==error ? el('small',error) : null,
+        msg.request ? el('small','request-id  '+msg.request) : null) : null)
+}
+
+export function retryWarning(msg) {
+  if (locationDenied(msg)) return t('服务商限制了当前地区的使用权限，重试仍可能失败。',
+    'The provider restricts access in this location. Retrying may fail again.')
 }

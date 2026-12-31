@@ -4,6 +4,10 @@
 
 Release history for Cantori and the upstream [Harness Mux](https://github.com/xukp20/harness-mux) engine.
 
+## [1.5.2] - 2026-12-31
+
+- Retry a failed agent from its reply, even after reopening a meeting. Preview the question and any discussion excerpts before confirming. Other agents stay idle, and your draft and the original error remain available.
+
 ## [1.5.1] - 2026-12-29
 
 - Sent messages and replies show a copy button and local time. Older messages include their date. A dash indicates an unavailable timestamp.

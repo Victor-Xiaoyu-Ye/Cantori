@@ -7,7 +7,7 @@ import {field} from './flow.js'
 import { reply, sourceButton, updateReply } from './reply.js'
 import { selectionTools, quoteChip, quotePreview, quotedText, locate } from './citations.js'
 import { reading, findLabel } from './reading.js'
-import { recoveryNotice, recoveryPlans, branch, refusal } from './recovery.js'
+import { recoveryNotice, recoveryPlans, branch, refusal, failedNotice, retrySource, retryWarning } from './recovery.js'
 import { followTurn, visibleText } from './live.js'
 import {blocked, contextPanel, excerptDialog} from './context.js'
 import {checkUpdates, updateButton} from './updates.js'
@@ -639,7 +639,7 @@ function render(keepScroll = false) {
       const msg = room.messages[notice.closest('.answer').dataset.index]
       if (msg) notice.replaceWith(recoveryNotice(room,msg,restorePrompt))
     }
-    for (const control of document.querySelectorAll('.refresh-turn,.recover-turn')) control.disabled = busy
+    for (const control of document.querySelectorAll('.refresh-turn,.recover-turn,.retry-turn')) control.disabled = busy
     return
   }
   reader?.dispose()
@@ -673,7 +673,7 @@ function render(keepScroll = false) {
 }
 
 function messageRow(m,old) {
-  if (!m.harness) return el('.question', m.to ? el('small', '@ ' + m.to) : null,
+  if (!m.harness) return el('.question', m.to ? el('small',(m.retryOf!=null ? t('重试 · ','Retry · ') : '')+'@ '+m.to) : null,
     m.quote ? quoteChip(m.quote,showSource) : null,el('.bubble', m.text),
     el('.line.message-meta',messageTools(m,quotedText(m.text,m.quote))))
   const pending = m.status === 'pending'
@@ -696,6 +696,7 @@ function messageRow(m,old) {
   const tail = [
     m.status === 'completed' && !m.text ? el('small',t('本轮无文本回复','No text returned')) : null,
     m.gaps ? el('small',t('部分历史已不可用','Some history is unavailable')) : null,
+    m.status==='failed' ? failedNotice(room,m,retryTurn) :
     !pending && m.status !== 'completed' ? recoveryNotice(room,m,restorePrompt) || el('.problem', state + (m.error ? ' · ' + m.error : ''),
       m.request ? el('small','request-id  ' + m.request) : null,
       more ? btn('soft.refresh-turn',action, async () => {
@@ -706,7 +707,7 @@ function messageRow(m,old) {
         queueMessage(m)
         await persist()
       },icon('round',15), action) : null) : null]
-  const retry = tail.at(-1)?.querySelector('.refresh-turn,.recover-turn')
+  const retry = tail.at(-1)?.querySelector('.refresh-turn,.recover-turn,.retry-turn')
   if (retry) retry.disabled = busy
   if (old) {
     if (content) content.hidden = false
@@ -746,6 +747,51 @@ function restorePrompt(prompt,recipient) {
 }
 
 let checking = false
+
+async function retryTurn(msg) {
+  if (busy || checking || $('dialog').open) return
+  const owner = room
+  const source = retrySource(owner,msg)
+  if (!source) return
+  const {member,prompt} = source
+  const revision = owner.revision
+  const valid = ()=>owner===room && !busy && owner.revision===revision &&
+    retrySource(owner,msg)?.member===member
+  let plans
+  checking = true
+  try {
+    await $('.original')?.recheck?.(member)
+    plans = await recoveryPlans(owner,[member])
+  } finally { checking = false }
+  if (!valid() || $('dialog').open) return
+  const reason = blocked(env,member)
+  if (reason) return toast(member.name+' · '+reason)
+
+  const history = excerpts(source.context)
+  const question = quotedText(prompt.text,prompt.quote)
+  const warning = retryWarning(msg)
+  const plan = plans.get(member)
+  const title = t('仅重试 ','Retry only ')+member.name
+  modal(title,
+    el('p.retry-question',question),
+    member.role ? el('details.retry-context',
+      el('summary',t('当前角色说明','Current role instructions')),el('pre',member.role)) : null,
+    history ? el('details.retry-context',
+      el('summary',t('随问题发送的原讨论节选','Original discussion excerpts to include')),el('pre',history)) : null,
+    el('small.cut',{title:member.cwd || owner.cwd},member.cwd || owner.cwd),
+    plan?.control, warning ? el('p.retry-warning',warning) : null,
+    member.harness==='codex' ? el('small',t('Codex 具有完整访问权限，无需逐次审批。',
+      'Codex has full access without approval prompts.')) : null,
+    el('small',t('原任务可能已执行部分操作。重试会再次调用此成员，可能改动文件或产生费用。',
+      'Some steps may already have run. Retrying this agent can change files or incur charges.')),
+    el('.bar',btn('soft',t('取消','Cancel'),close,t('取消','Cancel')),
+      primary(t('确认重试','Confirm retry'),()=>{
+        close()
+        if (!valid() || blocked(env,member)) return toast(t('会话已变化，请重新检查。','The conversation changed. Check it again.'))
+        return runRound(prompt.text,!!prompt.summary,[member],plans,{...source,history})
+      })))
+}
+
 async function submit(text = draft, summary = false) {
   if (!text.trim() || busy || checking) return
   if (quotedText(text,summary ? null : quote).length>40000) return toast(t('请缩短到 40,000 字符内','Limit the message to 40,000 characters'))
@@ -882,22 +928,27 @@ async function deliver(m, text, context, route) {
   }
 }
 
-async function runRound(text, summary, members, plans=new Map()) {
+async function runRound(text, summary, members, plans=new Map(), retry=null) {
   if (busy || !text.trim()) return
   ++opening
   if (!members.length) return
-  const history = summary ? excerpts(room.messages) : ''
-  const ref = summary ? null : quote
-  if (!summary) { draft = ''; quote = null }
+  // A retry must not consume the composer's draft, quote or recipient.
+  const history = retry ? retry.history : summary ? excerpts(room.messages) : ''
+  const ref = retry ? retry.prompt.quote : summary ? null : quote
+  if (!summary && !retry) { draft = ''; quote = null }
   busy = true
   stopping = false
   room.title ||= text.trim().split('\n')[0].slice(0, 56)
-  room.messages.push({text, ...(summary ? {summary:true} : {}), ...(ref ? {quote:ref} : {}), to:target || members.length!==room.members.length ? members.map(m=>m.name).join(', ') : '', time:Date.now()})
+  const to = retry || target || members.length!==room.members.length ? members.map(m=>m.name).join(', ') : ''
+  room.messages.push({text, to, time:Date.now(), mode:retry?.mode || room.mode,
+    ...(retry ? {retryOf:retry.index} : {}), ...(summary ? {summary:true} : {}), ...(ref ? {quote:ref} : {})})
   text = quotedText(text,ref)
   const offset = room.messages.length
   render()
   try {
-    if (room.mode === 'round') {
+    if (retry) {
+      await deliver(retry.member,text,history,plans.get(retry.member)?.route())
+    } else if (room.mode === 'round') {
       for (const m of members) {
         if (stopping) break
         await deliver(m, text, history || excerpts(room.messages.slice(offset)),plans.get(m)?.route())
